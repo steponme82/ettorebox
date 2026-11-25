@@ -11,6 +11,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "px_dsp.h"
+#if PX_OWN_FX
+static int tap_notes;                                   /* (beta 55: the footer's TEMPO note, counted) */
+#define PXM_TAP_NOTE() (tap_notes++)
+#endif
 #include "px_midi.h"
 
 static int failed;
@@ -188,11 +192,25 @@ int main(void)
     mid_cfg.clock = 1;
     {
         uint32_t i, ms = 1000;
+#if PX_OWN_FX
+        const uint8_t time0 = PRESET.p[PX_B_DELAY][0];
+        const uint32_t seq0 = pxt.seq;
+#endif
         for (i = 0; i < 24 * 5; i++) { midi_enqueue(0xFu | 0xF8u << 8, ms); ms += 21; px_midi_service(); }   /* ~ 504 ms a quarter */
+#if PX_OWN_FX   /* ettorebox beta 55: CLOCK > TEMPO, the note values follow it; a TIME in ms stays */
+        ok(pxt.ms == 504.0f && PRESET.p[PX_B_DELAY][0] == time0 && pxt.down_seq != pxt.seq,
+           "clock sync on: the tempo follows a 504 ms quarter note, TIME in ms as it was, no downbeat");
+        const uint32_t seq1 = pxt.seq;
+        for (i = 0; i < 24 * 3; i++) { midi_enqueue(0xFu | 0xF8u << 8, ms); ms += 21; px_midi_service(); }
+        ok(pxt.seq == seq1 && seq1 > seq0, "the same quarter note again changes nothing (no hand-over each beat)");
+        midi_enqueue(0xFu | 0xFAu << 8, ms + 5u); px_midi_service();
+        ok(pxt.down_seq == pxt.seq && pxt.down == ms + 5u && pxt.ms == 504.0f, "Start: the downbeat, the tempo kept");
+#else
         {
             int want = px_dly_value_for_ms(PRESET.type[PX_B_DELAY], 504.0f);
             ok(PRESET.p[PX_B_DELAY][0] == want, "clock sync on: the delay TIME follows a 504 ms quarter note");
         }
+#endif
         ok(pop_out() == 0, "the tempo-derived change is not sent to the host");
     }
     reset();
@@ -305,30 +323,41 @@ int main(void)
         midi_enqueue(cc(0, 64, 127), 6); px_midi_service();
         ok(on && off && pad_presses == 0, "CC 64 at 64 and up catches the PAD's chord (PAD on only), the sound unchanged");
     }
-    {   /* CC 116 taps the delay's tempo (test build 24): two taps set TIME to their interval, a release (0) is no tap, a bounce
-         * under 200 ms is ignored, the last three intervals are averaged, a pause of more than 2 s starts over */
+    {   /* CC 116 taps the tempo (test build 24; ettorebox beta 55: the tempo, px_midi.h pxt, no longer TIME): two taps set it to
+         * their interval, the downbeat on the second, a release (0) is no tap, a bounce under 200 ms is ignored, the last three
+         * intervals are averaged, a pause of more than 2 s starts over; TIME in ms is left as it is, the footer says the tempo */
         reset();
-        tap_n = 0;
+        tap_n = 0; tap_notes = 0;
         PRESET.type[PX_B_DELAY] = PX_DLY_DIGITAL;
+        px_midi_service(); while (pop_out()) { }        /* (the type change goes out first) */
+        const uint8_t time0 = PRESET.p[PX_B_DELAY][0];
         midi_enqueue(cc(0, 116, 127), 1000); midi_enqueue(cc(0, 116, 0), 1100); midi_enqueue(cc(0, 116, 127), 1500);
         px_midi_service();
-        int two = PRESET.p[PX_B_DELAY][0] == px_dly_value_for_ms(PX_DLY_DIGITAL, 500.0f);
+        int two = pxt.ms == 500.0f && pxt.down_seq == pxt.seq && pxt.down == 1500u && tap_notes == 1;
         midi_enqueue(cc(0, 116, 127), 1550); px_midi_service();
-        int bounce = PRESET.p[PX_B_DELAY][0] == px_dly_value_for_ms(PX_DLY_DIGITAL, 500.0f);
+        int bounce = pxt.ms == 500.0f && tap_notes == 1;
         midi_enqueue(cc(0, 116, 127), 1900); midi_enqueue(cc(0, 116, 127), 2350); px_midi_service();
-        int avg = PRESET.p[PX_B_DELAY][0] == px_dly_value_for_ms(PX_DLY_DIGITAL, 450.0f);   /* (500 + 400 + 450) / 3 */
-        int was = PRESET.p[PX_B_DELAY][0];
+        int avg = pxt.ms == 450.0f && pxt_bpm() == 133u;   /* (500 + 400 + 450) / 3 */
         midi_enqueue(cc(0, 116, 127), 5000); px_midi_service();
-        int pause = PRESET.p[PX_B_DELAY][0] == was;
+        int pause = pxt.ms == 450.0f;
         midi_enqueue(cc(0, 116, 127), 5600); px_midi_service();
-        int restart = PRESET.p[PX_B_DELAY][0] == px_dly_value_for_ms(PX_DLY_DIGITAL, 600.0f);
-        ok(two && bounce && avg && pause && restart,
-           "CC 116 taps the delay's TIME (release and bounce ignored, three intervals averaged, a pause starts over)");
-#if PX_DLY_SHORT
+        int restart = pxt.ms == 600.0f && pxt.down == 5600u;
+        ok(two && bounce && avg && pause && restart && PRESET.p[PX_B_DELAY][0] == time0 && pop_out() == 0,
+           "CC 116 taps the tempo (release and bounce ignored, three intervals averaged, a pause starts over), TIME as it was");
         midi_enqueue(cc(0, 116, 127), 9000); midi_enqueue(cc(0, 116, 127), 10000); px_midi_service();
-        ok(PRESET.p[PX_B_DELAY][0] == px_dly_value_for_ms(PX_DLY_DIGITAL, 780.0f) && PRESET.p[PX_B_DELAY][0] < 64,
-           "a tap slower than 780 ms gives the shortened ring's top, 780 ms (TIME 63)");
-#endif
+        ok(pxt.ms == 1000.0f && pxt_bpm() == 60u, "a tap at 60 BPM is 60 BPM: the tempo is not the delay's 780 ms (that halves itself)");
+        /* a switch learned on TIME (on the pedal: ui.h ui_row_nums gives TIME's rows 116 for a switch) taps too */
+        px_midi_pl_clear();
+        px_midi_pl_put(cur_preset, 30, PXM_CC_TAP, PXM_MAP_PRESS, px_cc_param(PX_B_DELAY, 0), 0u, 100u);
+        midi_enqueue(cc(0, 30, 127), 20000); midi_enqueue(cc(0, 30, 0), 20100); midi_enqueue(cc(0, 30, 127), 20400);
+        midi_enqueue(cc(0, 30, 0), 20500); px_midi_service();
+        ok(pxt.ms == 400.0f && pxt.down == 20400u, "a controller's switch learned as TAP taps the tempo (150 BPM), its release nothing");
+        px_midi_pl_clear();
+        /* a note value goes out as 127: never a data byte past 127 */
+        reset();
+        PRESET.p[PX_B_DELAY][0] = 105; px_midi_service();
+        const uint32_t o = pop_out();
+        ok(o != 0u && (o >> 24) == 127u && (o >> 16 & 0xFFu) < 128u, "TIME at 1/8. goes out as CC 127, a valid message");
     }
     {   /* test build 39: CC 118 / 119 step to the next / previous preset at 64 and up (a release is nothing), not on the MIDI page */
         reset();

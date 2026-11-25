@@ -10,7 +10,7 @@ import { webcrypto } from "node:crypto";
 import { ccParam, ccOn, ccToggle, ccType, ccTarget, toCc, fromCc, typeToCc, typeFromCc, decode, learn, resolve, action, cleanMappings, NBLK, NPAR,
   pedalDst, pedalTarget, pedalLearn, switchMode, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, CC_NEXT, CC_PREV, CC_SCENE0, SCENES, presetEntry, sameTgt,
   PL_DUAL, plKind, dualOk, dualDefault, B_GATE, B_PITCH, B_SFX } from "../docs/pxmidi.js";
-import { cleanSceneName, Editor } from "../docs/pxedit.js";
+import { cleanSceneName, Editor, NOTES, syncTop, usesNotes, noteName, encodePreset, presetFromJSON, presetToJSON, clonePreset } from "../docs/pxedit.js";
 import { knobIndex, indexKnob, slotRef, presetSlot, retarget, usage, packedName, renamePacked, cleanSlotName, Library, pedalKey, planMove, smartName } from "../docs/pxlib.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -292,4 +292,30 @@ await check("a preset's own control: a switch by how it pressed, a pedal on a se
   assert.equal(smartName("", ""), "MODEL");
   for (const [t, m] of [["A very long title of many words", "and a long model name"], ["X", "Y"]]) assert.ok(smartName(t, m).length <= 11);
 }
+// ---- ettorebox beta 55 (protocol 9): note values and Tap tempo ----
+await check("note values: each setting's top as the engine's (px_sync_top), their names", () => {
+  assert.equal(NOTES.length, 11); assert.equal(noteName(101), "1/16"); assert.equal(noteName(105), "1/8."); assert.equal(noteName(111), "4 BARS");
+  for (let t = 0; t < 8; t++) assert.equal(syncTop(9, t, 0), 108);                     // every delay: to 1/2
+  [0, 2, 3, 4, 5, 6, 7, 8, 10].forEach((t) => assert.equal(syncTop(8, t, 0), 111));     // the modulations with a RATE
+  assert.equal(syncTop(8, 1, 0), 100); assert.equal(syncTop(8, 9, 0), 100);           // DIMENSION's MODE, ROTARY's SPEED
+  assert.equal(syncTop(3, 1, 0), 111); assert.equal(syncTop(3, 4, 0), 106); assert.equal(syncTop(3, 0, 0), 100);
+  assert.equal(syncTop(9, 0, 1), 100); assert.equal(syncTop(10, 0, 0), 100);
+});
+await check("a preset with a note value its model plays keeps the tempo; the bytes keep note values for protocol 9 only", () => {
+  const q = { name: "T", on: Array(12).fill(0), type: Array(12).fill(0), p: Array.from({ length: 12 }, () => [50, 50, 50, 50, 50]), order: [...Array(12).keys()] };
+  assert.equal(usesNotes(q), false);
+  q.type[8] = 9; q.p[8][0] = 105; assert.equal(usesNotes(q), false);                  // (ROTARY's: kept, not played)
+  q.p[9][0] = 104; assert.equal(usesNotes(q), true);
+  const at = 14 + 12 + 12 + 9 * 5;                                                     // (DLY's TIME in the 110 bytes)
+  assert.equal(encodePreset(q, 12, 5, true)[at], 104); assert.equal(encodePreset(q, 12, 5, false)[at], 100);
+  q.p[9][1] = 120; assert.equal(encodePreset(q, 12, 5, true)[at + 1], 100);           // (FDBK: 100 at most)
+  assert.equal(clonePreset({ ...q, tempo: 97 }).tempo, 97);
+});
+await check("a switch learned as Tap tempo: the pedal's CC 116, a press only, kept in the page's mappings", () => {
+  assert.deepEqual(pedalDst({ kind: "tap" }), { dst: 116, value: false });
+  assert.deepEqual(pedalTarget(116), { kind: "tap" });
+  assert.deepEqual(action({ tgt: { kind: "tap" } }, 127, {}), { do: "tap" });
+  assert.equal(action({ tgt: { kind: "tap" } }, 0, {}), null);
+  assert.equal(cleanMappings([{ src: { ch: 1, cc: 20 }, tgt: { kind: "tap" }, slot: null }]).length, 1);
+});
 console.log("editor logic test passed");

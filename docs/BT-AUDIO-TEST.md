@@ -1738,6 +1738,54 @@ start-up screen says `BETA 54`. The release image is unchanged.
 11. COMP 100 with RANGE at D3: notes above D3 stay without an octave.
 12. A D major triad at the 10th fret with LOWEST: does its octave sound wrong? (the one case that got worse on the computer)
 
+## Test build 55 (ettorebox beta 55): tempo and note values
+
+Beta 54 with one change: the delay, the modulation, LFO WAH and SLICER can play note values against a tempo.
+
+- **Note values.** TIME (every delay) goes on past its top into `1/16`, `1/8T`, `1/8`, `1/4T`, `1/8.`, `1/4`, `1/4.`, `1/2`;
+  RATE (CE CHORUS, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, the three tremolos, VIBRATO, LFO WAH) into the same and `1 BAR`,
+  `2 BARS`, `4 BARS`; SLICER's step `1/16` to `1/4`. They are the setting's own values, 101 to 111, so they go wherever the
+  preset goes (scenes, the editor, files). A delay longer than its 780 ms (REVERSE 390) plays half the note, a rate past its
+  model's range twice or half as fast: still on the beat. TIME's 38 values that all play 780 ms are passed by when turning
+  into the notes. Up to 100 every model plays as before, bit for bit (`tests/ownfx_equiv.sh`).
+- **The tempo**, one for the pedal: a tap (CC 116; new, a switch learned on TIME or RATE, `TAP SWITCH` on the guided page,
+  the pedal's footswitches included, in STOMP), MIDI clock (SETTINGS' row renamed CLOCK > TEMPO; Start puts the beat there),
+  a preset's own, the editor (TEMPO, TAP). A tap no longer rewrites a TIME in ms. The footer says `TEMPO 120 BPM`; STOMP's
+  SWITCHES view shows a TAP tile with the tempo.
+- **A preset's own tempo:** SAVE writes it into the slot's last byte (written 0xFF and never read until now) when the preset
+  has a note value; loading the preset brings it back; one without leaves the tempo as it is. A tap is no edit (no EDITED).
+- **On the beat:** the engine counts the beat from the last tap and pulls a synced LFO into phase with it each block, by its
+  speed only (at most twice as fast or stopped for a moment: never a jump, so no click); a tremolo is loudest on the beat;
+  an effect off is put on the beat at once.
+- **Editor protocol 9** (`INFO` "v42 FX9"): `TEMPO` (34), the tempo after `STATE`'s and `SLOT_GET`'s preset and as `PUT`'s and
+  `SLOT_PUT`'s tail, note values in `SET` and in presets; the Sound section's NOTE and TEMPO rows, a Tap tempo learn button.
+
+The room it takes: flash 280 bytes free (beta 54: 4,176), RAM code 240 (296), RAM 864 (928); the engine's new state is static
+(the engine's layout is unchanged). The next feature needs something trimmed first. The start-up screen says `BETA 55`. The
+release image is unchanged.
+
+### What to check
+
+1. A preset with DIGITAL delay on: on DLY's page edit TIME and turn it up: from `780 MS` the next detent is `1/16`; turn on
+   to `1/8.`. The row shows `1/8.` and the note's place under it.
+2. On TIME (not editing) hold FX: the learn page. Turn the knob to `TAP SWITCH`, PUSH, press the left footswitch:
+   `LEARNED: FOOT L` after about a second, and TIME's row says `FOOT L`.
+3. Press both footswitches and let go to STOMP: a TAP tile, `FOOT L`, `120 BPM`. Tap the left footswitch in time with a
+   metronome app at 100 BPM: the footer says `TEMPO 100 BPM`, the tile too, and the repeats fall on the dotted eighth
+   (450 ms). The preset is not EDITED.
+4. Tap at 60 BPM with TIME on `1/4`: the repeats come every 500 ms, half the beat (the delay stops at 780 ms).
+5. MOD: OPTO TREMOLO, RATE on `1/8`: it pulses twice a beat, the loudest on your taps. Tap a different tempo: it catches up
+   within a beat or two, smoothly, no click. BIAS TREMOLO the same (it was the one that could click).
+6. FLANGER on `1 BAR`, then `2 BARS`: one sweep a bar. SFX's SLICER on `1/16`: the pattern is a bar long, in time.
+7. SAVE the preset. Load another, tap a different tempo, load this one again: `TEMPO` back to the one saved. A preset with
+   no note value leaves the tempo as it is.
+8. A DAW sending MIDI clock at 128 BPM, SETTINGS' CLOCK > TEMPO on: the synced delay follows it; press play (Start) and the
+   tremolo's pulses fall on the DAW's beats.
+9. A TIME in ms (not a note value): taps do not change it.
+10. The web editor: DLY's NOTE list and TEMPO field (type 97, or click TAP in time): the pedal follows. The MIDI page's
+    Tap tempo button learns a Chocolate switch: it taps.
+11. Heavy presets (a NAM amp, STEREO): no dropouts or glitches with a synced tremolo and delay.
+
 ## Checked on a computer
 
 - `tests/test_bt_ring.c`: a phone at 44.1 kHz with 15 ms of jitter, the pedal at its real 44,117.6 Hz, 60 s: no underrun, the rate
@@ -1809,6 +1857,20 @@ start-up screen says `BETA 54`. The release image is unchanged.
   masks the blocks alone, the GT catalogue's names and texts, SET on GT's 4th and 5th, no controller learned there, SAVE
   keeping the tone and INPUT); `tests/test_store.c` (the filter given the tone and the pickup). The release image is v42's byte
   for byte (`d96b2adf`). Not covered: the glide by ear, and the sound of the tones on a real guitar: only the pedal can tell.
+- Test build 55, tempo and note values: `tests/engine/tempo.c` (free settings play the same samples with a tempo handed over
+  and taps every block as without; the texts 1/16 to 4 BARS where a setting takes them, 100's elsewhere; 1/8. at 100 BPM 450
+  ms to the tick and its echo within 3 samples; 1/4 at 60 BPM halved to 500 ms; REVERSE kept in 250..390 ms; FLANGER 1 BAR
+  0.5 Hz, OPTO TREMOLO 4 Hz and 6.67 Hz with its release positive, BIAS TREMOLO 4 BARS doubled to 1 Hz, SLICER a bar a
+  pattern, LFO WAH 1.5 Hz; a tempo change moving the synced rate and TIME, MIX and FDBK left gliding; OPTO's LFO on the beat
+  within a cycle after a tap, never backwards nor faster than twice; off, on the beat at once); `tests/ownfx_equiv.sh` (5,400
+  runs: PX_OWN_FX identical); `tests/midiio.c` (CC 116 taps the tempo, TIME in ms untouched; a pause starts over; a switch
+  learned as TAP; the clock's tempo, the same one changing nothing, Start the beat; a note value sent as CC 127);
+  `tests/uisim.c` `tempo_notes` (TIME past its top into the notes and back, one a detent; RATE to 4 BARS, ROTARY none; the
+  guided learn's TAP SWITCH, the footswitch learned at once; STOMP's TAP tile and TEMPO note, taps at 120 and 150 BPM, no
+  EDITED; SAVE keeping the tempo, another preset leaving it); `tests/test_editor.mjs` (protocol 9: SET's tops, TEMPO, SAVE,
+  SELECT, SLOT_GET and SLOT_PUT's tail, PUT's tempo, a file, a power cycle); `tests/test_editor_logic.mjs` (the tops, the
+  bytes per protocol, Tap tempo learned in the page). The release image is v42's byte for byte (`d96b2adf`). Not covered:
+  the beat by ear, the DSP load on the pedal, a real DAW's clock: only the pedal can tell.
 - Test build 54, the footswitches' three modes: `tests/uisim.c` `feet_modes` (a preset with nothing learned: all three in
   turn, the empty two in amber, stepping the presets there and making no scene, the first footswitch's step taken back; the
   guided learn on ON taking the left footswitch, two rows for it, the preset kept; STOMP switching both blocks together and

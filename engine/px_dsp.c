@@ -805,6 +805,57 @@ int px_dly_value_for_ms(int type, float ms)
     }
     return best;
 }
+#if PX_OWN_FX
+/* ettorebox beta 55: tempo sync (px_dsp.h). A note value is the setting's own value past 100, so it goes wherever the preset
+ * goes. Against one beat of the tempo (px_tempo: the tap, MIDI clock, the preset's own): a delay longer than TIME's top plays
+ * half of it, again if need be (still on the beat); a rate out of its model's range twice or half as fast. Up to 100 every
+ * model plays as before, bit for bit */
+static const float NV_B[PX_NV_N] = {0.25f, 1.0f / 3.0f, 0.5f, 2.0f / 3.0f, 0.75f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f, 16.0f};
+static const char *const NV_TXT[PX_NV_N] = {"1/16", "1/8T", "1/8", "1/4T", "1/8.", "1/4", "1/4.", "1/2", "1 BAR", "2 BARS",
+                                            "4 BARS"};
+/* each MOD model's RATE in Hz, as rc_mod sets it from 0 to 100 (0: no note values: DIMENSION's MODE, ROTARY's SLOW / FAST) */
+static const float MOD_LO[PX_MOD_COUNT] = {0.1f, 0.0f, 0.05f, 0.1f, 0.05f, 0.5f, 1.0f, 1.0f, 1.0f, 0.0f, 2.0f};
+static const float MOD_HI[PX_MOD_COUNT] = {6.1f, 0.0f, 5.0f, 8.0f, 7.05f, 12.0f, 10.0f, 12.0f, 10.0f, 0.0f, 14.0f};
+static float tp_ms = 500.0f;                           /* one beat, ms (120 BPM until a tempo comes) */
+static uint32_t tp_n, tp_span;                         /* frames since the downbeat, wrapped at 48 beats (a multiple of every
+                                                        * note value); 0: no tempo handed over yet */
+static float tp_minc, tp_sinc;                         /* the synced MOD's and SFX's LFO step a frame (before the pull) */
+PX_SMALL int px_sync_top(int b, int t, int k)
+{
+    if (k) return 100;
+    if (b == PX_B_DELAY) return 100 + PX_NV_DLY;
+    if (b == PX_B_MOD) return t >= 0 && t < PX_MOD_COUNT && MOD_HI[t] > 0.0f ? 100 + PX_NV_N : 100;
+    if (b == PX_B_SFX) return t == PX_SFX_LFOWAH ? 100 + PX_NV_N : t == PX_SFX_SLICER ? 100 + PX_NV_SLICE : 100;
+    return 100;
+}
+PX_SMALL int px_sync_uses(const px_preset_t *p)
+{
+    static const uint8_t B[3] = {PX_B_DELAY, PX_B_MOD, PX_B_SFX};
+    for (int i = 0; i < 3; i++) if (p->p[B[i]][0] > 100u && p->p[B[i]][0] <= px_sync_top(B[i], p->type[B[i]], 0)) return 1;
+    return 0;
+}
+float px_tempo_ms(void) { return tp_ms; }
+static float nv_ms(int v, int top) { return NV_B[(v > top ? top : v) - 101] * tp_ms; }   /* a note value's length, ms */
+static PX_SMALL float nv_fold(float x, float lo, float hi)      /* doubled or halved into lo..hi, so still on the beat */
+{
+    while (x > hi) x *= 0.5f;
+    while (x < lo && x * 2.0f <= hi) x *= 2.0f;        /* (REVERSE's window is narrower than an octave: there, short) */
+    return x;
+}
+static float nv_dly_ms(int t, int v) { return nv_fold(nv_ms(v, 100 + PX_NV_DLY), dly_ms(t, 0), dly_ms(t, 100)); }
+static PX_SMALL void nv_mod(px_engine *e, int t)                /* (rc_mod, px_tempo) a synced RATE: one cycle a note value */
+{
+    const float hz = nv_fold(1000.0f / nv_ms(e->cur.p[PX_B_MOD][0], 100 + PX_NV_N), MOD_LO[t], MOD_HI[t]);
+    e->mod_inc = tp_minc = hz / e->sr;
+    if (t == PX_MOD_OPTOTREM) e->trem_rel = onepole_k(e->sr, 0.2f - (hz - 1.0f) * 0.0167f);   /* (as rc_mod: 10 Hz at most) */
+}
+static PX_SMALL void nv_sfx(px_engine *e, int t)                /* (rc_sfx, px_tempo) LFO WAH: a cycle a note value; SLICER: a step */
+{
+    const int v = e->cur.p[PX_B_SFX][0];
+    e->sfx_inc = tp_sinc = t == PX_SFX_SLICER ? nv_fold(1000.0f / nv_ms(v, 100 + PX_NV_SLICE), 2.0f, 16.0f) / (16.0f * e->sr)
+                                              : nv_fold(1000.0f / nv_ms(v, 100 + PX_NV_N), 0.1f, 8.0f) / e->sr;
+}
+#endif
 int px_dly_time_v35(int type, int v)
 {
     if (type == PX_DLY_REVERSE || v < 0) return v < 0 ? 0 : v;
@@ -829,6 +880,9 @@ static float ir_hi_hz(int v) { return 20000.0f * powf(0.1f, (float)v * 0.01f); }
 PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
 {
     if (v < 0) v = 0;
+#if PX_OWN_FX
+    if (v > 100 && v <= px_sync_top(b, t, k)) { put_str(buf, NV_TXT[v - 101]); return 1; }   /* (beta 55: "1/8.") */
+#endif
     if (v > 100) v = 100;
     float x = (float)v * 0.01f;
     switch (b) {
@@ -1257,6 +1311,9 @@ static void rc_sfx(px_engine *e)
         break;
     case PX_SFX_LFOWAH:
         e->sfx_inc = (0.1f + f01(q[0]) * f01(q[0]) * 7.9f) / sr;
+#if PX_OWN_FX
+        if (q[0] > 100u) nv_sfx(e, t);                 /* (beta 55: a note value) */
+#endif
         e->sfx_c = f01(q[1]);
         e->sfx_qd = 1.0f - f01(q[2]) * 0.85f;
         e->sfx_d = f01(q[3]);
@@ -1275,6 +1332,9 @@ static void rc_sfx(px_engine *e)
     } break;
     case PX_SFX_SLICER:
         e->sfx_inc = (2.0f + f01(q[0]) * 14.0f) / (16.0f * sr);
+#if PX_OWN_FX
+        if (q[0] > 100u) nv_sfx(e, t);                 /* (beta 55: a step a note value) */
+#endif
         e->sfx_c = f01(q[1]);
         e->sfx_pat = SLICE_PAT[(int)(f01(q[2]) * 7.99f)];
         e->sfx_a = onepole_k(sr, 0.002f);
@@ -2075,6 +2135,9 @@ static void rc_mod(px_engine *e)
         e->mod_base = 0.005f * sr; e->mod_sweep = f01(q[1]) * 0.004f * sr;
         break;
     }
+#if PX_OWN_FX
+    if (q[0] > 100u && MOD_HI[t] > 0.0f) nv_mod(e, t); /* (beta 55: a note value: its rate from the tempo) */
+#endif
 }
 
 static void rc_delay(px_engine *e)
@@ -2085,6 +2148,9 @@ static void rc_delay(px_engine *e)
     const uint8_t *q = p->p[PX_B_DELAY];
     int t = p->type[PX_B_DELAY] % PX_DLY_COUNT;
     float len = dly_ms(t, q[0]) * 0.001f * sr;
+#if PX_OWN_FX
+    if (q[0] > 100u) len = nv_dly_ms(t, q[0]) * 0.001f * sr;   /* (beta 55: a note value, to the fraction of a tick) */
+#endif
 #if PX_OWN_FX   /* the ring 456 ticks shorter (px_dsp.h): TIME's top, 2,000 ms, is 44,100 ticks; TAPE's deepest wow and flutter
                  * read 364 further back (44,464), within the 44,600 */
     if (len > (float)(PX_DLY_N - 500)) len = (float)(PX_DLY_N - 500);
@@ -2844,6 +2910,53 @@ void px_engine_knobs(px_engine *e, const px_preset_t *p)
     memcpy(e->run.type, p->type, sizeof p->type);
     memcpy(e->run.order, p->order, sizeof p->order);
 }
+#if PX_OWN_FX
+/* ettorebox beta 55: the tempo (px_dsp.h). Only what follows it is set again: the synced rates and a synced TIME (its own glide
+ * takes it there, as the knob does); what glides (MIX, FDBK...) is left where it is */
+PX_SMALL void px_tempo(px_engine *e, float ms, float ago)
+{
+    if (ms < 200.0f) ms = 200.0f; else if (ms > 2000.0f) ms = 2000.0f;
+    const float f = ms * 0.001f * e->sr;               /* frames a beat */
+    const uint32_t span = (uint32_t)(48.0f * f + 0.5f);
+    if (ago >= 0.0f) tp_n = (uint32_t)(ago * 0.001f * e->sr);
+    else if (tp_span) tp_n = (uint32_t)((float)tp_n * ((float)span / (float)tp_span));   /* (the same place in the bar) */
+    tp_ms = ms; tp_span = span;
+    tp_n %= span;
+    const px_preset_t *p = &e->cur;
+    const int mt = p->type[PX_B_MOD] % PX_MOD_COUNT, st = p->type[PX_B_SFX] % PX_SFX_COUNT;
+    if (p->p[PX_B_MOD][0] > 100u && MOD_HI[mt] > 0.0f) nv_mod(e, mt);
+    if (p->p[PX_B_SFX][0] > 100u && (st == PX_SFX_LFOWAH || st == PX_SFX_SLICER)) nv_sfx(e, st);
+    if (p->p[PX_B_DELAY][0] > 100u) { const float m = e->dly_mix, b = e->dly_fb; rc_delay(e); e->dly_mix = m; e->dly_fb = b; }
+}
+/* a synced LFO's step for the next n frames: its own, plus a quarter of the way to the beat's phase (the downbeat, plus off of
+ * a cycle), never more than its own step again: a tap or a scene finds it a little faster or slower for a while, never a jump.
+ * Off (not heard), it is put in place, so it comes in on the beat */
+static float tp_pull(float *ph, float inc, int n, float off, int on)
+{
+    float g = (float)tp_n * inc + off, d, c;
+    g -= (float)(int)g;
+    if (!on) { *ph = g; return inc; }
+    d = g - *ph;
+    d -= (float)(int)(d + (d >= 0.0f ? 0.5f : -0.5f));   /* (the short way round: -0.5..0.5 of a cycle) */
+    c = 0.25f * d;
+    const float m = inc * (float)n;
+    if (c > m) c = m; else if (c < -m) c = -m;
+    return inc + c / (float)n;
+}
+void px_tempo_block(px_engine *e, int n)
+{
+    if (!tp_span) px_tempo(e, tp_ms, 0.0f);            /* (the first block: 120 BPM, until one comes) */
+    const px_preset_t *p = &e->run;                    /* (as the blocks play: one fading out is still heard) */
+    const int mt = p->type[PX_B_MOD] % PX_MOD_COUNT, st = p->type[PX_B_SFX] % PX_SFX_COUNT;
+    if (p->p[PX_B_MOD][0] > 100u && MOD_HI[mt] > 0.0f)   /* (the tremolos loudest on the beat: their 3/4 of a cycle) */
+        e->mod_inc = tp_pull(&e->mod_ph, tp_minc, n, mt == PX_MOD_OPTOTREM || mt == PX_MOD_BIASTREM ? 0.75f : 0.0f,
+                             p->on[PX_B_MOD]);
+    if (p->p[PX_B_SFX][0] > 100u && (st == PX_SFX_LFOWAH || st == PX_SFX_SLICER))
+        e->sfx_inc = tp_pull(&e->sfx_ph, tp_sinc, n, 0.0f, p->on[PX_B_SFX]);
+    tp_n += (uint32_t)n;
+    if (tp_n >= tp_span) tp_n -= tp_span;
+}
+#endif
 /* once per block, before it: the glides and the fades move on (called by the stage that runs first) */
 static void px_tick(px_engine *e)
 {

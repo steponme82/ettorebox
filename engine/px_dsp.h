@@ -387,6 +387,19 @@ int  px_engine_change(const px_engine *e, const px_preset_t *p);
 void px_engine_knobs(px_engine *e, const px_preset_t *p);
 void px_engine_prepare(const px_engine *e, const px_preset_t *p);
 #if PX_OWN_FX
+/* ettorebox beta 55: tempo sync (px_dsp.c, docs/MANUAL.md "Tempo"). TIME (every delay) and RATE (CE CHORUS, FLANGER, PHASE 90,
+ * SMALL STONE, UNI-VIBE, the three tremolos, VIBRATO, LFO WAH, SLICER's step) go on past 100 into note values: 101 = 1/16,
+ * 1/8T, 1/8, 1/4T, 1/8., 1/4, 1/4., 1/2, 1 BAR, 2 BARS, 111 = 4 BARS, against one beat of the tempo */
+#define PX_NV_N 11
+#define PX_NV_DLY 8                    /* TIME: 1/16 .. 1/2 */
+#define PX_NV_SLICE 6                  /* SLICER's step: 1/16 .. 1/4 */
+int  px_sync_top(int blk, int type, int k);   /* the setting's top: 100, or 100 + the note values it takes */
+int  px_sync_uses(const px_preset_t *p);      /* 1: the preset has a note value its model plays */
+/* the tempo: one beat (a quarter note) in ms, 200..2000; ago_ms >= 0: the beat's downbeat was ago_ms back (a tap, MIDI Start),
+ * else the bar goes on where it was. Between two blocks, as px_engine_knobs (firmware/px_audio.h a_commit) */
+void px_tempo(px_engine *e, float beat_ms, float ago_ms);
+void px_tempo_block(px_engine *e, int n);     /* every block before it runs: a synced LFO pulled into phase with the beat */
+float px_tempo_ms(void);                       /* the beat the engine plays (the tests) */
 void px_pad_press(px_engine *e);   /* PAD: catch the chord being played (the left footswitch, MIDI CC 64: firmware/ui.h) */
 void px_pad_stop(px_engine *e);    /* PAD: fade it out over RELEASE (the left footswitch held 0.7 s) */
 /* test build 25: the expression pedal (MIDI CC 117: firmware/px_midi_io.h), 0..127; -1 forgets it (the engine then plays as

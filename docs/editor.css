@@ -298,6 +298,10 @@ body[data-view="sound"] #view-sound, body[data-view="models"] #view-models, body
 .prm label { font-weight: 700; font-size: 0.875rem; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prm .val { text-align: end; font-weight: 700; white-space: nowrap; }
 .prm select.choice { justify-self: start; min-inline-size: min(100%, 22ch); }
+/* ettorebox beta 55: TIME / RATE on a note value (the slider dimmed), the tempo row */
+.prm input[type=range].synced { opacity: 0.4; }
+.tempo-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tempo-in { inline-size: 9ch; }
 .nudge { position: relative; display: grid; place-items: center; inline-size: 30px; block-size: 30px; border: 1px solid var(--line-soft); border-radius: 50%; background: transparent; color: var(--dim); }
 .nudge .ic { inline-size: 14px; block-size: 14px; }
 @media (hover: hover) and (pointer: fine) { .nudge:hover { background: var(--raised); color: var(--ink); } }

@@ -129,7 +129,7 @@ let s = sim(["--dump", flash1]);
 await s.ready;
 let ed = new Editor(s.access);
 const info = await ed.connect();
-ok(info && info.proto === (FX ? 8 : 4) && info.version === (FX ? "v39 FX8" : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
+ok(info && info.proto === (FX ? 9 : 4) && info.version === (FX ? "v39 FX9" : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
 ok(info && info.nblk === 12 && info.npar === 5 && info.nslot === 52 && info.nameMax === 13, "INFO: 12 blocks, 5 parameters, 52 slots, names of 13");
 const t0 = Date.now();
 const cat = await ed.catalog();
@@ -462,8 +462,8 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const eq = cat.blocks.findIndex((b) => b.label === "EQ"), dly = cat.blocks.findIndex((b) => b.label === "DLY");
-  ok(inf.proto === 8 && ed.hasPresetLearn && ed.hasScenes && ed.hasInputPerPreset,
-     "protocol 6 (7 since test build 51, 8 since 53): a preset's own controls, scenes, MAP's settings bytes, the preset's input");
+  ok(inf.proto === 9 && ed.hasPresetLearn && ed.hasScenes && ed.hasInputPerPreset,
+     "protocol 6 (7 since test build 51, 8 since 53, 9 since beta 55): a preset's own controls, scenes, MAP's settings bytes, the preset's input");
   // MAP: GUITAR TONE and PICKUP, PLAY VIEW, SCENE+SWITCH, SCENE FOOTSW
   let m = await ed.pedalMap();
   ok(m.rc === 0 && m.more && m.more.tone === 0 && m.more.pickup === 0 && m.more.view === 0 && !m.more.sceneWins && !m.more.feetPresets,
@@ -672,6 +672,65 @@ if (FX) {
   await ed.select(other);
   const scBack = await ed.scenes();
   ok(scOther.names.every((t) => t === "") && scBack.names[2] === "CHO" && !(await ed.state()).dirty, "every preset has its own names: none in the first slot, CHO again in the other");
+  await bleCheck(s);
+  await s.end();
+}
+
+// ---- 9. protocol 9 (ettorebox beta 55): TIME's and RATE's note values, the tempo (STATE, TEMPO, PUT, SLOT_GET and SLOT_PUT's
+// tail), SAVE keeping it with a preset that has a note value, a preset without leaving it; then a power cycle ----
+if (FX) {
+  const flash3 = join(TMP, "flash3.bin");
+  s = sim(["--dump", flash3]);
+  await s.ready;
+  ed = new Editor(s.access);
+  const inf = await ed.connect();
+  const B_DLY = 9, B_MOD = 8;
+  ok(inf.proto === 9 && ed.hasTempo && inf.version === "v39 FX9", "protocol 9 (beta 55): note values and the tempo, INFO v39 FX9");
+  let st = await ed.state();
+  ok(st.tempo === 120 && st.own === 0 && st.preset.tempo === 0, "STATE: 120 BPM playing, the preset has none of its own");
+  ok(await ed.setParam(B_DLY, 0, 105) === 105 && await ed.setParam(B_DLY, 0, 111) === 108, "SET: TIME 1/8. (105); past 1/2 (111), 1/2 (108)");
+  await ed.setType(B_MOD, 9);
+  ok(await ed.setParam(B_MOD, 0, 105) === 100, "SET: ROTARY's SPEED takes no note value (100)");
+  await ed.setType(B_MOD, 6);
+  ok(await ed.setParam(B_MOD, 0, 103) === 103 && await ed.setParam(B_MOD, 1, 105) === 100, "SET: OPTO TREMOLO's RATE 1/8 (103); DEPTH stops at 100");
+  await ed.setParam(B_DLY, 0, 105);
+  let t = await ed.tempo();
+  ok(t.rc === 0 && t.tempo === 120 && t.own === 0, "TEMPO: 120 BPM, none of the preset's own");
+  t = await ed.tempo(97.4);
+  st = await ed.state();
+  ok(t.rc === 0 && t.tempo === 97.4 && st.tempo === 97.4 && st.preset.tempo === 97, "TEMPO 97.4: playing (the preset's note values would keep 97)");
+  ok((await ed.tempo(20)).rc === 1 && (await ed.tempo()).tempo === 97.4, "TEMPO 20: out of range, refused");
+  const a = st.slot, b = (a + 1) % inf.nslot;
+  ok(await ed.save(a) === 0, "SAVE");
+  st = await ed.state();
+  ok(st.own === 97 && st.tempo === 97 && !st.dirty, "SAVE kept 97 BPM with the preset (TIME 1/8.), and plays it");
+  await ed.select(b);
+  ok((await ed.state()).tempo === 97 && (await ed.state()).own === 0, "another preset without one: the tempo stays 97");
+  await ed.tempo(140);
+  await ed.select(a);
+  st = await ed.state();
+  ok(st.tempo === 97 && st.preset.p[B_DLY][0] === 105 && st.preset.p[B_MOD][0] === 103, "back: the preset's own 97 BPM, TIME 1/8., RATE 1/8");
+  let g = await ed.slotGet(a);
+  const g2 = await ed.slotGet(b);
+  ok(g.preset.tempo === 97 && g.preset.p[B_DLY][0] === 105 && g2.preset.tempo === 0, "SLOT_GET: the slot's tempo after its preset (0: none)");
+  ok(await ed.slotPut(b, g.preset, true) === 0, "SLOT_PUT: the preset with its tempo into another slot");
+  g = await ed.slotGet(b);
+  ok(g.saved && g.preset.tempo === 97 && g.preset.p[B_DLY][0] === 105 && g.preset.p[B_MOD][0] === 103, "SLOT_GET: there with its tempo and note values");
+  ok(await ed.put({ ...clonePreset(g.preset), tempo: 133 }) === 0 && (await ed.state()).tempo === 133, "PUT with a tempo: it plays (a file's)");
+  const bad = clonePreset(g.preset); bad.p[B_DLY][0] = 127;
+  ok(await ed.put(bad) === 0 && (await ed.state()).preset.p[B_DLY][0] === 111, "PUT: a value past the note values is sent as the last one (the page's clamp)");
+  const j = presetToJSON(g.preset, cat), back = presetFromJSON(j, cat, clonePreset(g.preset)).preset;
+  ok(j.tempo === 97 && back.tempo === 97 && back.p[B_DLY][0] === 105 && back.p[B_MOD][0] === 103, "a preset file keeps the tempo and the note values");
+  await bleCheck(s);
+  await s.end();
+  s = sim([flash3]);
+  await s.ready;
+  ed = new Editor(s.access);
+  await ed.connect();
+  g = await ed.slotGet(b);
+  ok(g.preset.tempo === 97 && g.preset.p[B_DLY][0] === 105, "power cycle: the slot's tempo and note value are still there");
+  await ed.select(a); await ed.select(b);
+  ok((await ed.state()).tempo === 97, "power cycle: its load brings 97 BPM back");
   await bleCheck(s);
   await s.end();
 }

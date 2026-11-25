@@ -23,7 +23,9 @@
 #define ED_H1 0x4Fu
 #define ED_H2 0x50u
 #if PX_OWN_FX
-#define ED_PROTO 8u                             /* 8: test build 53, a scene's tone (SCENE: 5, n, tone; the four after the
+#define ED_PROTO 9u                             /* 9: ettorebox beta 55, the tempo: note values (TIME, RATE past 100: SET, PUT,
+                                                 * the presets), TEMPO, the tempo after STATE's and SLOT_GET's preset and as
+                                                 * PUT's and SLOT_PUT's tail; 8: test build 53, a scene's tone (SCENE: 5, n, tone; the four after the
                                                  * names); 7: test build 51, a two-job pedal (PL's mode bit 6) and VOL PEDAL (MAP's
                                                  * last byte, bit 4); 6: PL, SCENE and MAP's two settings bytes (test builds
                                                  * 46 to 49); 5: the Bluetooth audio image's test build 39, WATCH's MIDI bit,
@@ -55,7 +57,8 @@ enum { ED_INFO = 1, ED_CAT_BLOCK, ED_CAT_TYPE, ED_TEXTS, ED_STATE, ED_SET, ED_OR
        ED_USB_AUDIO,                                           /* v42: 28 */
        ED_MIDI_IN, ED_MAP,                                     /* test build 39 (PX_OWN_FX): 29, pushed while watched; 30 */
        ED_NAM_RENAME,                                          /* test build 40 (PX_OWN_FX): 31 */
-       ED_PL, ED_SCENE };                                      /* protocol 6 (PX_OWN_FX): 32, 33 */
+       ED_PL, ED_SCENE,                                        /* protocol 6 (PX_OWN_FX): 32, 33 */
+       ED_TEMPO };                                             /* protocol 9 (PX_OWN_FX): 34 */
 
 #ifndef ED_OUT_BYTES
 #define ED_OUT_BYTES 1024u   /* a reply's bytes at most (an image with longer DIAG lines sets more) */
@@ -140,7 +143,12 @@ static int ed_take_preset(const uint8_t *a, px_preset_t *q)
     }
     for (i = 0; i < PX_NBLK; i++) {
         if (q->on[i] > 1u || q->type[i] >= (uint8_t)px_ntypes((int)i)) return 0;
+#if PX_OWN_FX   /* (protocol 9: TIME's and RATE's note values, past 100: engine/px_dsp.h) */
+        for (k = 0; k < PX_NPAR; k++)
+            if (q->p[i][k] > (k == 0u && (i == PX_B_DELAY || i == PX_B_MOD || i == PX_B_SFX) ? 100u + PX_NV_N : 100u)) return 0;
+#else
         for (k = 0; k < PX_NPAR; k++) if (q->p[i][k] > 100u) return 0;
+#endif
     }
     return px_order_valid(q->order);
 }
@@ -166,6 +174,7 @@ static uint32_t ed_state_hash(void)
     h = (h ^ ui_blk) * 16777619u;
 #if PX_OWN_FX
     h = (h ^ px_sc.cur ^ (uint32_t)px_sc.set << 8) * 16777619u;   /* (protocol 6: a scene recalled on the pedal is pushed too) */
+    h = (h ^ pxt.seq) * 16777619u;                     /* (protocol 9: a tap, the clock: the tempo pushed too) */
 #endif
     return (h ^ st_gen) * 16777619u;
 }
@@ -211,6 +220,12 @@ static int ed_scn_ok(const uint8_t *c)
     return 1;
 }
 #endif
+#if PX_OWN_FX
+/* protocol 9: a tempo on the wire, BPM x 10 in two 7-bit bytes (0: none); the one playing (px_midi.h pxt) */
+static void ed_bpm10(uint32_t v) { ed_b(v & 127u); ed_b(v >> 7 & 127u); }
+static uint32_t ed_bpm10_now(void) { return (uint32_t)(600000.0f / pxt.ms + 0.5f); }
+static uint32_t ed_bpm10_of(const uint8_t *a) { const uint32_t v = a[0] | (uint32_t)a[1] << 7; return v >= 300u && v <= 3000u ? v : 0u; }
+#endif
 static void ed_state_frame(void)
 {
     ed_begin(ED_STATE);
@@ -218,6 +233,9 @@ static void ed_state_frame(void)
     ed_b((ed_dirty() ? 1u : 0u) | (st_saved(cur_preset) ? 2u : 0u));
     ed_b(ui_blk);
     ed_preset(&PRESET);
+#if PX_OWN_FX
+    ed_bpm10(ed_bpm10_now()); ed_bpm10(st_tempo(cur_preset) * 10u);   /* (protocol 9: the tempo playing, the slot's own) */
+#endif
 }
 static void ed_ui_fix(void)                       /* the block page after a type change, a new preset... */
 {
@@ -246,7 +264,8 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                  * "v42 FX6" since test build 48 (PRESET LVL down to -INF); "v42 FX7" since test build 51 (a two-job pedal: PL's
                  * mode bit 6, px_midi.h PXM_PL_DUAL; MAP's last byte bit 4, VOL PEDAL); "v42 FX8" since test build 53 (the GT
                  * page's GTR TONE + PICKUP and INPUT, engine/px_dsp.c PN_GATE) */
-        ed_b(ED_PROTO); ed_str(OP_VERSION " FX8", 15); ed_str(FELUCCA_ID_PTR, 27);
+        ed_b(ED_PROTO); ed_str(OP_VERSION " FX9", 15); ed_str(FELUCCA_ID_PTR, 27);   /* ("v42 FX9": ettorebox beta 55, TIME's
+                                                       * and RATE's note values) */
 #else
         ed_b(ED_PROTO); ed_str(OP_VERSION, 15); ed_str(FELUCCA_ID_PTR, 27);
 #endif
@@ -287,7 +306,12 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         uint32_t b = a[0], v = a[3];
         if (a[1] == 0u) {
             if (a[2] >= PX_NPAR) return;
+#if PX_OWN_FX
+            {   const uint32_t top = (uint32_t)px_sync_top((int)b, PRESET.type[b], (int)a[2]);   /* (protocol 9: a note value) */
+                PRESET.p[b][a[2]] = (uint8_t)(v > top ? top : v); }
+#else
             PRESET.p[b][a[2]] = (uint8_t)(v > 100u ? 100u : v);
+#endif
             v = PRESET.p[b][a[2]];
         } else if (a[1] == 1u) {
             PRESET.on[b] = (uint8_t)(v ? 1u : 0u);
@@ -317,6 +341,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         if (n < ED_P_SIZE) return;
         rc = ed_take_preset(a, &q) ? 0 : 1;
         if (!rc) { PRESET = q; ed_ui_fix(); }
+#if PX_OWN_FX
+        if (!rc && n >= ED_P_SIZE + 2u && ed_bpm10_of(a + ED_P_SIZE)) pxt_set(600000.0f / (float)ed_bpm10_of(a + ED_P_SIZE), 0, 0u);
+#endif                                                 /* (protocol 9: its tempo, a file's) */
         ed_b((uint32_t)rc);
         break;
     case ED_SELECT:
@@ -347,13 +374,23 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         if (n < 1u || a[0] >= ST_NSLOT) return;
         st_get(a[0], &q);
         ed_b(a[0]); ed_b(st_saved(a[0]) ? 1u : 0u); ed_preset(&q);
+#if PX_OWN_FX
+        ed_bpm10(st_tempo(a[0]) * 10u);                /* (protocol 9: the slot's own tempo, 0 none) */
+#endif
         break;
     case ED_SLOT_PUT:
         if (n < 2u || a[0] >= ST_NSLOT) return;
         rc = 0;
         if (a[1] & 1u) {
             if (n < 2u + ED_P_SIZE || !ed_take_preset(a + 2, &q)) rc = 1;
-            else { memset(st_slot[a[0]], 0xFF, ST_SLOT); memcpy(st_slot[a[0]], &q, sizeof q); st_slot[a[0]][sizeof q] = ST_MARK; }
+            else {
+                memset(st_slot[a[0]], 0xFF, ST_SLOT); memcpy(st_slot[a[0]], &q, sizeof q); st_slot[a[0]][sizeof q] = ST_MARK;
+#if PX_OWN_FX   /* (protocol 9: its tempo, the tail after the preset: BPM x 10; none, or an older editor's, 0xFF) */
+                if (n >= 2u + ED_P_SIZE + 2u && ed_bpm10_of(a + 2u + ED_P_SIZE))
+                    st_slot[a[0]][ST_TEMPO_AT] = (uint8_t)((ed_bpm10_of(a + 2u + ED_P_SIZE) + 5u) / 10u > 254u ? 254u
+                                                           : (ed_bpm10_of(a + 2u + ED_P_SIZE) + 5u) / 10u);
+#endif
+            }
         } else memset(st_slot[a[0]], 0xFF, ST_SLOT);
         if (!rc && (a[1] & 2u)) rc = st_commit() ? 2 : 0;
         st_gen++;
@@ -592,6 +629,19 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         for (k = 0; k < PX_SC_N; k++) ed_b(px_sc_tone(px_sc_tab[cur_preset < 52u ? cur_preset : 0u].mask[k]));
         for (k = 0; k < PX_SC_N; k++) ed_b(px_si_step(px_si, k));   /* (the INPUT steps, as they play and as saved) */
         for (k = 0; k < PX_SC_N; k++) ed_b(px_si_step(px_si_get(cur_preset), k));
+        break;
+#endif
+#if PX_OWN_FX
+    case ED_TEMPO:                                     /* protocol 9: the tempo (px_midi.h pxt): nothing, the one playing; BPM x 10
+                                                        * (2 bytes, 30.0 .. 300.0), and bit 0 of a third: the downbeat now (the
+                                                        * editor's TAP), set it. Reply: 0 or 1 (out of range), the tempo playing,
+                                                        * the preset's own as its slot has it (0 none: SAVE keeps the one playing) */
+        rc = 0;
+        if (n >= 2u) {
+            const uint32_t v = ed_bpm10_of(a);
+            if (v) pxt_set(600000.0f / (float)v, n >= 3u && (a[2] & 1u), ul.now); else rc = 1;
+        }
+        ed_b((uint32_t)rc); ed_bpm10(ed_bpm10_now()); ed_bpm10(st_tempo(cur_preset) * 10u);
         break;
 #endif
 #ifdef ED_DIAG_LINES

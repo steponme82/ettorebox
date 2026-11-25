@@ -5,8 +5,10 @@ The web editor (`docs/editor.html`, `docs/pxedit.js`) talks to the pedal with th
 version 1: v32 to v36, also without the NAM commands 19..22). The Bluetooth audio test image answers version 5 (test build
 39: `WATCH`'s MIDI bit, `MIDI_IN`, `MAP`; 40: `NAM_RENAME`), since its editor caught up with test builds 46 to 49, version 6
 (`PL`, `SCENE`, and `MAP`'s two settings bytes), since test build 51 version 7 (`PL`'s two-job pedal, `MAP`'s VOL PEDAL), and since
-test build 53 version 8 (`SCENE`'s tones; the GT block's GTR TONE + PICKUP and INPUT in the catalogue, `MAP`'s EQ, `INFO` "v42 FX8"). A later version only adds commands: an editor written for an earlier one
-works unchanged.
+test build 53 version 8 (`SCENE`'s tones; the GT block's GTR TONE + PICKUP and INPUT in the catalogue, `MAP`'s EQ, `INFO` "v42 FX8"),
+and since ettorebox beta 55 version 9 (`TEMPO`, the tempo after `STATE`'s and `SLOT_GET`'s preset and as `PUT`'s and `SLOT_PUT`'s
+tail, TIME's and RATE's note values past 100 in `SET` and `P`, `INFO` "v42 FX9"). A later version only adds commands: an editor
+written for an earlier one works unchanged (one for version 8 clamps a note value to 100 when it writes a preset back).
 
 ## Framing
 
@@ -39,16 +41,16 @@ The 12 blocks, by index: 0 GATE, 1 COMP, 2 PITCH, 3 SFX, 4 DRIVE, 5 AMP, 6 CAB, 
 | 2 CAT_BLOCK | block | block, label string ("AMP"), name string ("AMPLIFIER"), types, color |
 | 3 CAT_TYPE | block, type | block, type, name string, parameters n, text mask (bit k: parameter k has its own value texts, see `TEXTS`), then n parameter-name strings |
 | 4 TEXTS | block, type, k | block, type, k, then 101 strings: the text the pedal shows for values 0..100 ("" = the number itself) |
-| 5 STATE | — | slot (0..51), flags (bit 0: the sound differs from the slot's, bit 1: the slot holds a saved preset), focused block, `P` (the current sound) |
-| 6 SET | block, what, k, v | block, what, k, v (after clamping). what 0: parameter k = v (0..100); 1: on = v (0/1); 2: type = v |
+| 5 STATE | — | slot (0..51), flags (bit 0: the sound differs from the slot's, bit 1: the slot holds a saved preset), focused block, `P` (the current sound); protocol 9: then the tempo playing and the slot's own, as `TEMPO`'s reply |
+| 6 SET | block, what, k, v | block, what, k, v (after clamping). what 0: parameter k = v (0..100; protocol 9: TIME and a RATE that takes them up to their last note value, 108 or 111, SLICER 106); 1: on = v (0/1); 2: type = v |
 | 7 ORDER | 12 bytes | rc (0 ok, 1 not a permutation) |
 | 8 NAME | string | the name as stored (13 characters at most, other characters become "?") |
-| 9 PUT | `P` | rc (0 ok, 1 invalid). Replaces the current sound (not saved) |
+| 9 PUT | `P`, [tempo] | rc (0 ok, 1 invalid). Replaces the current sound (not saved). Protocol 9: a tempo after `P` (BPM x 10, 2 bytes; 0 none) plays |
 | 10 SELECT | slot | slot, rc. Loads the slot as the current sound (unsaved changes are dropped, as on the pedal) |
 | 11 FOCUS | block | block. The pedal shows that block's page |
 | 12 LIST | start, count (1..26) | start, count, then per slot: saved (0/1), name string |
-| 13 SLOT_GET | slot | slot, saved, `P` (the factory preset when not saved) |
-| 14 SLOT_PUT | slot, flags, [`P`] | slot, rc (0 ok, 1 invalid, 2 flash). flags bit 0: `P` follows and is stored as a saved preset (else the slot goes back to its factory preset); bit 1: write the flash now (else only in memory until `COMMIT`) |
+| 13 SLOT_GET | slot | slot, saved, `P` (the factory preset when not saved); protocol 9: then the slot's own tempo (BPM x 10, 2 bytes; 0 none) |
+| 14 SLOT_PUT | slot, flags, [`P`, [tempo]] | slot, rc (0 ok, 1 invalid, 2 flash). flags bit 0: `P` follows and is stored as a saved preset (else the slot goes back to its factory preset); bit 1: write the flash now (else only in memory until `COMMIT`). Protocol 9: a tempo after `P` (BPM x 10, 2 bytes) is the slot's own; none, or 0, none |
 | 15 COMMIT | — | rc (0 ok, 2 flash). Writes every slot to the flash (one write, about 0.3 s) |
 | 16 SAVE | slot | slot, rc. Saves the current sound into the slot, writes the flash, the slot becomes the current one (as the pedal's SAVE) |
 | 17 WATCH | on (0/1; protocol 5: bit 1 also asks for `MIDI_IN`) | on (protocol 5: bit 1 too). While on, the pedal pushes `STATE` (cmd 5) when the sound, the slot or the focused block changes on the pedal; it stops by itself 5 s after the last request |
@@ -68,6 +70,7 @@ The 12 blocks, by index: 0 GATE, 1 COMP, 2 PITCH, 3 SFX, 4 DRIVE, 5 AMP, 6 CAB, 
 | 31 NAM_RENAME | slot (0..15), name (0-ended, 11 characters at most) | slot, rc (0 ok, 1 invalid: an empty or damaged slot, an empty name; 2 flash). Protocol 5: the user slot's name only. The pedal reads the slot back, checks it as `NAM_COMMIT` does, sets the name and writes it again (the sound holds a moment; the staged pieces of an upload in progress are lost). A sound playing that slot goes on as it was |
 | 32 PL | slot (0..51) (read), or slot, 1, src, dst, mode, lo, hi, clo, chi (learn one), or slot, 2, src (forget one) | rc (0 ok, 1 invalid: a number the pedal does not read, a mode above 2, a value out of range; 2 flash; 3 no place left), slot, the entries in use for every preset together, the places (64), n, then n x (src, dst, mode, lo, hi, clo, chi): that preset's. Protocol 6: a preset's own controls learned on the pedal (`firmware/px_midi.h` `mid_pl`; docs/MIDI.md, "Learned live, one preset's own"), which its rows answer to before `MAP`'s. dst and mode as in `MAP`; lo and hi (0..100): a setting driven by a pedal (mode 2) at the heel and at the toe; clo and chi (0..127): where the pedal was at each (the same twice: its whole travel). A learned entry replaces the preset's entry for the same control or the same row (a block's ON answers to its flip number and its on/off number). Protocol 7 (test build 51): bit 6 of mode (0x40) marks a two-job pedal, the setting while its block is on and the volume while it is off (docs/MIDI.md, "Two jobs for one pedal"); the way it counts is mode & 0x3F. Only on a pedal (2) on a block's setting other than the GATE's, else rc 1; one a preset: one learned with it takes the bit off the preset's others. Replies keep the bit. Learning and forgetting write the flash (as a save; an unsaved sound stays as it is). One entry a request: a request over Bluetooth MIDI is 160 bytes at most. Since ettorebox beta 54, src 126 and 127 are the pedal's own left and right footswitches, learned on the pedal for STOMP (MANUAL.md, "The footswitches' three modes"); a footswitch can have several entries in a preset (its blocks, switched together), and forgetting it (2) forgets them all. No controller's CC 126 or 127 is read |
 | 33 SCENE | nothing (read), or 1, n (recall scene n), or 2, n, mask (2 bytes: bits 0-6, 7-11; scene n's blocks), or 3, n (forget scene n), or (test build 50) 4, n, c0, c1, c2 (scene n's name, 0-padded), or (test build 53) 5, n, tone (scene n's GUITAR TONE: 0 the preset's, 1..9 in the pedal's knob order BRIGHT, NATURAL, SMOOTH, WARM, WARMER, PUNCHY, DARK, DARKER, MUDDY; a scene not stored is stored as things are), or (test build 53) 6, n, step (scene n's INPUT step over the patch's INPUT: 0 none, 1..7 -6, -3, +3, +6, +9, +12, +15 dB) | rc (0 ok, 1 invalid), then the playing preset's scenes as they play: the scene playing (0..3), the scenes stored (a bit each), the four masks (2 bytes each, a bit a block in the catalogue's block order), then the same as saved with the preset; since test build 50 then the four names as they play and the four as saved, 3 bytes each (`px_midi.h` `px_scn`, `px_scn_saved`): ASCII 32..126 up to the first 0, 0 after it (all 0: no name, the pedal shows "SCENE n"). They come last, so an editor for test build 49 reads its part as before. Since test build 53 (protocol 8) the four tones follow, as they play and as saved (0..9 each), then the four INPUT steps as they play and as saved (0..7 each); the masks are the blocks alone (bits 0..11): on the pedal a scene's tone lives in its mask's bits 12..15, sent apart, and setting a scene's blocks (2) keeps its tone. A name is typed in the editor only and belongs to its preset (every preset has its own): a change until `SAVE`, which keeps it. Protocol 6: scenes (`px_midi.h` `px_sc`; docs/MIDI.md, "Scenes"). A recall is the pedal's own (CC 65 + n): SCENE+SWITCH applies, and it is no change to the preset. The scene playing is the blocks as they are; a mask set for it switches them. A forgotten scene takes the blocks as they are when next recalled. Nothing here writes the flash: `SAVE` keeps the scenes with the sound. While watched, a scene recalled on the pedal pushes `STATE`, and `STATE`'s flag bit 0 compares the scenes too |
+| 34 TEMPO | nothing (read), or BPM x 10 (2 bytes, 7 bits each, low first: 300..3000 = 30.0..300.0 BPM), and optionally a third byte, bit 0: the beat falls now (the editor's TAP) | rc (0 ok, 1 out of range), the tempo playing (BPM x 10, 2 bytes), the current slot's own tempo (BPM x 10, 2 bytes; 0 none). Protocol 9 (ettorebox beta 55): the tempo (`px_midi.h` `pxt`; docs/MIDI.md, "Tempo") that TIME's and RATE's note values follow. It is not part of the preset: setting it is no change (`STATE`'s flag bit 0). `SAVE` keeps the one playing in the slot when the preset has a note value; `SELECT` of a slot with its own sets it. While watched, a tap on the pedal, MIDI clock or a preset's load pushes `STATE` |
 
 ### NAM models (protocol 2)
 
@@ -159,7 +162,8 @@ bit 1 for every slot, then one `COMMIT`.
 
 The editor saves presets as JSON: `{"format": "openpocket-presets", "version": 1, "presets": [...]}`, each preset
 `{"slot": 1..52, "name", "blocks": [{"block": "AMP", "on", "type": "type name", "params": [5 numbers]}...],
-"order": ["GATE", ...]}`. Blocks and types are written by name, so a file stays readable and survives a firmware
+"order": ["GATE", ...]}`, and since ettorebox beta 55 `"tempo"` (the preset's own, BPM) when it has one; a TIME or RATE
+past 100 is a note value (protocol 9). Blocks and types are written by name, so a file stays readable and survives a firmware
 that adds types; a single preset is the same object with one preset in `presets`.
 
 Each preset written by OpenPocket v36 carries `"v": 36` (v35: `35`). Older presets are converted on import: without

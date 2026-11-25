@@ -42,7 +42,10 @@ static void st_get(uint32_t k, px_preset_t *p) { if (saved_ok[k]) *p = saved[k];
 #if PX_OWN_FX
 static char uis_scn[52][PX_SC_N][PX_SCN_LEN];             /* (test build 50: the slots' scene names, as px_store.h keeps them) */
 static void px_scn_load(uint32_t slot) { memcpy(px_scn, uis_scn[slot < 52u ? slot : 0u], sizeof px_scn); memcpy(px_scn_saved, px_scn, sizeof px_scn); }
-static int st_save(uint32_t k, const px_preset_t *p) { saved[k] = *p; saved_ok[k] = 1; memcpy(uis_scn[k], px_scn, sizeof px_scn); return 0; }
+static uint8_t uis_bpm[52];                               /* (beta 55: the slots' tempo, as px_store.h keeps it: 0 none) */
+static uint32_t st_tempo(uint32_t k) { return k < 52u && saved_ok[k] ? uis_bpm[k] : 0u; }
+static int st_save(uint32_t k, const px_preset_t *p) { saved[k] = *p; saved_ok[k] = 1; memcpy(uis_scn[k], px_scn, sizeof px_scn);
+                                                       uis_bpm[k] = (uint8_t)(px_sync_uses(p) ? pxt_bpm() : 0u); return 0; }
 #else
 static int st_save(uint32_t k, const px_preset_t *p) { saved[k] = *p; saved_ok[k] = 1; return 0; }
 #endif
@@ -1123,6 +1126,86 @@ static int feet_modes(const char *d)
 }
 #endif
 
+#if PX_OWN_FX
+/* ettorebox beta 55: TIME and RATE go on past 100 into note values, one a detent, TIME's values past its top passed by; a switch
+ * learned on TIME is TAP (the left footswitch, on the guided page); in STOMP it taps the tempo: the footer says TEMPO, PLAY's
+ * SWITCHES view has its tile; a tap does not make the preset EDITED; SAVE keeps the tempo with a preset that has a note value,
+ * and its load brings it back (one without leaves the tempo as it is) */
+static int tempo_notes(const char *d)
+{
+    uint8_t b[LV_MAX], c[LV_MAX];
+    int e, i;
+    CHECK(ft_width(&FT_SM, "TEMPO 300 BPM") <= ST_X - 2u, "tempo: the note fits a block page's hint box");
+    px_midi_map_clear(); px_midi_pl_clear(); px_learn_cancel(); learn_saved = 0;
+    px_live = 0; px_sc_rule = 0; px_sc_feet = 0;
+    memset(&px_sc_tab[14], 0, sizeof px_sc_tab[14]);
+    ui_home(); load_preset(14); cur_preset = 14; hold(0, 3000);
+    PRESET.on[PX_B_DELAY] = 1; PRESET.type[PX_B_DELAY] = PX_DLY_DIGITAL; PRESET.on[PX_B_MOD] = 1; PRESET.type[PX_B_MOD] = PX_MOD_OPTOTREM;
+    saved[14] = PRESET; saved_ok[14] = 1; uis_bpm[14] = 0; st_gen++;
+    /* TIME: up past its top into the notes, one a detent at any speed, back down to its top */
+    const int cap = px_dly_value_for_ms(PX_DLY_DIGITAL, 1e6f);
+    ui_blk = PX_B_DELAY; ui_mode = M_EDIT; ui_item = 2; PRESET.p[PX_B_DELAY][0] = (uint8_t)(cap > 3 ? cap - 3 : 0); full();
+    ui_turn(1, 1); CHECK(PRESET.p[PX_B_DELAY][0] == cap, "tempo: TIME turned fast stops at its top first");
+    ui_turn(1, 1); CHECK(PRESET.p[PX_B_DELAY][0] == 101, "tempo: then 1/16");
+    for (i = 0; i < 3; i++) ui_turn(1, 1);
+    ui_render(); shot(d, "tempo_time_note");
+    CHECK(PRESET.p[PX_B_DELAY][0] == 104 && uc.val[0] == 104, "tempo: one note a detent, turned fast too (1/4T), and drawn");
+    for (i = 0; i < 9; i++) ui_turn(1, 0);
+    CHECK(PRESET.p[PX_B_DELAY][0] == 108, "tempo: TIME's last note 1/2");
+    for (i = 0; i < 8; i++) ui_turn(-1, 1);
+    CHECK(PRESET.p[PX_B_DELAY][0] == cap, "tempo: down from 1/16, TIME's top");
+    PRESET.p[PX_B_DELAY][0] = 80; ui_turn(1, 0);
+    CHECK(PRESET.p[PX_B_DELAY][0] == (cap <= 80 ? 101 : 81), "tempo: from a value past TIME's top, up: 1/16");
+    /* RATE: OPTO TREMOLO's to 4 BARS; ROTARY's SPEED none */
+    ui_blk = PX_B_MOD; ui_item = 2; PRESET.p[PX_B_MOD][0] = 100; ui_turn(1, 0); ui_turn(1, 0);
+    CHECK(PRESET.p[PX_B_MOD][0] == 102, "tempo: RATE past 100: 1/8T");
+    PRESET.type[PX_B_MOD] = PX_MOD_ROTARY; PRESET.p[PX_B_MOD][0] = 100; ui_turn(1, 0);
+    CHECK(PRESET.p[PX_B_MOD][0] == 100, "tempo: ROTARY's SPEED takes none");
+    PRESET.p[PX_B_MOD][0] = 105; full();
+    CHECK(uc.val[0] == 100, "tempo: a note value kept from another model shows as 100 there");
+    PRESET.type[PX_B_MOD] = PX_MOD_OPTOTREM; PRESET.p[PX_B_MOD][0] = 103;
+    PRESET.p[PX_B_DELAY][0] = 105;                        /* (1/8., 1/8: the preset has note values) */
+    saved[14] = PRESET; st_gen++;
+    /* a switch learned on TIME: TAP; the left footswitch on the guided page */
+    ui_blk = PX_B_DELAY; ui_mode = M_BLOCK; ui_item = 2; full();
+    hold(1u << UB_FX, 850); hold(0, 10);
+    CHECK(ui_mode == M_GUIDE && lg.step == LG_TYPE && lg.knob && lg.dsw == PXM_CC_TAP, "tempo: hold FX on TIME: the guided page, its switch TAP");
+    ui_turn(1, 0); ui_render(); shot(d, "tempo_learn_tap");
+    CHECK(lg.sw && lg_tap(), "tempo: the knob: SWITCH, which is TAP here");
+    tap(UB_PUSH);
+    CHECK(lg.step == LG_LISTEN && mid_learn.on && !mid_learn.knob, "tempo: PUSH: PRESS THE SWITCH (a switch's numbers)");
+    tap(UB_FSDN); hold(0, 1300); ui_render();
+    e = px_midi_pl_row(14, PXM_CC_TAP, 0xFFu);
+    CHECK(ui_mode == M_BLOCK && e >= 0 && mid_pl[e].src == PXM_CC_FSL && learn_saved == 1 && footer_has(GRN),
+          "tempo: the left footswitch learned as TAP, at once (no OFF / ON values), written");
+    hold(0, 2600); full(); shot(d, "tempo_time_tag");
+    /* STOMP: the left footswitch taps; the footer says the tempo, the tile shows it; not EDITED */
+    ui_home(); hold(0, 10);
+    feet_both(UB_FSDN, 60); hold(0, 2600); full();
+    CHECK(px_live == 1u && ui_live() && live_list(b, c) == 1u && b[0] == LV_TAP && c[0] == PXM_CC_FSL, "tempo: STOMP: the TAP tile, FOOT L's");
+    tap_n = 0; pxt_set(500.0f, 0, 0u);
+    tap(UB_FSDN); hold(0, 455); tap(UB_FSDN); hold(0, 455); tap(UB_FSDN); hold(0, 100);
+    ui_render(); shot(d, "tempo_stomp_tap");
+    CHECK(pxt.ms > 495.0f && pxt.ms < 505.0f && pxt.down_seq == pxt.seq && ul.note == UL_TAP && footer_has(GRN) && cur_preset == 14u,
+          "tempo: three taps 500 ms apart: 120 BPM, the downbeat on the last, TEMPO in the footer, no preset's step");
+    hold(0, 2100);                                    /* (a pause: the taps start over) */
+    tap(UB_FSDN); hold(0, 355); tap(UB_FSDN); hold(0, 100); ui_render();
+    CHECK(pxt_bpm() == 150u && lv_key[0] == (0x40000000u | 150u << 8 | PXM_CC_FSL) && !ui_dirty(),
+          "tempo: after a pause, two taps 400 ms apart: 150 BPM, the tile shows it; a tap is no edit");
+    /* SAVE keeps it; another preset without a note value leaves it; its own comes back */
+    pxt_set(500.0f, 0, 0u);
+    CHECK(st_save(14, &PRESET) == 0 && st_tempo(14) == 120u, "tempo: SAVE keeps 120 BPM with a preset that has a note value");
+    pxt_set(60000.0f / 90.0f, 0, 0u);
+    cur_preset = 3; load_preset(3);
+    CHECK(pxt_bpm() == 90u, "tempo: a preset without one leaves the tempo as it is");
+    cur_preset = 14; load_preset(14);
+    CHECK(pxt_bpm() == 120u, "tempo: preset 14 comes back at its own 120 BPM");
+    PRESET.p[PX_B_DELAY][0] = 50; PRESET.p[PX_B_MOD][0] = 50;
+    CHECK(st_save(14, &PRESET) == 0 && st_tempo(14) == 0u, "tempo: saved without note values: none kept");
+    px_midi_pl_clear(); px_live = 0; ui_home(); load_preset(14); hold(0, 3000);
+    return 0;
+}
+#endif
 int main(int argc, char **argv)
 {
     const char *d = argc > 1 ? argv[1] : ".";
@@ -1440,7 +1523,7 @@ int main(int argc, char **argv)
     midi_knob(-1); if (mid_cfg.chan != 16) { printf("midi: omni - 1 must wrap to 16\n"); return 1; }
 #if PX_OWN_FX
     return quick_wins(d) || overhaul(d) || pad_gestures(d) || usb_notes(d) || learn_live(d) || live_view(d) || scenes(d) || two_jobs(d) ||
-           gt_input(d) || feet_modes(d);
+           gt_input(d) || feet_modes(d) || tempo_notes(d);
 #else
     return quick_wins(d) || overhaul(d);
 #endif

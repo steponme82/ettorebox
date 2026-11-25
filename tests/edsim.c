@@ -447,8 +447,8 @@ static void command(const char *l)
     else if (sscanf(l, "#cc %d %d", &v, &w) == 2 && v >= 0 && v < 128 && w >= 0 && w < 128) {
         /* test build 39: a Control Change from a controller (the footswitch linked over Bluetooth, or one on USB), as
          * px_midi_io.h's px_midi_in takes it: counted (MIDI_IN to a watching editor), read through the controls learned on the
-         * pedal, then the pedal's own map (118 / 119 step the preset; test build 49: 65 to 68 recall a scene; 64, 116, 117
-         * are not simulated) */
+         * pedal, then the pedal's own map (118 / 119 step the preset; test build 49: 65 to 68 recall a scene; ettorebox beta
+         * 55: 116 at 64 and up taps the tempo, px_midi.h px_midi_tap; 64 and 117 are not simulated) */
         uint32_t c = (uint32_t)v, x = (uint32_t)w, mv = master_vol;
         int mset = 0;
         mid_last[0] = PXM_CC; mid_last[1] = (uint8_t)v; mid_last[2] = (uint8_t)w;
@@ -457,6 +457,7 @@ static void command(const char *l)
         else if (px_midi_map_in(&c, &x, cur_preset, &PRESET)) {
             if (c == PXM_CC_NEXT || c == PXM_CC_PREV) { if (x >= 64u) ui_preset_step(c == PXM_CC_NEXT ? 1 : -1); }
             else if (c - PXM_CC_SCENE0 < PX_SC_N) ui_scene_recall(c - PXM_CC_SCENE0);
+            else if (c == PXM_CC_TAP) { if (x >= 64u) px_midi_tap(ms_now()); }
             else if (px_midi_cc_apply(&PRESET, c, x, &mv, &mset) == 0 && mset) master_vol = mv;
         }
         printf("#cc ok\n");

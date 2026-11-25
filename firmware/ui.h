@@ -280,9 +280,13 @@ static void lt_open(void);                             /* (the preset's MIDI tab
 static void lt_draw(uint32_t now);
 static void lt_target(char *t, uint32_t dst);
 static int ui_live(void);                              /* (test build 47: PLAY's own view, below) */
-enum { UL_NONE, UL_DONE, UL_CLEARED, UL_FULL, UL_CANCEL, UL_NOCTL, UL_INSET, UL_FEET };   /* (test build 53: UL_NOCTL a row with
-                                                       * none, UL_INSET the input check's setting; beta 54: UL_FEET, the mode) */
+enum { UL_NONE, UL_DONE, UL_CLEARED, UL_FULL, UL_CANCEL, UL_NOCTL, UL_INSET, UL_FEET, UL_TAP };   /* (test build 53: UL_NOCTL a
+                                                       * row with none, UL_INSET the input check's setting; beta 54: UL_FEET, the
+                                                       * mode; beta 55: UL_TAP, the tempo a tap set) */
 static struct { uint8_t note, cc; uint32_t note_t, sig, now; } ul;   /* (now: the last pass's time) */
+#if PX_OWN_FX
+static void ui_tap_note(void) { ul.note = UL_TAP; ul.note_t = ul.now; }   /* (beta 55: px_midi_io.h px_midi_tap, TEMPO 120 BPM) */
+#endif
 static void ui_src(char *t, uint32_t s)                /* a learned control's name: "CC 25", or the pedal's own footswitch (54) */
 {
     if (s >= PXM_CC_FSL) { b_str(t, s == PXM_CC_FSL ? "FOOT L" : "FOOT R"); return; }
@@ -292,7 +296,14 @@ static int ui_row_nums(uint32_t item, uint32_t *dsw, uint32_t *dval)   /* a row'
 {
     if (item == 1u) { *dsw = PXM_CC_TOGGLE0 + ui_blk; *dval = PXM_CC_ON0 + ui_blk; return 0; }
     if (item >= 2u && ui_gt_row((int)item - 2) >= 0) return -2;   /* (test build 53: GTR TONE, PICKUP, INPUT: none) */
-    if (item >= 2u) { *dsw = *dval = px_cc_param(ui_blk, item - 2u); return 1; }
+    if (item >= 2u) {
+        *dsw = *dval = px_cc_param(ui_blk, item - 2u);
+#if PX_OWN_FX
+        if (item == 2u && px_sync_top((int)ui_blk, PRESET.type[ui_blk], 0) > 100) *dsw = PXM_CC_TAP;   /* (beta 55: TIME, RATE:
+                                                       * a switch taps the tempo, a pedal moves the setting) */
+#endif
+        return 1;
+    }
     return -1;
 }
 static int ui_learn_nums(uint32_t *dsw, uint32_t *dval) { return ui_row_nums(ui_item, dsw, dval); }   /* the selected row's */
@@ -322,6 +333,11 @@ static struct {
     uint32_t blk, item, slot, dsw, dval, shown;
 } lg;
 static int lg_two(void) { return lg.knob && !lg.sw && px_midi_pl_dual_ok(lg.dval); }   /* (test build 51: a step 5) */
+#if PX_OWN_FX
+static int lg_tap(void) { return lg.sw && lg.dsw == PXM_CC_TAP; }   /* (beta 55: a switch on TIME or RATE: TAP, done when heard) */
+#else
+#define lg_tap() 0
+#endif
 static void lg_val(char *b, uint32_t v)                /* a setting's value as its page shows it */
 {
     b[0] = 0;
@@ -370,7 +386,7 @@ static void lg_finish(uint32_t hi, uint32_t chi)
 }
 static void lg_arm(void)
 {
-    px_learn_arm(lg.slot, lg.dsw, lg.dval, lg.knob, ul.now);
+    px_learn_arm(lg.slot, lg.dsw, lg.dval, lg.knob && !lg_tap(), ul.now);
     mid_learn.pedal = (uint8_t)!lg.sw; mid_learn.keep = 1;
 }
 static void lg_scene(uint32_t n)                       /* test build 49: a scene's switch, from SCENES' view: PRESS THE SWITCH */
@@ -398,7 +414,7 @@ static void lg_tick(uint32_t now)
     if (r == PXL_SILENT) { lg_arm(); return; }         /* (here it waits as long as it takes) */
     if (r != PXL_DONE) return;
     lg.src = (uint8_t)src;
-    if (!lg.knob) { lg_finish(100u, 127u); return; }  /* (ON: that is all) */
+    if (!lg.knob || lg_tap()) { lg_finish(100u, 127u); return; }   /* (ON, TAP: that is all) */
     mid_learn.hold = (uint8_t)src;                     /* (it moves nothing until it is done) */
     mid_learn.last = (uint8_t)(lg.sw ? 0u : mid_learn.last);
     lg.step = LG_LO;
@@ -406,7 +422,7 @@ static void lg_tick(uint32_t now)
 static UI_SMALL void lg_draw(void)
 {
     const int two = lg_two();
-    const uint32_t v = lg.knob ? PRESET.p[lg.blk][lg.k] : 0u, n = lg.knob ? (two ? 5u : 4u) : 2u;
+    const uint32_t v = lg.knob ? PRESET.p[lg.blk][lg.k] : 0u, n = lg.knob && !lg_tap() ? (two ? 5u : 4u) : 2u;
     const uint32_t key = lg.step | (uint32_t)lg.sw << 3 | v << 4 | (uint32_t)lg.src << 11 | (uint32_t)mid_learn.got << 18 |
                          (uint32_t)lg.lo << 19 | (uint32_t)lg.dual << 26 | (uint32_t)two << 27;
     char t[24];
@@ -421,7 +437,7 @@ static UI_SMALL void lg_draw(void)
             const uint16_t bg = cur ? C_CARD : UI_BG, fg = i < lg.step ? UI_TXT : cur ? UI_ACC : UI_DIM;
             if (i >= n) { lcd_rect(4, y, 232, LG_ROW - 2u, UI_BG); continue; }
             t[0] = 0;
-            if (i == 0u) b_str(t, lg.sw ? "SWITCH" : "PEDAL");
+            if (i == 0u) b_str(t, lg_tap() ? "TAP" : lg.sw ? "SWITCH" : "PEDAL");
             else if (i == 1u && lg.step > 1u) ui_src(t, lg.src);
             else if (i == 2u && lg.step > 2u) lg_val(t, lg.lo);
             else if (i == 3u && lg.step > 3u) lg_val(t, lg.hi);
@@ -435,7 +451,7 @@ static UI_SMALL void lg_draw(void)
             ft_box(0, LG_BIG, 240, t, &FT_MD, UI_TXT, UI_BG, 1);
         } else ft_box(0, LG_BIG, 240, LG_SAY[lg.sw][lg.step], &FT_MD, UI_TXT, UI_BG, 1);
         t[0] = 0;
-        if (lg.step == LG_TYPE) b_str(t, lg.sw ? "SWITCH" : "PEDAL");
+        if (lg.step == LG_TYPE) b_str(t, lg_tap() ? "TAP SWITCH" : lg.sw ? "SWITCH" : "PEDAL");
         else if (lg.step == LG_LISTEN) b_str(t, mid_learn.got ? "HEARD" : "LISTENING");
         else if (lg.step == LG_DUAL) b_str(t, lg.dual ? "VOLUME" : "NOTHING");
         else lg_val(t, v);
@@ -701,6 +717,7 @@ static int ui_learn_line(char *t, uint16_t *c)        /* a block page's footer f
         if (ul.cc & 4u) b_str(t, " (EMPTY)");
         *c = ul.cc & 4u ? UI_ACC : GRN; return 1;
     }
+    case UL_TAP: b_str(t, "TEMPO "); b_num(t, pxt_bpm()); b_str(t, " BPM"); *c = GRN; return 1;   /* (beta 55) */
     case UL_FULL: b_str(t, "LEARN: 64 IN USE, FULL"); *c = RED; return 1;
     case UL_CANCEL: b_str(t, "LEARN: CANCELLED"); *c = UI_DIM; return 1;
     case UL_NOCTL: b_str(t, "NOT FOR A CONTROLLER"); *c = UI_DIM; return 1;
@@ -883,6 +900,7 @@ static void draw_tile(int i)
  * the controllers' numbers, big, each in its colour when on, with its model: 6 at most. The knob shows the chain for 5 s */
 #define LV_MAX 6u
 #define LV_PEEK 5000u
+#define LV_TAP (PX_NBLK + PX_SC_N)                     /* (beta 55: a tap switch's tile) */
 static uint32_t lv_n = ~0u, lv_key[LV_MAX], lv_peek_t;   /* (what each tile shows: drawn again when it changes) */
 static uint8_t lv_peek;
 static uint32_t live_list(uint8_t *blk, uint8_t *cc)   /* (blk PX_NBLK + n: scene n; test build 49. Beta 54: the footswitches'
@@ -897,7 +915,7 @@ static uint32_t live_list(uint8_t *blk, uint8_t *cc)   /* (blk PX_NBLK + n: scen
         const uint32_t a = j >= 2u * PXM_PL_N ? j - 2u * PXM_PL_N : j < PXM_PL_N ? PXM_CC_FSL : PXM_CC_FSR;
         const uint32_t d = j >= 2u * PXM_PL_N ? to[a] : e->slot == cur_preset && e->src == a ? e->dst : 0xFFu, s = d - PXM_CC_SCENE0;
         const int k = sw_blk(d);
-        const uint32_t x = s < PX_SC_N ? PX_NBLK + s : k >= 0 ? (uint32_t)k : 0xFFu;
+        const uint32_t x = s < PX_SC_N ? PX_NBLK + s : d == PXM_CC_TAP ? LV_TAP : k >= 0 ? (uint32_t)k : 0xFFu;   /* (55: TAP) */
         if (x == 0xFFu) continue;
         for (i = 0; i < n && blk[i] != x; i++) { }
         if (i == n) { blk[n] = (uint8_t)x; cc[n] = (uint8_t)a; n++; }   /* (a block, a scene once) */
@@ -939,6 +957,13 @@ static UI_SMALL void draw_live(int force)
     for (uint32_t i = 0; i < n; i++) {
         const uint32_t x = 5u + (i % cols) * (w + 4u), y = T_Y0 + 2u + (i / cols) * 50u;
         char l[10] = "SCENE ", r[8] = "", u[12] = "";
+        if (!sv && b[i] == LV_TAP) {                   /* beta 55: TAP, its switch, the tempo */
+            const uint32_t bpm = pxt_bpm();
+            if (cols == 2u) ui_src(r, c[i]); else if (c[i] >= PXM_CC_FSL) b_str(r, c[i] == PXM_CC_FSL ? "L" : "R"); else b_num(r, c[i]);
+            b_num(u, bpm); b_str(u, " BPM");
+            lv_tile(i, x, y, w, 0x40000000u | bpm << 8 | c[i], C_OFF, UI_TXT, "TAP", r, u);
+            continue;
+        }
         if (sv || b[i] >= PX_NBLK) {                   /* test build 49: a scene, lit while it plays; its switch's number */
             const uint32_t sn = sv ? i : b[i] - PX_NBLK, on = px_sc.cur == sn, sel = sv && sn == sc_sel;
             const int e = px_midi_pl_row(cur_preset, PXM_CC_SCENE0 + sn, 0xFFu);
@@ -1092,6 +1117,32 @@ static uint32_t ui_row_v(int k) { return ui_gt_row(k) >= 0 ? ui_gt_get(k) : PRES
 #define UI_ROW_NAME(k) px_param_name((int)ui_blk, PRESET.type[ui_blk], k)
 #define UI_NP_ROWS ui_np()
 #endif
+#if PX_OWN_FX
+/* ettorebox beta 55: TIME and RATE go on past 100 into note values (engine/px_dsp.h), one a detent at any speed. TIME's values
+ * past its top (in this image all 780 MS from 63 up) are passed by: up from the first of them, 1/16; down from 1/16, it.
+ * A value past the top a model takes (another model's note value, kept) is 100's */
+static UI_SMALL int ui_sync_step(int b, int t, int k, int was, int dd, int fast)
+{
+    const int top = px_sync_top(b, t, k), cap = b == PX_B_DELAY ? px_dly_value_for_ms(t, 1e6f) : 100;
+    int v;
+    if (top > 100 && was > 100) { v = was + dd; return v > top ? top : v <= 100 ? cap : v; }
+    if (was > 100) was = 100;
+    if (top > 100 && dd > 0 && was >= cap) return 101;
+    v = was + dd * (fast ? 5 : 1);
+    if (top > 100 && dd > 0 && v > cap) v = cap;
+    return v < 0 ? 0 : v > 100 ? 100 : v;
+}
+/* the segments under a row: n, the one at `at` lit (GTR TONE, PICKUP, INPUT; a note value among them) */
+static UI_SMALL void ui_segs(uint32_t y, uint32_t n, uint32_t at, uint16_t fc, uint16_t bg)
+{
+    const uint32_t sw = BAR_W / n;
+    for (uint32_t i = 0; i < n; i++) {
+        lcd_rect(BAR_X + i * sw, y + UI_BAR_DY, sw - 1u, 4, i == at ? fc : C_BAR);
+        lcd_rect(BAR_X + i * sw + sw - 1u, y + UI_BAR_DY, 1, 4, bg);
+    }
+    if (sw * n < BAR_W) lcd_rect(BAR_X + sw * n, y + UI_BAR_DY, BAR_W - sw * n, 4, bg);
+}
+#endif
 static void draw_bar(int k)            /* value + bar: the only thing that moves while adjusting */
 {
     uint32_t y = E_P0 + (uint32_t)k * UI_RH;
@@ -1101,20 +1152,27 @@ static void draw_bar(int k)            /* value + bar: the only thing that moves
     uint16_t fc = ed ? UI_ACC : BLK_COL[ui_blk];
 #if PX_OWN_FX
     if (ui_gt_row(k) >= 0) {                           /* test build 53: GTR TONE, PICKUP, INPUT: the item, a segment each */
-        const uint32_t n = ui_gt_n(k), at = ui_gt_get(k), sw = BAR_W / n;
+        const uint32_t at = ui_gt_get(k);
         char g[16];
         ui_gt_text(k, at, g);
         uc.val[k] = (uint8_t)at;
         ft_box(E_LIST_X, y + 1u, 230u - E_LIST_X, g, &FT_MD, vc, bg, 2);
-        for (uint32_t i = 0; i < n; i++) {
-            lcd_rect(BAR_X + i * sw, y + UI_BAR_DY, sw - 1u, 4, i == at ? fc : C_BAR);
-            lcd_rect(BAR_X + i * sw + sw - 1u, y + UI_BAR_DY, 1, 4, bg);
-        }
-        if (sw * n < BAR_W) lcd_rect(BAR_X + sw * n, y + UI_BAR_DY, BAR_W - sw * n, 4, bg);
+        ui_segs(y, ui_gt_n(k), at, fc, bg);
         return;
     }
-#endif
+    const uint32_t top = (uint32_t)px_sync_top((int)ui_blk, t, k);
+    uint32_t v = PRESET.p[ui_blk][k]; if (v > top) v = 100u;
+    if (v > 100u) {                                    /* (beta 55: a note value: its name, its place among them) */
+        char g[8];
+        uc.val[k] = (uint8_t)v;
+        px_param_text((int)ui_blk, t, k, (int)v, g);
+        ft_box(140, y + 1u, 90, g, &FT_MD, vc, bg, 2);
+        ui_segs(y, top - 100u, v - 101u, fc, bg);
+        return;
+    }
+#else
     uint32_t v = PRESET.p[ui_blk][k]; if (v > 100u) v = 100u;
+#endif
     char b[16];
     uc.val[k] = (uint8_t)v;
     if (ln) {                          /* "MODEL 6/14", the name, one segment per filled item */
@@ -1155,10 +1213,10 @@ static void draw_row(int k)            /* one full setting row */
     const int lcc = ld ? -1 : ui_row_cc((uint32_t)k + 2u);
     if (lcc >= 0 && !ui_list_n((int)ui_blk, PRESET.type[ui_blk], k)) {
         const char *nm = px_param_name((int)ui_blk, PRESET.type[ui_blk], k);
-        char tg[8] = "CC";
+        char tg[8] = "";
         uint32_t w = ft_width(&FT_SM, nm) + 8u;
         if (w > 92u) w = 92u;
-        b_num(tg, (uint32_t)lcc);
+        ui_src(tg, (uint32_t)lcc);                     /* ("CC 25"; beta 55: "FOOT L", not CC126) */
         ft_box(BAR_X, y + 5u, w, nm, &FT_SM, sel ? WHT : UI_DIM, bg, 0);
         ft_box(BAR_X + w, y + 5u, 130u - w, tg, &FT_SM, UI_ACC, bg, 0);
     } else
@@ -1323,10 +1381,14 @@ static void ui_knob(int dd, int fast)
                     if (ui_list_name((int)ui_blk, i, nm)) { PRESET.p[ui_blk][k] = (uint8_t)ui_list_val((int)ui_blk, i); break; }
                 return;
             }
+#if PX_OWN_FX
+            PRESET.p[ui_blk][k] = (uint8_t)ui_sync_step((int)ui_blk, t, k, PRESET.p[ui_blk][k], dd, fast);   /* (beta 55) */
+#else
             int v = PRESET.p[ui_blk][k] + dd * (fast ? 5 : 1);
             if (v < 0) v = 0;
             if (v > 100) v = 100;
             PRESET.p[ui_blk][k] = (uint8_t)v;
+#endif
         }
     }
 }
@@ -1535,8 +1597,8 @@ static UI_SMALL void midi_draw(void)
 #endif
     if (h == mi_shown_hash) return;
     mi_shown_hash = h;
-#if PX_OWN_FX
-    static const char *const NAME[MI_ROWS] = {"CHANNEL", "SEND", "CLOCK > DELAY",
+#if PX_OWN_FX   /* (beta 55: the clock sets the tempo, which the note values follow) */
+    static const char *const NAME[MI_ROWS] = {"CHANNEL", "SEND", "CLOCK > TEMPO",
                                               "SWITCH", "PLAY VIEW", "SCENE+SWITCH", "SCENE FOOTSW", "VOL PEDAL", "INPUT", "GUITAR TONE",
                                               "PICKUP", "EQ BASS", "EQ MID", "EQ MID FREQ", "EQ MID WIDTH", "EQ TREBLE",
                                               "TAILS", "BT POWER", "OUTPUT", "USB PORT",
@@ -2260,6 +2322,7 @@ static int ui_stomp(uint32_t src)
         if (e->slot != cur_preset || e->src != src) continue;
         n++;
         if (s < PX_SC_N) { ui_scene_recall(at == s ? ug.sc_back : s); ug.sc_back = (uint8_t)at; sc_sel = px_sc.cur; }
+        else if (e->dst == PXM_CC_TAP) px_midi_tap(ug.now);   /* (beta 55: learned on TIME or RATE: a tap of the tempo) */
         else if ((k = sw_blk(e->dst)) >= 0) { if (to < 0) to = !PRESET.on[k]; PRESET.on[k] = (uint8_t)to; }
     }
     ug.fs_tog = (uint8_t)(n != 0);
@@ -2286,8 +2349,9 @@ static void ig_action(int a)                           /* (test build 53: the in
 static void lg_action(int a)                           /* (ui_action on this page: HOME and PUSH, nothing else) */
 {
     if (a == UB_HOME) { lg_close(UL_CANCEL); return; }
-    if ((a == UB_FSUP || a == UB_FSDN) && lg.step == LG_LISTEN && !lg.knob) {   /* beta 54: a footswitch is a switch too, on */
-        (void)px_learn_feed(a == UB_FSUP ? PXM_CC_FSR : PXM_CC_FSL, 127u);   /* ON and on a scene (STOMP, ui_stomp) */
+    if ((a == UB_FSUP || a == UB_FSDN) && lg.step == LG_LISTEN && (!lg.knob || lg_tap())) {   /* beta 54: a footswitch is a
+                                                       * switch too, on ON and on a scene (STOMP, ui_stomp); beta 55: as TAP */
+        (void)px_learn_feed(a == UB_FSUP ? PXM_CC_FSR : PXM_CC_FSL, 127u);
         return;
     }
     if (a != UB_PUSH && a != UA_SAVE) return;          /* (PUSH held a little long: PUSH all the same) */

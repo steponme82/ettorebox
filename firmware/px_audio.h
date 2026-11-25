@@ -228,7 +228,31 @@ static volatile uint8_t a_xft = 1;                     /* where the change fade 
 static px_preset_t a_kp;
 static volatile uint8_t a_kpend;
 static uint8_t a_full;                                 /* the next apply must be a full one (a user model rewritten) */
+#if PX_OWN_FX
+/* ettorebox beta 55: the tempo (px_midi.h pxt) to the engine as the knobs go (a_kpend): the main loop's a_tp_sync writes it and
+ * the downbeat's distance, then the flag; a_commit hands it over between two blocks, and moves the beat on every block
+ * (engine/px_dsp.c px_tempo, px_tempo_block: a note value's LFO kept on the beat) */
+static float a_tpms, a_tpago;
+static volatile uint8_t a_tppend;
+static uint32_t a_tpseq = ~0u;
+static void a_tp_sync(uint32_t now)                    /* (main loop, every pass) */
+{
+    if (pxt.seq == a_tpseq || a_tppend) return;
+    a_tpseq = pxt.seq;
+    a_tpms = pxt.ms;
+    a_tpago = pxt.down_seq == pxt.seq ? (float)(now - pxt.down) : -1.0f;
+    __asm__ volatile("" ::: "memory");                 /* (the tempo written before the flag) */
+    a_tppend = 1;
+}
+static void a_commit(void)
+{
+    if (a_kpend) { px_engine_knobs(&g_eng, &a_kp); a_kpend = 0; }
+    if (a_tppend) { px_tempo(&g_eng, a_tpms, a_tpago); a_tppend = 0; }
+    px_tempo_block(&g_eng, (int)A_FR);
+}
+#else
 static void a_commit(void) { if (a_kpend) { px_engine_knobs(&g_eng, &a_kp); a_kpend = 0; } }
+#endif
 /* v38: where the time goes, per block, over the last second: % of an audio block's time (index PX_NBLK: the NAM network;
  * with a NAM amp the blocks after it run on the second core, beside the ones before it) */
 static uint8_t a_pf[PX_NBLK + 1];

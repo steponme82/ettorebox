@@ -1,11 +1,12 @@
 # ettorebox manual
 
 ettorebox is guitar firmware for the M-VAVE BlackBox, built on [OpenPocket](https://github.com/isod89/openpocket). This
-manual covers beta 54: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
+manual covers beta 55: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
 Bluetooth, USB, the web editor, and what is inside. Up to beta 51 the pedal showed OpenPocket's name (start-up screen,
 Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-input-the-gt-page)), with an input check that
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
-([The footswitches' three modes](#the-footswitches-three-modes)) and steadied LOW OCTAVE's high notes.
+([The footswitches' three modes](#the-footswitches-three-modes)) and steadied LOW OCTAVE's high notes; beta 55 lets the delay,
+the modulation, LFO WAH and SLICER play note values against a tempo you tap ([Tempo and note values](#tempo-and-note-values)).
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -219,7 +220,7 @@ no clicks.
 | CAB | 1x12 US OPEN, 2x12 BLUE, 4x12 GREEN, 4x12 T75, 4x12 V30, 1x12 CREAM, DI (NO CAB), USER IR (your own impulse responses, 8 slots) |
 | EQ | 5 BAND, GRAPHIC 5, PARAMETRIC |
 | MOD | CE CHORUS, DIMENSION, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, OPTO TREMOLO, BIAS TREMOLO, HARMONIC TREM, ROTARY, VIBRATO |
-| DLY | DIGITAL, ANALOG BBD, MEMORY MAN, TAPE EP-3, SPACE ECHO, REVERSE, LO-FI, DUAL TAP. TIME up to 780 ms (REVERSE 390 ms) |
+| DLY | DIGITAL, ANALOG BBD, MEMORY MAN, TAPE EP-3, SPACE ECHO, REVERSE, LO-FI, DUAL TAP. TIME up to 780 ms (REVERSE 390 ms), or a note value against the tempo |
 | REV | ROOM, HALL, CATHEDRAL, PLATE, SPRING, SHIMMER (in tune), GATED, AMBIENT |
 
 The names refer to the gear each sound is inspired by; they are digital models, not copies. Every model and setting in
@@ -235,6 +236,34 @@ detail: [SOUNDS-AND-CONTROLS.md](SOUNDS-AND-CONTROLS.md); ettorebox's own effect
   the loudness. PRESET LVL balances your presets. The output ends in a soft limiter, not a hard clip.
 - **GUITAR TONE and PICKUP** (SETTINGS): the input loads your pickup as a real amp's input would, named by the sound
   (BRIGHT, NATURAL, SMOOTH, WARM, WARMER, PUNCHY, DARK, DARKER, MUDDY).
+
+### Tempo and note values
+
+Beta 55. The delay's TIME and a modulation's RATE can follow a tempo: turn them past their top and they become note values.
+
+- **TIME** goes on past its last value (`780 MS`) into `1/16`, `1/8T`, `1/8`, `1/4T`, `1/8.`, `1/4`, `1/4.`, `1/2`, one a
+  detent. Every delay takes them. `1/8.` is the dotted eighth: at 120 BPM the repeats come at 375 ms.
+- **RATE** goes on past 100 into the same, then `1 BAR`, `2 BARS`, `4 BARS`: one sweep or pulse a note value. CE CHORUS,
+  FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, OPTO, BIAS and HARMONIC TREMOLO, VIBRATO, and SFX's LFO WAH take them. SLICER
+  takes `1/16` to `1/4` for one step of its pattern: on `1/16` a pattern is a bar. DIMENSION and ROTARY do not.
+- **The row** shows the note, and under it its place among the notes. Turn back past `1/16` to the knob's own values.
+- **The tempo**, one for the pedal, is set by:
+  - **a tap**: a switch learned on TIME or RATE ([6.3](#63-learning-a-control-on-the-pedal)), the pedal's own footswitch
+    in STOMP, a controller's CC 116, or the web editor's TAP. Two taps 200 ms to 2 s apart set it, then the last three are
+    averaged; a pause of more than 2 s starts over. The footer says `TEMPO 120 BPM`.
+  - **MIDI clock**, with SETTINGS' CLOCK > TEMPO on. A Start puts the beat there.
+  - **a preset** that has its own (below), when it is loaded.
+  - **the web editor**: its TEMPO field.
+- **Each preset keeps its tempo:** SAVE writes the tempo playing with a preset that has a note value; loading it brings it
+  back. A preset without a note value leaves the tempo as it is. A tap never makes a preset EDITED: SAVE to keep it.
+- **Only the note values follow.** A TIME in ms stays where you put it (up to beta 54 a tap rewrote it).
+- **On the beat:** a tap puts the beat there. A synced modulation catches up with it within a cycle, a little faster or
+  slower for a while, never with a jump; a tremolo is loudest on the beat; an effect that is off comes in on it.
+- **Too long or too fast:** a note longer than the delay can play (780 ms, REVERSE 390 ms) plays half of it, again if need
+  be, still on the beat: `1/4` at 60 BPM plays 500 ms. A rate past a model's range plays at twice or half the speed, also on
+  the beat.
+- **A knob or pedal** learned on TIME or RATE, and their CC, set the knob's own values: they leave the note value.
+- **The tempo** in BPM from 30 to 300; a preset keeps it to the BPM.
 
 ### The preset's input: the GT page
 
@@ -343,6 +372,9 @@ Press both footswitches and let go: they go to their next mode, and PLAY's view 
   the right.
 - **A scene on a footswitch:** in SCENES' view hold FX on the scene's tile and press the footswitch. In STOMP a press goes to
   that scene, the next one back to the scene before.
+- **TAP on a footswitch** (beta 55): on DLY's TIME (or a RATE that takes note values) hold FX, turn the knob to `TAP SWITCH`,
+  PUSH, press the footswitch. In STOMP it taps the tempo ([Tempo and note values](#tempo-and-note-values)); SWITCHES' view
+  shows it as a TAP tile with the tempo.
 - **Scenes leave a footswitch's blocks to it**, as any switch's (SETTINGS' SCENE+SWITCH, [Scenes](#scenes)).
 - **Each preset has its own**, kept with its learned controls (64 for all the presets together): `FOOT L` and `FOOT R` in
   its MIDI table (hold FX on MODEL) and in the web editor. Holding FX on a block's ON row clears that row only.
@@ -385,7 +417,8 @@ Each preset has its own learned controls (up to 64 for all the presets together)
 (ON or a setting), then **hold FX**. A guided page walks you through it, one step at a time, with what to do in big
 letters and the footer saying which control does it:
 
-1. **PEDAL OR SWITCH:** the knob picks (a setting starts on PEDAL, ON on SWITCH), PUSH goes on.
+1. **PEDAL OR SWITCH:** the knob picks (a setting starts on PEDAL, ON on SWITCH), PUSH goes on. On TIME, and on a RATE that
+   takes note values, the switch is **TAP SWITCH**: it taps the tempo, and that is all.
 2. **MOVE THE PEDAL** (or **PRESS THE SWITCH**): the pedal is taken at its first message; a switch is told apart in 1.2 s
    (momentary, or one message a press). The page waits as long as it takes. On ON, that is all.
 3. **PEDAL AT THE HEEL** (a switch: **SWITCH OFF**): put the pedal at its heel, turn the knob to the value you want there
@@ -403,8 +436,8 @@ it is written at once (an unsaved sound stays unsaved).
   pedal switches it (on at 64 and up).
 - A row has one control and a control one row in a preset: learning another replaces it. The pedal's own footswitches are
   the exception: one can have several rows ([The footswitches' three modes](#the-footswitches-three-modes)).
-- **The pedal's footswitches** are switches too, on ON and on a scene: pressed at PRESS THE SWITCH they are learned for STOMP
-  (`FOOT L`, `FOOT R`). Not on a setting: there they do nothing.
+- **The pedal's footswitches** are switches too, on ON, on a scene and as TAP: pressed at PRESS THE SWITCH they are learned for
+  STOMP (`FOOT L`, `FOOT R`). Not on another setting: there they do nothing.
 - A selected row that has one says so (`CC 30  HOLD FX: CLEAR`): **hold FX on it to clear it.**
 - **Hold FX on MODEL:** the preset's MIDI table, every control of this preset (`CC 7  SFX PEDAL +VOL`), then the editor's
   in grey (`ALL: ...`: they work in every preset). The knob picks, hold FX clears, HOME goes back.
@@ -444,12 +477,12 @@ From any controller, over Bluetooth or USB, on SETTINGS' CHANNEL (OMNI by defaul
 | each setting's own number | that setting, 0 to 127 as 0 to 100 (the table: [MIDI.md](MIDI.md)); not GT's GTR TONE + PICKUP and INPUT: CC 36 and 37 do nothing |
 | CC 64 (64 and up) | a SYN PAD catches the chord |
 | CC 65 to 68 (any value) | recall scene 1 to 4 |
-| CC 116 (64 and up) | a tap of the delay's tempo |
+| CC 116 (64 and up) | a tap of the tempo ([Tempo and note values](#tempo-and-note-values)) |
 | CC 117 | the expression pedal: a WHAMMY when on, else a WAH or AUTO WAH when on, else the volume |
 | CC 118 / 119 (64 and up) | next / previous preset |
 
-With SETTINGS' SEND on, the pedal sends Program Change and Control Change for what you do on it. With CLOCK > DELAY on,
-a computer's MIDI clock sets the delay's time.
+With SETTINGS' SEND on, the pedal sends Program Change and Control Change for what you do on it (a note value as 127). With
+CLOCK > TEMPO on, a computer's MIDI clock sets the tempo, and Start the beat.
 
 ## 7. Bluetooth
 
@@ -508,20 +541,21 @@ One phone for music (A2DP), the Chocolate (the pedal as its central) and the edi
 - **Sound:** the preset on the pedal: its name (rename it here), its chain (drag a block to move it; arrow keys choose, Space
   switches, Alt + arrows move), each block's model and settings (the GT block's GTR TONE, PICKUP and INPUT as lists), the
   four scenes under the chain (a tap recalls one, a grid sets their blocks, TONE and INPUT, a field names them), its
-  **Level** (PRESET LVL), **Compare**, **Revert**, **Save**, **Save as…**.
+  **Level** (PRESET LVL), **Compare**, **Revert**, **Save**, **Save as…**. Under TIME and a RATE that takes them, **NOTE**
+  (Free, or a note value) and the **TEMPO** (type it, or click **TAP** on the beat; it says the preset's own).
 - **Models and cabinets:** the 16 NAM capture slots and the 8 IR slots: amp captures from TONE3000 or your files, cabinet
   IRs from your WAV files, which presets use a slot, rename, move, remove.
 - **MIDI:** what is connected and what it sends, the pedal's map named for the current preset, the controls learned in the
-  editor (up to 8, kept in the pedal, in every preset), the preset's own (their heel and toe, and the box **or VOLUME when
+  editor (up to 8, kept in the pedal, in every preset; **Tap tempo** among them), the preset's own (their heel and toe, and the box **or VOLUME when
   SFX is off**), and these settings: SWITCH, INPUT, TAILS, BT POWER, OUTPUT, USB SEND, USB RETURN, GUITAR, GUITAR TONE,
-  PICKUP, PLAY VIEW, the two scene rows, **Volume pedal** and the **general EQ**. CHANNEL, SEND, CLOCK > DELAY, USB AUDIO and USB PORT
+  PICKUP, PLAY VIEW, the two scene rows, **Volume pedal** and the **general EQ**. CHANNEL, SEND, CLOCK > TEMPO, USB AUDIO and USB PORT
   are set on the pedal.
 
 Keys: `/` searches the presets, `[` and `]` step to the previous and next one, Ctrl or ⌘ + S saves, F2 renames the preset
 chosen in the list. The connection's details (click the pill at the top right) name the firmware: `ettorebox (OpenPocket
-v42 FX8)`.
+v42 FX9)`.
 
-The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 8 for this firmware).
+The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 9 for this firmware).
 
 ## 10. SETTINGS, row by row
 
@@ -529,7 +563,7 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 8 for this firm
 | --- | --- | --- | --- |
 | CHANNEL | OMNI, 1 to 16 | OMNI | the MIDI channel the pedal listens and sends on |
 | SEND | ON, OFF | ON | the pedal sends Program and Control Change for what you do on it |
-| CLOCK > DELAY | ON, OFF | OFF | a computer's MIDI clock sets the delay's time |
+| CLOCK > TEMPO | ON, OFF | OFF | a computer's MIDI clock sets the tempo, which note values follow (beta 54 and before: CLOCK > DELAY, the delay's time) |
 | SWITCH | MOMENT, LATCH | MOMENT | how CC 8 to 19 flip a block: MOMENT for a switch that sends 127 then 0 when let go, LATCH for one that sends one message a press |
 | PLAY VIEW | CHAIN, SWITCHES, SCENES | CHAIN | PLAY's view, and so the footswitches' mode (also: hold CAB, or both footswitches) |
 | SCENE+SWITCH | SWITCH WINS, SCENE WINS | SWITCH WINS | whether scenes set a block that has its own switch |
@@ -606,8 +640,9 @@ For the curious, and for anyone who wants to help. Each topic links the document
   through simulated power cuts, the installer and the editor against simulated pedals. [BUILDING.md](BUILDING.md).
 - **The simulator:** `make sim` runs the pedal's own screen, editor and preset code on your computer, with a front panel
   you can click, and the sound through bundled guitar loops. [SIMULATOR.md](SIMULATOR.md).
-- **The room left** in beta 54: 4,176 bytes of the app's 644,928 in the flash, 928 bytes of main RAM and 296 bytes of the RAM
-  code window, and 4 bytes of the preset store. Every new feature has to pay for itself.
+- **The room left** in beta 55: 280 bytes of the app's 644,928 in the flash (beta 54: 4,176), 864 bytes of main RAM and 240
+  bytes of the RAM code window, and 4 bytes of the preset store (the tempo took each slot's last byte, which nothing used).
+  Every new feature has to pay for itself: the next one needs something trimmed first.
 
 ## 13. What it leaves out
 

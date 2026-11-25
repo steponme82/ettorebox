@@ -367,6 +367,23 @@ static void st_load(void)
 }
 
 static int st_saved(uint32_t k) { return k < ST_NSLOT && st_slot[k][sizeof(px_preset_t)] == ST_MARK; }
+#if PX_OWN_FX
+/* ettorebox beta 55: a preset's own tempo (px_midi.h pxt) in its slot's last byte, after the preset and ST_MARK: every copy has
+ * always written it 0xFF and none read it (and it is in the header's CRC). SAVE writes the tempo in BPM, 30..254, when the
+ * preset has a note value (TIME or RATE past 100), else 0xFF: none, the tempo stays as it is when the preset is loaded (as
+ * with every preset saved before, or by OpenPocket, whose SAVE leaves 0xFF there) */
+#define ST_TEMPO_AT (ST_SLOT - 1u)
+static uint32_t st_tempo(uint32_t k)
+{
+    const uint32_t b = st_saved(k) ? st_slot[k][ST_TEMPO_AT] : 0u;
+    return b >= 30u && b <= 254u ? b : 0u;
+}
+static uint8_t st_tempo_byte(const px_preset_t *p)  /* (what SAVE puts there) */
+{
+    const uint32_t b = pxt_bpm();
+    return px_sync_uses(p) ? (uint8_t)(b < 30u ? 30u : b > 254u ? 254u : b) : 0xFFu;
+}
+#endif
 
 /* the preset in slot k: the saved one, else the factory one */
 static void st_get(uint32_t k, px_preset_t *p)
@@ -468,6 +485,7 @@ static int st_save(uint32_t k, const px_preset_t *p)
     st_last = (uint8_t)k;
 #if PX_OWN_FX
     st_sn_put = (uint8_t)k;                       /* (test build 50: the playing preset's scene names go with it) */
+    st_slot[k][ST_TEMPO_AT] = st_tempo_byte(p);   /* (beta 55: and the tempo, if it has a note value) */
 #endif
     return st_commit();
 }

@@ -304,7 +304,8 @@ static void px_midi_dual_sync(uint32_t slot);         /* (below: the engine told
 static char px_scn[PX_SC_N][PX_SCN_LEN], px_scn_saved[PX_SC_N][PX_SCN_LEN];
 static void px_scn_load(uint32_t slot);                /* (px_store.h: the slot's, from the copy in use) */
 #define PX_SC_LOAD(i) (px_sc = px_sc_tab[(i) < 52u ? (i) : 0u], px_si = (uint16_t)px_si_get(i), px_scn_load(i), \
-                      px_midi_dual_sync(i))       /* (51: its pedal; 53: its scenes' INPUT steps) */
+                      px_midi_dual_sync(i), pxt_slot(st_tempo(i)))   /* (51: its pedal; 53: its scenes' INPUT steps; beta 55:
+                                                   * its own tempo, if it has one) */
 static void px_scene_label(char *t, uint32_t n, int narrow)   /* scene n's name, else "SCENE 2" ("SC 2" where narrow) */
 {
     uint32_t i = 0;
@@ -400,6 +401,7 @@ enum { PXM_MAP_PRESS, PXM_MAP_EACH, PXM_MAP_VALUE };
 typedef struct { uint8_t src, dst, mode; } px_map_t;     /* src 0xFF: an empty entry */
 static px_map_t mid_map[PXM_MAP_N];
 static uint32_t mid_in_n;                              /* the musical messages received since boot (the editor's monitor) */
+#define PXM_CC_TAP 116u                                /* (beta 55: here, for ui.h's TAP rows and tiles) */
 #define PXM_CC_PAD  64u                                /* (px_midi_io.h: 64 catches a SYN PAD's chord, 116 taps the tempo, */
 #define PXM_CC_NEXT 118u                               /* 117 is the expression pedal) 118 / 119 at 64 and up: the next / */
 #define PXM_CC_PREV 119u                               /* the previous preset, as the footswitches */
@@ -756,7 +758,12 @@ static uint32_t px_midi_tx_next(px_midi_tx_t *t, const px_midi_cfg_t *cfg, const
             if (cur->p[b][k] != t->seen.p[b][k]) {
                 t->seen.p[b][k] = cur->p[b][k];
                 c.kind = PXM_PARAM; c.blk = (uint8_t)b; c.k = (uint8_t)k;
+#if PX_OWN_FX
+                return 0xBu | ((0xB0u | ch) << 8) | (px_cc_of(&c) << 16) |   /* (beta 55: a note value, past 100: 127) */
+                       (pxm_to_cc(cur->p[b][k] > 100u ? 100u : cur->p[b][k]) << 24);
+#else
                 return 0xBu | ((0xB0u | ch) << 8) | (px_cc_of(&c) << 16) | (pxm_to_cc(cur->p[b][k]) << 24);
+#endif
             }
         }
     }
@@ -786,3 +793,50 @@ static uint32_t px_midi_clock_tick(px_midi_clock_t *c, uint32_t ms)
     c->prev_q = q;
     return 0;
 }
+#if PX_OWN_FX
+/* ---- ettorebox beta 55: the tempo (docs/MIDI.md "Tempo") ----
+ * One beat (a quarter note) in ms, as the last of these set it: a tap (px_midi_tap, below: CC 116, a switch learned on
+ * TIME or RATE, a footswitch in STOMP), MIDI clock (CLOCK > TEMPO), a preset with its own (PX_SC_LOAD: its slot's, px_store.h
+ * st_tempo) or the web editor. A note value (TIME, RATE past 100: engine/px_dsp.h) follows it; px_audio.h hands each change to
+ * the engine (a_tp_sync). It is not part of the preset: a tap never makes it EDITED, and SAVE keeps it in the slot when the
+ * preset has a note value */
+static struct {
+    float ms;                                          /* one beat, 200..2000 ms (300..30 BPM) */
+    uint32_t seq;                                      /* bumped at each change */
+    uint32_t down, down_seq;                           /* a downbeat's ms (a tap, MIDI Start), for the change numbered down_seq */
+} pxt = {500.0f, 0u, 0u, ~0u};
+static void pxt_set(float ms, int down, uint32_t at)
+{
+    pxt.ms = ms < 200.0f ? 200.0f : ms > 2000.0f ? 2000.0f : ms;
+    pxt.seq++;
+    if (down) { pxt.down = at; pxt.down_seq = pxt.seq; }
+}
+static uint32_t pxt_bpm(void) { return (uint32_t)(60000.0f / pxt.ms + 0.5f); }
+static uint32_t st_tempo(uint32_t k);                  /* (px_store.h: slot k's tempo in BPM, 0: none) */
+static void pxt_slot(uint32_t bpm) { if (bpm) pxt_set(60000.0f / (float)bpm, 0, 0u); }   /* (PX_SC_LOAD) */
+/* test build 24: tap tempo, from a controller's footswitch (the M-VAVE Chocolate over Bluetooth, or USB). CC 116 at 64 and up
+ * is a tap (a footswitch's release, value 0, is not). Two taps 200 ms to 2 s apart set the tempo to their interval; from the
+ * third tap on, to the mean of the last three intervals. A pause of more than 2 s starts over. Ettorebox beta 55: the tempo
+ * (px_midi.h pxt), which the note values follow (TIME, RATE past 100), the downbeat on this tap; a TIME in ms is left as it is
+ * (it was set to the interval). Also a switch learned on TIME or RATE (px_midi_map_dst), a footswitch in STOMP (ui.h ui_stomp) */
+#ifndef PXM_TAP_NOTE
+#define PXM_TAP_NOTE() ui_tap_note()                   /* (ui.h: TEMPO 120 BPM, a moment, in the footer) */
+static void ui_tap_note(void);
+#endif
+static uint32_t tap_ms, tap_n, tap_iv[3];
+static void px_midi_tap(uint32_t ms)
+{
+    const uint32_t d = ms - tap_ms;
+    uint32_t k, s = 0u, i;
+    if (!tap_n || d > 2000u) { tap_n = 1u; tap_ms = ms; return; }
+    if (d < 200u) return;                                       /* (a bounce, or a second message of one press) */
+    tap_ms = ms;
+    tap_iv[(tap_n - 1u) % 3u] = d;
+    tap_n++;
+    k = tap_n - 1u < 3u ? tap_n - 1u : 3u;
+    for (i = 0; i < k; i++) s += tap_iv[i];
+    pxt_set((float)s / (float)k, 1, ms);
+    PXM_TAP_NOTE();
+}
+#endif
+

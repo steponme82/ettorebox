@@ -16,8 +16,8 @@ Bluetooth test image** ([BLE-TEST.md](BLE-TEST.md)).
 | --- | --- |
 | Program Change 0 to 51 | Loads preset slot 1 to 52, as the footswitches do (unsaved changes are dropped). 52 and above are ignored |
 | Control Change, the map below | Switches or flips a block on or off, picks a block's model, sets one of its 5 settings, or sets the MASTER volume |
-| MIDI clock (24 per quarter note), when CLOCK > DELAY is on | Sets the delay TIME to one quarter note |
-| Start, Continue, Stop | Restart the tempo measurement |
+| MIDI clock (24 per quarter note), when CLOCK > DELAY is on | Sets the delay TIME to one quarter note (ettorebox beta 55: CLOCK > TEMPO, sets the tempo that note values follow; [Tempo](#tempo-ettorebox-beta-55)) |
+| Start, Continue, Stop | Restart the tempo measurement (ettorebox beta 55: Start also puts the beat there) |
 | Everything else | Ignored: notes, pitch bend, bank select (0 and 32), modulation, sustain, "all notes off", system messages |
 
 **Sends** (when SEND is on and a host is connected):
@@ -97,7 +97,8 @@ The editor's **MIDI** section ([`docs/editor.html`](editor.html), `docs/edmidi.j
 - **Monitor.** What the controllers send and what it did, and the pedal's own messages (with SEND on), each named. A
   setting turned on the pedal lights its cell in the table, which is the quick way to find its number.
 
-CHANNEL, SEND and CLOCK > DELAY stay on the pedal's MIDI page: the editor protocol has no command for them.
+CHANNEL, SEND and CLOCK > DELAY (CLOCK > TEMPO in ettorebox) stay on the pedal's MIDI page: the editor protocol has no command
+for them.
 
 ## Learned on the pedal (the Bluetooth test image, test build 40)
 
@@ -122,7 +123,7 @@ Also in this image:
 | Number | What it does |
 | --- | --- |
 | 64 | at 64 and up: a SYN PAD catches the chord (test build 22) |
-| 116 | at 64 and up: a tap of the delay's tempo (test build 24) |
+| 116 | at 64 and up: a tap of the tempo (test build 24; ettorebox beta 55: the tempo note values follow, no longer the delay's TIME) |
 | 117 | the expression pedal: WHAMMY (the note to SHIFT's interval), else WAH or AUTO WAH, else the volume (test build 25; WAH and the ends 4 values wide: test build 45) |
 | 118, 119 | at 64 and up: the next, the previous preset, as the footswitches (test build 40) |
 | 65, 66, 67, 68 | any value: SCENE 1, 2, 3, 4 of the preset playing (test build 49; below) |
@@ -311,6 +312,22 @@ notes shorter than 200 ms or longer than 2 s (above 300 or below 30 BPM) are ign
 nearest TIME step is chosen: 12.25 ms steps up to 1 s, 50 ms steps above it. REVERSE has its own range (250 ms to 1 s). To
 follow a tempo with another note value, set the delay's own TIME; this is not a division setting.
 
+## Tempo (ettorebox beta 55)
+
+The Bluetooth image has a tempo instead (engine/px_dsp.h, firmware/px_midi.h `pxt`; [MANUAL.md](MANUAL.md), "Tempo and note
+values"). TIME (every delay) and RATE (CE CHORUS, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, the three tremolos, VIBRATO, LFO
+WAH; SLICER's step) go on past 100 into note values: 101 = 1/16, 1/8T, 1/8, 1/4T, 1/8., 1/4, 1/4., 1/2 (108, TIME's last),
+1 BAR, 2 BARS, 111 = 4 BARS (SLICER: up to 106, 1/4). They follow the tempo; a TIME or RATE up to 100 is as before.
+
+- **CLOCK > TEMPO** (the same setting bit as CLOCK > DELAY): the quarter note measured as above sets the tempo; the same one
+  again changes nothing. **Start** puts the beat there. A TIME in ms is no longer touched.
+- **CC 116** at 64 and up, a controller's switch learned on TIME or RATE (the pedal's number 116, PRESS or EACH), a pedal's
+  footswitch learned so (STOMP): a tap. Two taps 200 ms to 2 s apart set the tempo, the last three intervals averaged; the
+  beat on the last tap. 30 to 300 BPM.
+- **What is sent** (SEND on): a note value as 127, the setting's number as for any value.
+- **A preset's own tempo**: SAVE keeps the one playing in the slot's last byte (BPM 30 to 254, 0xFF none; px_store.h
+  `st_tempo`) when the preset has a note value; loading it sets the tempo, one without leaves it.
+
 ## Settings and the screen
 
 **Hold the FX button for 0.8 s** (a short press still cycles the effects, now when you release it) to open the **MIDI page**:
@@ -319,7 +336,7 @@ follow a tempo with another note value, set the delay's own TIME; this is not a 
 | --- | --- | --- |
 | CHANNEL | OMNI, 1 to 16 | OMNI |
 | SEND | ON, OFF | ON |
-| CLOCK > DELAY | ON, OFF | OFF |
+| CLOCK > DELAY (ettorebox: CLOCK > TEMPO) | ON, OFF | OFF |
 | USB AUDIO | ON, OFF | OFF |
 | SWITCH (the Bluetooth test image, test build 40) | MOMENT, LATCH | MOMENT |
 | INPUT (the Bluetooth test image, test build 40) | -10 DB to +10 DB, steps of 1 dB | 0 DB |

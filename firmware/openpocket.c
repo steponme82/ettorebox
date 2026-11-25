@@ -18,7 +18,7 @@
 #endif
 #define FELUCCA_ID "FM-1_900"
 /* the Bluetooth audio test build (docs/BT-AUDIO-TEST.md): its boot text and its id for the second core's bar (app_main) */
-#define BT_TEST_BUILD 54
+#define BT_TEST_BUILD 55
 #define BT_STR_(x) #x
 #define BT_STR(x) BT_STR_(x)
 #define BT_TEST_BUILD_TEXT BT_STR(BT_TEST_BUILD)
@@ -1056,6 +1056,7 @@ static void app_main(void)
         a_in_sync(now, &PRESET, px_scene_tone(), px_scene_in_db());   /* test build 53: the input the preset and the scene
                                                                         * ask for, glided */
         a_eq_sync();                     /* ettorebox beta 53: SETTINGS' EQ, designed here, run by the audio (px_audio.h) */
+        a_tp_sync(now);                  /* ettorebox beta 55: the tempo, to the audio (px_audio.h) */
 #endif
         if (ui_mode != M_TUNER) {        /* DSP load in the status corner: "DSP 42%", "PEAK 150%" (bypassed), "SAFE 42%" */
             static uint32_t t_cpu;
