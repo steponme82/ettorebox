@@ -93,9 +93,9 @@ function renderHeader() {
 // On the pedal it is the GT page's third line (PRESET LVL: the gate block's setting 3, engine/px_dsp.c PX_PATCH_LEVEL):
 // -15..+15 dB in steps of 0.3 dB, 50 = 0 dB, applied whether the gate is on or off. Few players look for it in the noise
 // gate, so the header shows it too. The same setting: moving either moves the other.
-const LVL_K = 2;
+export const LVL_K = 2;
 const gateBlock = () => (app.cat ? blockIndex("GT") : -1);
-function levelText(v) {
+export function levelText(v) {
   const b = gateBlock(), P = b >= 0 && app.st ? typeOf(app.st.preset, b).params[LVL_K] : null, t = P && P.texts && P.texts[v];
   if (t) return t.replace(/\s*DB$/i, " dB");
   const d = (v - 50) * 0.3;
@@ -207,7 +207,7 @@ function startDrag(e, el, b) {
 // ---- the block editor ----
 // protocol 8 (test build 53): the GT block's 4th setting holds the guitar's tone and its pickup (tone + 10 x pickup, 0 each:
 // the SETTINGS page's), shown as the pedal shows them: two rows, GTR TONE and PICKUP. Its 5th, INPUT, is a list from the catalogue
-const gtSplit = (b, k) => k === GT_TONE_K && b === blockIndex("GT") && !!(app.ed && app.ed.hasInputPerPreset);
+export const gtSplit = (b, k) => k === GT_TONE_K && b === blockIndex("GT") && !!(app.ed && app.ed.hasInputPerPreset);
 function gtRows(box, b, k) {
   const pack = () => gtPack(+$("p3t").value, +$("p3p").value);
   const row = (id, label, names, title) => {
@@ -219,7 +219,7 @@ function gtRows(box, b, k) {
   row("p3p", "PICKUP", PICKUPS, "The pickup this preset's tone assumes (SETTINGS: the SETTINGS page's PICKUP)");
 }
 // ettorebox beta 55 (protocol 9): TIME and RATE free (the slider) or a note value against the tempo; the tempo, typed or tapped
-const notesOn = (b, t) => !!(app.ed && app.ed.hasTempo) && syncTop(b, t, 0) > 100;
+export const notesOn = (b, t) => !!(app.ed && app.ed.hasTempo) && syncTop(b, t, 0) > 100;
 function noteRow(box, b, t) {
   const top = syncTop(b, t, 0);
   const ctl = h("select", { id: "p0n", class: "choice", title: "Free: the slider sets it. A note value follows the tempo",
@@ -228,7 +228,7 @@ function noteRow(box, b, t) {
   box.append(h("div", { class: "prm one" }, h("label", { for: "p0n", text: "NOTE" }), ctl));
 }
 const taps = [];
-async function setTempo(bpm, downbeat) {
+export async function setTempo(bpm, downbeat) {
   if (!app.ed || !(bpm >= 30 && bpm <= 300)) return;
   const r = await app.ed.tempo(Math.round(bpm * 10) / 10, downbeat);
   if (app.st && r.rc === 0) { app.st.tempo = r.tempo; app.st.own = r.own; showTempo(); }
@@ -260,7 +260,7 @@ function showTempo() {
     : usesNotes(p) ? "SAVE keeps it with the preset" : "";
 }
 // the options of a setting that is a choice; the MODEL and IR settings count the pedal's slots (two can share a name)
-function paramChoices(b, t, k, param) {
+export function paramChoices(b, t, k, param) {
   for (const kind of ["nam", "ir"]) {
     const ref = app.refs[kind];
     if (ref && b === ref.b && t === ref.t && k === 0 && param.texts) {
@@ -273,7 +273,7 @@ function paramChoices(b, t, k, param) {
   }
   return choices(param);
 }
-const optionOf = (opts, v) => opts.find((o) => o.index !== undefined ? knobIndex(v, opts.length) === o.index : v >= o.lo && v <= o.hi) || opts[0];
+export const optionOf = (opts, v) => opts.find((o) => o.index !== undefined ? knobIndex(v, opts.length) === o.index : v >= o.lo && v <= o.hi) || opts[0];
 
 function renderPage(fromPush) {
   const b = app.focus, B = blk(b), p = app.st.preset, T = typeOf(p, b), is = !!p.on[b];
@@ -410,8 +410,9 @@ export function initSound() {
   $("revert").onclick = () => revert();
   $("compare").onclick = () => setCompare(!comparing());
   $("pmore").onclick = (e) => {
-    const s = app.st.slot, narrow = matchMedia("(max-width: 899px)").matches, cmp = comparing();
+    const s = app.st.slot, narrow = matchMedia("(max-width: 899px)").matches, cmp = comparing(), phone = matchMedia("(max-width: 599px)").matches;
     menu(e.currentTarget, [
+      phone && { label: "Save as…", run: () => saveAs() },
       narrow && { label: cmp ? "Back to my changes" : "Compare with the saved preset", run: () => setCompare(!cmp), disabled: !app.st.dirty && !cmp, why: "Nothing was changed." },
       narrow && { label: "Revert", run: () => revert(), disabled: !app.st.dirty && !cmp, why: "Nothing was changed." },
       narrow && "-",
