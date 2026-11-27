@@ -15,6 +15,10 @@
 static int tap_notes;                                   /* (beta 55: the footer's TEMPO note, counted) */
 #define PXM_TAP_NOTE() (tap_notes++)
 #endif
+#if PX_OWN_FX
+static uint32_t fake_ms;                                /* (beta 55: MIDI's clock, px_midi.h PXM_MS, set by the tests) */
+#define PXM_MS() fake_ms
+#endif
 #include "px_midi.h"
 
 static int failed;
@@ -413,7 +417,7 @@ int main(void)
         ok(next && value, "learned: CC 82 steps to the next preset, CC 4's value moves the expression pedal");
         ok(over, "a learned number wins over the pedal's own meaning of it (CC 25 flips MOD instead of switching the amp)");
         ok(mid_in_n - n0 == 9, "every message received is counted (the editor's monitor)");
-        px_map_t bad = { 83, 3, PXM_MAP_PRESS }, empty = { 0xFF, 0xFF, 0xFF }, mode = { 83, 8, 3 };
+        px_map_t bad = { 83, 3, PXM_MAP_PRESS }, empty = { 0xFF, 0xFF, 0xFF }, mode = { 83, 8, 4 };   /* (beta 55: 3 is HOLD) */
         ok(!px_midi_map_valid(&bad) && px_midi_map_valid(&empty) && !px_midi_map_valid(&mode),
            "an entry must name a number the pedal reads and a known mode (empty entries are valid)");
         px_midi_map_clear();
@@ -467,7 +471,8 @@ int main(void)
         px_learn_arm(3, PXM_CC_TOGGLE0 + PX_B_MOD, PXM_CC_ON0 + PX_B_MOD, 0, 7000u);
         midi_enqueue(cc(0, 6, 127), 16); px_midi_service();
         (void)px_learn_poll(7010u, &src);
-        int each = px_learn_poll(8300u, &src) == PXL_DONE && (e = px_midi_pl_row(3, PXM_CC_TOGGLE0 + PX_B_MOD, 0xFFu)) >= 0 &&
+        int each = px_learn_poll(8300u, &src) == PXL_WAIT &&   /* (beta 55: a switch still down is waited for, up to 3 s: a HOLD?) */
+                   px_learn_poll(10100u, &src) == PXL_DONE && (e = px_midi_pl_row(3, PXM_CC_TOGGLE0 + PX_B_MOD, 0xFFu)) >= 0 &&
                    mid_pl[e].mode == PXM_MAP_EACH;
         int mod = PRESET.on[PX_B_MOD];
         midi_enqueue(cc(0, 6, 0), 17); midi_enqueue(cc(0, 6, 127), 18); px_midi_service();
@@ -491,7 +496,7 @@ int main(void)
         (void)px_learn_poll(20010u, &src);
         int full = px_learn_poll(21300u, &src) == PXL_FULL;
         ok(silent && full, "LEARN: nothing in 10 s: given up; with all 48 in use: FULL");
-        px_pl_t bad1 = { 52, 3, (uint8_t)OEQ, 0 }, bad2 = { 3, 3, 3, 0 }, bad3 = { 3, 3, (uint8_t)OEQ, 3 }, empty = { 0xFF, 0xFF, 0xFF, 0xFF };
+        px_pl_t bad1 = { 52, 3, (uint8_t)OEQ, 0 }, bad2 = { 3, 3, 3, 0 }, bad3 = { 3, 3, (uint8_t)OEQ, 4 }, empty = { 0xFF, 0xFF, 0xFF, 0xFF };
         ok(!px_midi_pl_valid(&bad1) && !px_midi_pl_valid(&bad2) && !px_midi_pl_valid(&bad3) && px_midi_pl_valid(&empty),
            "a preset's entry must name a slot, a number the pedal reads and a known mode (empty entries are valid)");
         {   /* a sound saved into another slot takes its own controls along (px_midi_pl_copy), in place of that slot's */
@@ -727,6 +732,72 @@ int main(void)
         px_aw_tick(9101u, cur_preset, &PRESET);
         ok(live9 && other_slot && !aw_live, "AUTO OFF: another preset starts at rest; a preset without that WAH rests it at the next pass");
         aw_live = aw_kick = 0; aw_ref = 0xFFu;
+    }
+    {   /* ettorebox beta 55: a switch held (px_midi.h PXM_MAP_HOLD, px_midi_io.h px_mh_*). The editor's: CC 20 pressed flips SFX,
+         * held 600 ms recalls scene 1; CC 21 only held, scene 2. Let go in time: the flip, on the release; held: the scene once, at
+         * 600 ms, the release nothing; only a HOLD: a short press nothing; the preset's own HOLD before the editor's; a HOLD beside
+         * a press for one number, a new HOLD in the old one's place; the learn: held 700 ms and let go a HOLD, a tap a PRESS, a
+         * switch not let go in 3 s EACH */
+        reset();
+        px_midi_map_clear(); px_midi_pl_clear();
+        scene_n = 0; scene_last = -1;
+        mid_map[0] = (px_map_t){ 20, PXM_CC_TOGGLE0 + PX_B_SFX, PXM_MAP_PRESS };
+        mid_map[1] = (px_map_t){ 20, PXM_CC_SCENE0, PXM_MAP_HOLD };
+        mid_map[2] = (px_map_t){ 21, PXM_CC_SCENE0 + 1, PXM_MAP_HOLD };
+        const uint8_t sfx0 = PRESET.on[PX_B_SFX];
+        fake_ms = 1000; midi_enqueue(cc(0, 20, 127), 1000); px_midi_service();
+        const int waits = PRESET.on[PX_B_SFX] == sfx0 && scene_n == 0;
+        fake_ms = 1200; midi_enqueue(cc(0, 20, 0), 1200); px_midi_service();
+        ok(waits && PRESET.on[PX_B_SFX] != sfx0 && scene_n == 0,
+           "HOLD: a press of a switch that has one waits; let go in time, its press acts (SFX flipped), no scene");
+        const uint8_t sfx1 = PRESET.on[PX_B_SFX];
+        fake_ms = 2000; midi_enqueue(cc(0, 20, 127), 2000); px_midi_service();
+        fake_ms = 2599; px_midi_service();
+        const int early = scene_n == 0;
+        fake_ms = 2600; px_midi_service();
+        const int held = scene_n == 1 && scene_last == 0;
+        fake_ms = 2700; px_midi_service();
+        fake_ms = 3000; midi_enqueue(cc(0, 20, 0), 3000); px_midi_service();
+        ok(early && held && scene_n == 1 && PRESET.on[PX_B_SFX] == sfx1, "HOLD: held 600 ms, scene 1, once; the release nothing (SFX as it was)");
+        fake_ms = 4000; midi_enqueue(cc(0, 21, 127), 4000); midi_enqueue(cc(0, 21, 0), 4100); px_midi_service();
+        const int shortnil = scene_n == 1;
+        midi_enqueue(cc(0, 21, 127), 5000); px_midi_service(); fake_ms = 5650; px_midi_service();
+        midi_enqueue(cc(0, 21, 0), 5700); px_midi_service();
+        ok(shortnil && scene_n == 2 && scene_last == 1, "HOLD: a switch with only a HOLD: a short press nothing, held scene 2");
+        px_midi_pl_put(cur_preset, 21, PXM_CC_SCENE0 + 3, PXM_MAP_HOLD, 0xFFu, 0u, 100u);
+        fake_ms = 6000; midi_enqueue(cc(0, 21, 127), 6000); px_midi_service(); fake_ms = 6600; px_midi_service();
+        midi_enqueue(cc(0, 21, 0), 6700); px_midi_service();
+        ok(scene_last == 3 && scene_n == 3, "HOLD: the preset's own HOLD before the editor's (scene 4)");
+        px_midi_pl_clear();
+        const px_map_t ma = { 20, PXM_CC_SCENE0, PXM_MAP_HOLD };
+        const px_pl_t pb = { 3, 20, PXM_CC_SCENE0, PXM_MAP_HOLD, 0, 100, 0, 127 };
+        px_pl_t pc = pb; pc.mode = PXM_MAP_HOLD | PXM_PL_DUAL;
+        px_midi_pl_put(3, 30, PXM_CC_TOGGLE0 + PX_B_MOD, PXM_MAP_PRESS, PXM_CC_ON0 + PX_B_MOD, 0u, 100u);
+        px_midi_pl_put(3, 30, PXM_CC_SCENE0 + 2, PXM_MAP_HOLD, 0xFFu, 0u, 100u);
+        const int both = px_midi_pl_row(3, PXM_CC_TOGGLE0 + PX_B_MOD, 0xFFu) >= 0 && px_midi_pl_row(3, PXM_CC_SCENE0 + 2, 0xFFu) >= 0;
+        px_midi_pl_put(3, 30, PXM_CC_SCENE0 + 1, PXM_MAP_HOLD, 0xFFu, 0u, 100u);
+        const int replaced = px_midi_pl_row(3, PXM_CC_SCENE0 + 2, 0xFFu) < 0 && px_midi_pl_row(3, PXM_CC_SCENE0 + 1, 0xFFu) >= 0 &&
+                             px_midi_pl_row(3, PXM_CC_TOGGLE0 + PX_B_MOD, 0xFFu) >= 0;
+        ok(px_midi_map_valid(&ma) && px_midi_pl_valid(&pb) && !px_midi_pl_valid(&pc) && both && replaced,
+           "HOLD: valid in MAP and PL (not with two jobs); a switch keeps its press beside its HOLD, a new HOLD replaces the old");
+        px_midi_pl_clear();
+        uint32_t src = 0;
+        px_learn_arm(3, PXM_CC_SCENE0, PXM_CC_SCENE0, 0, 10000u);
+        px_learn_feed(40, 127); const int r0 = px_learn_poll(10010u, &src);
+        px_learn_feed(40, 0); const int r1 = px_learn_poll(10720u, &src);
+        const int r2 = px_learn_poll(11300u, &src);
+        const int e = px_midi_pl_row(3, PXM_CC_SCENE0, 0xFFu);
+        const int learned = r0 == PXL_WAIT && r1 == PXL_WAIT && r2 == PXL_DONE && e >= 0 && PXM_IS_HOLD(mid_pl[e].mode) && mid_pl[e].src == 40;
+        px_learn_arm(3, PXM_CC_SCENE0 + 1, PXM_CC_SCENE0 + 1, 0, 12000u);
+        px_learn_feed(41, 127); (void)px_learn_poll(12010u, &src); px_learn_feed(41, 0); (void)px_learn_poll(12110u, &src);
+        const int tapped = px_learn_poll(13300u, &src) == PXL_DONE && (e >= 0) &&
+                           mid_pl[px_midi_pl_row(3, PXM_CC_SCENE0 + 1, 0xFFu)].mode == PXM_MAP_PRESS;
+        px_learn_arm(3, PXM_CC_SCENE0 + 2, PXM_CC_SCENE0 + 2, 0, 14000u);
+        px_learn_feed(42, 127); (void)px_learn_poll(14010u, &src);
+        const int waited = px_learn_poll(15300u, &src) == PXL_WAIT;
+        const int latch = px_learn_poll(17100u, &src) == PXL_DONE && mid_pl[px_midi_pl_row(3, PXM_CC_SCENE0 + 2, 0xFFu)].mode == PXM_MAP_EACH;
+        ok(learned && tapped && waited && latch, "HOLD: learned on the pedal: held 700 ms a HOLD, a tap a PRESS, not let go in 3 s EACH");
+        px_midi_pl_clear(); px_midi_map_clear(); fake_ms = 0;
     }
     {   /* test build 41: the Chocolate by cable (SETTINGS' USB PORT on FOOTSW). chip/usb_host.c puts its packets in usb.c's ring
          * (source 1), so they act as a computer's, the controls learned on the pedal with them; nothing is sent to it; while it is

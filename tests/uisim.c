@@ -1220,6 +1220,15 @@ static int wah_auto_off(const char *d)
     CHECK(PRESET.p[PX_B_SFX][4] == 10 && uc.val[4] == 10, "wah: AUTO OFF up ten detents: 1.0 S, and drawn");
     PRESET.type[PX_B_SFX] = PX_SFX_AUTOWAH; ui_mode = M_BLOCK; ui_item = 0; full();
     CHECK(ui_np() == 4, "wah: the ENVELOPE WAH keeps its four");
+    /* a switch held (px_midi.h PXM_MAP_HOLD): the preset's MIDI table says HOLD, the editor's ALL: ... HOLD */
+    px_midi_map_clear(); px_midi_pl_clear();
+    px_midi_pl_put(9, 40, PXM_CC_SCENE0, PXM_MAP_HOLD, 0xFFu, 0u, 100u);
+    px_midi_pl_put(9, 40, PXM_CC_TOGGLE0 + PX_B_SFX, PXM_MAP_PRESS, PXM_CC_ON0 + PX_B_SFX, 0u, 100u);
+    mid_map[0] = (px_map_t){ 41, PXM_CC_SCENE0 + 1, PXM_MAP_HOLD };
+    ui_mode = M_BLOCK; ui_item = 0; full();
+    hold(1u << UB_FX, 850); hold(0, 10); ui_render(); shot(d, "hold_table");
+    CHECK(ui_mode == M_LEARN && px_midi_pl_count(9) == 2, "hold: the preset's MIDI table, a switch's HOLD beside its press");
+    tap(UB_HOME); px_midi_map_clear(); px_midi_pl_clear();
     ui_home(); load_preset(9); hold(0, 3000);
     return 0;
 }

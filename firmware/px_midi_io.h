@@ -78,6 +78,24 @@ static void px_midi_ble_write(const uint8_t *p, uint32_t n) { px_midi_ble_write_
 #endif
 
 /* one received event packet, from either road; *touched: the sound changed */
+#if PX_OWN_FX
+/* ettorebox beta 55: a switch held (px_midi.h PXM_MAP_HOLD). The press of a switch that has a HOLD entry (the preset's own, else
+ * the editor's) waits: let go within PXM_HOLD_MS, its other entry acts (that press, then the release, as they came); held that
+ * long, the HOLD entry's row acts once, as a press (px_midi_service), and the release is nothing. One switch held at a time */
+static uint8_t mh_src = 0xFFu, mh_dst, mh_fired, mh_pass;   /* the switch held (0xFF none), its HOLD row, done; 1 replaying its
+                                                        * press, 2 its row (the pedal's own number: no map) */
+static uint32_t mh_t, mh_pkt;                          /* the press's time (PXM_MS) and message */
+static PXM_SMALL int px_mh_dst(uint32_t c)             /* the HOLD entry's row for controller number c, else -1 */
+{
+    uint32_t i;
+    for (i = 0; i < PXM_PL_N; i++)
+        if (mid_pl[i].slot == cur_preset && mid_pl[i].src == c && PXM_IS_HOLD(mid_pl[i].mode) && px_midi_known(mid_pl[i].dst))
+            return mid_pl[i].dst;
+    for (i = 0; i < PXM_MAP_N; i++)
+        if (mid_map[i].src == c && PXM_IS_HOLD(mid_map[i].mode) && px_midi_known(mid_map[i].dst)) return mid_map[i].dst;
+    return -1;
+}
+#endif
 static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)   /* (beta 55: out of line, PXM_SMALL) */
 {
     px_midi_msg_t m = px_midi_decode(&mid_cfg, pkt);
@@ -103,13 +121,25 @@ static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *to
 #else
     if (m.type == PXM_START || m.type == PXM_STOP) { px_midi_clock_reset(&mid_clk); return; }
 #endif
+#if !PX_OWN_FX
     mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2;
-#if PX_OWN_FX
-    mid_in_n++;                                        /* (the controller's own number: the MIDI page and the editor show it) */
-    if (m.type == PXM_CC) {                            /* test build 39: a control learned on the pedal, as the pedal's own */
+#else
+    if (!mh_pass) { mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2; mid_in_n++; }   /* (the controller's own number:
+                                                        * the MIDI page and the editor show it; beta 55: once, not a replay) */
+    if (m.type == PXM_CC && mh_pass < 2u) {            /* test build 39: a control learned on the pedal, as the pedal's own */
         uint32_t c = m.d1, v = m.d2;
         if (c >= PXM_CC_FSL) return;                   /* (beta 54: 126 and 127 are the pedal's own footswitches, px_midi.h) */
-        if (px_learn_feed(c, v)) return;               /* (test build 46: a learn on a block page takes it, not played) */
+        if (!mh_pass) {
+            if (px_learn_feed(c, v)) return;           /* (test build 46: a learn on a block page takes it, not played) */
+            const int hd = px_mh_dst(c);               /* (beta 55: a switch with a HOLD entry) */
+            if (hd >= 0) {
+                if (v >= 64u) { mh_src = (uint8_t)c; mh_dst = (uint8_t)hd; mh_t = ms; mh_pkt = pkt; mh_fired = 0; return; }
+                if (mh_src != c) return;               /* (a release without its press) */
+                mh_src = 0xFFu;
+                if (mh_fired) return;                  /* (held: the release is nothing) */
+                mh_pass = 1; px_midi_in(mh_pkt, ms, free_ui, touched); mh_pass = 0;   /* (let go in time: its press, then this) */
+            }
+        }
         if (!px_midi_map_in(&c, &v, cur_preset, &PRESET)) return;   /* (a switch's release; 51: the sound, a two-job pedal's job) */
         px_aw_feed(c, m.d2, ms, cur_preset, &PRESET);  /* (beta 55: the WAH's AUTO OFF, by the pedal's own value) */
         m.d1 = (uint8_t)c; m.d2 = (uint8_t)v;
@@ -176,6 +206,15 @@ static void px_midi_service(void)
 #else
     while (ble_in_r != ble_in_w) px_midi_in(ble_in_q[ble_in_r++ % BLE_MQ], ms_now(), free_ui, &touched);
 #endif
+#endif
+#if PX_OWN_FX
+    if (mh_src != 0xFFu && !mh_fired && PXM_MS() - mh_t >= PXM_HOLD_MS) {   /* (beta 55: a switch held long enough: its HOLD row,
+                                                        * once, as a press: a flip number's at 0, the others' at 127) */
+        const uint32_t d = mh_dst, v = d >= PXM_CC_TOGGLE0 && d < PXM_CC_TOGGLE0 + PX_NBLK ? 0u : 127u;
+        mh_fired = 1; mh_pass = 2;
+        px_midi_in((mh_pkt & 0xFFFFu) | d << 16 | v << 24, PXM_MS(), free_ui, &touched);
+        mh_pass = 0;
+    }
 #endif
     if (midi_in_overflow && mi_r == mi_w) midi_in_overflow = 0;   /* usb.c stopped queueing on overflow: start over */
     if (touched) px_midi_tx_sync(&mid_tx, &PRESET, cur_preset);   /* what the host sent is not sent back */

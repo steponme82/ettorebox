@@ -1738,10 +1738,10 @@ start-up screen says `BETA 54`. The release image is unchanged.
 11. COMP 100 with RANGE at D3: notes above D3 stay without an octave.
 12. A D major triad at the 10th fret with LOWEST: does its octave sound wrong? (the one case that got worse on the computer)
 
-## Test build 55 (ettorebox beta 55): tempo and note values, the WAH's AUTO OFF
+## Test build 55 (ettorebox beta 55): tempo and note values, the WAH's AUTO OFF, a switch held
 
-Beta 54 with two changes: the delay, the modulation, LFO WAH and SLICER can play note values against a tempo; and the WAH's
-AUTO OFF (heard only while the pedal moves).
+Beta 54 with three changes: the delay, the modulation, LFO WAH and SLICER can play note values against a tempo; the WAH's
+AUTO OFF (heard only while the pedal moves); and a controller's switch held does a second job (a scene, for example).
 
 - **Note values.** TIME (every delay) goes on past its top into `1/16`, `1/8T`, `1/8`, `1/4T`, `1/8.`, `1/4`, `1/4.`, `1/2`;
   RATE (CE CHORUS, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, the three tremolos, VIBRATO, LFO WAH) into the same and `1 BAR`,
@@ -1765,9 +1765,19 @@ AUTO OFF (heard only while the pedal moves).
   block's own 23 ms fade, and the next move (3 or more of the pedal's value) brings it back at once. The preset keeps the WAH
   on: no EDITED, SAVE as switched; the engine is handed the WAH off while it rests, and keeps the pedal the wah's (never the
   volume). Switched off, the pedal is the volume as before. `INFO` says "v42 FX10", so the editor reads the catalogue again.
+- **A switch held** (MIDI.md, "Held"): a learned control's fourth kind, HOLD (mode 3). A momentary switch held 0.6 s acts on
+  its held row once (a scene, a block, the next preset...); let go sooner, its pressed row acts, on the release. Learned on the
+  pedal by holding the switch down more than 0.6 s at PRESS THE SWITCH (`LEARNED: CC 20 HELD`), or set in the editor's table
+  for every preset. The MIDI table says `HOLD`.
+- **One clock for MIDI's times:** the taps, the tempo's beat, AUTO OFF and a held switch all count on the USB ring's
+  milliseconds (usb.c `fm1_ms`). Bluetooth's messages had the main loop's, which wraps every 178.9 s: a tap by USB cable after
+  the first three minutes put the beat in the wrong place.
+- **Room:** the screen's two biggest functions (`ui_render`, `ui_action`) and the Bluetooth status lines are compiled for size,
+  as the pages already were; the MIDI handling too, out of line.
 
-The room it takes: flash 280 bytes free (beta 54: 4,176), RAM code 240 (296), RAM 864 (928); the engine's new state is static
-(the engine's layout is unchanged). The next feature needs something trimmed first. The start-up screen says `BETA 55`. The
+The room it takes: flash 708 bytes free (beta 54: 4,176; with the screen's `ui_render` and `ui_action`, the Bluetooth status
+lines and the MIDI handling compiled for size), RAM code 176 (296), RAM 832 (928); the engine's new state is static (the
+engine's layout is unchanged). The next feature needs something trimmed first. The start-up screen says `BETA 55`. The
 release image is unchanged.
 
 ### What to check
@@ -1799,6 +1809,14 @@ release image is unchanged.
 14. Switch the WAH off (its button, or a Chocolate switch): moving the pedal does nothing to the wah; with a two-job pedal
     (VOLUME at its step 5) it is the volume. Switch it on again: the wah rests until the next move.
 15. The web editor: the WAH's fifth row, AUTO OFF, and under it a line saying how it plays.
+16. A switch held: in PLAY's SCENES view select SCENE 1's tile and hold FX (the guided learn), PUSH at SWITCH, then press and
+    **hold** Chocolate button A for about a second and let go: `LEARNED: CC n HELD`. Learn A's short press on SFX's ON row as
+    usual (a quick press). Now a tap of A flips SFX (when let go), and holding A recalls scene 1 at 0.6 s, the release doing
+    nothing more. On a block page hold FX on MODEL: the table shows `CC n  SCENE 1 HOLD` and `CC n  SFX ON/OFF`.
+17. The Chocolate in its CC mode with momentary buttons (a message when let go). A button that alternates 127 and 0 can't
+    hold: it would read every other press as held.
+18. Taps by USB cable (Chocolate on the H port) after the pedal has been on for more than three minutes: the tremolo still
+    pulses on the taps.
 
 ## Checked on a computer
 
@@ -1893,6 +1911,14 @@ release image is unchanged.
   `tests/uisim.c` `wah_auto_off` (five rows, OFF in a factory preset, ten detents 1.0 S); `tests/test_editor.mjs` (INFO "v39
   FX10", the catalogue's AUTO OFF with its texts). In the browser, against the simulated pedal: the editor's fifth row and its
   note. Not covered: the sound's handover on the pedal (`firmware/px_audio.h` runs only there): only the pedal can tell.
+- Test build 55, a switch held: `tests/midiio.c` (CC 20 with a press and a HOLD: the press waits, let go in 200 ms it flips
+  SFX on the release, held 600 ms scene 1 once and its release nothing, 599 ms not yet; CC 21 with only a HOLD: a tap
+  nothing, held scene 2; a preset's own HOLD before the editor's; valid in MAP and PL, not with two jobs, mode 4 not; a
+  switch's press kept beside its HOLD, a new HOLD in the old one's place; the learn: held 700 ms a HOLD, a tap a PRESS, a
+  switch not let go in 3 s EACH, the pedal's own footswitch at once as before); `tests/uisim.c` (the MIDI table's `HOLD` rows);
+  `tests/test_editor.mjs` (MAP: a HOLD beside a press, two HOLDs or mode 4 refused; PL: a HOLD beside a press, with two jobs
+  refused, forget's 4th byte the HOLD only). Not covered: a real Chocolate's timing, and the simulated pedal's CC path (its
+  own, without the hold): only the pedal can tell.
 - Test build 54, the footswitches' three modes: `tests/uisim.c` `feet_modes` (a preset with nothing learned: all three in
   turn, the empty two in amber, stepping the presets there and making no scene, the first footswitch's step taken back; the
   guided learn on ON taking the left footswitch, two rows for it, the preset kept; STOMP switching both blocks together and

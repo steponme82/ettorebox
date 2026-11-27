@@ -137,6 +137,27 @@ to +10 dB, the guitar's level into the chain, as the official firmware's Input G
 value 0, for a switch that sends 127, then 0 when let go; LATCH flips at every message, for a switch that alternates 127 and 0
 (the Chocolate's CC mode does). The page's USB line also counts the controls learned on the pedal ("LEARNED 2").
 
+### Held (ettorebox beta 55)
+
+A controller's momentary switch can do a second job when held: its own learned entry, of a fourth kind, **hold** (mode 3,
+`firmware/px_midi.h` `PXM_MAP_HOLD`), beside its pressed one. Holding Chocolate button A recalls scene 1, for example, while
+a short press still switches a block.
+
+- **Held 0.6 s:** the held entry's row acts once, as a press (65 to 68 recall a scene, a flip number flips its block, 118 and
+  119 step, 116 taps), at that moment; letting go does nothing more.
+- **Let go sooner:** the switch's other entry acts, the press and the release as they came, on the release. So a switch that
+  has a held entry acts a moment later than one without; switches without one act at once, as before.
+- **Only a held entry:** a short press does nothing.
+- **Where:** the editor's table (every preset) and a preset's own, the preset's first, as for the others. One controller
+  number may have one held entry and one other in each.
+- **Learned on the pedal:** hold the switch down for more than 0.6 s at PRESS THE SWITCH and let go (`LEARNED: CC 20 HELD`).
+  The learn waits up to 3 s for a switch still held (one that sends one message a press is told apart then).
+- **A momentary switch only** (a message when let go): the Chocolate's CC mode with its buttons momentary. A switch that
+  alternates 127 and 0 would be read as held at every other press.
+- **Where it is kept:** mode 3 in the same tables as the others (no more room taken). Firmware before beta 55 drops a
+  preset's held entry alone, but the editor's whole table (its 8) if one of them is held: take held entries out of the
+  editor's table before going back.
+
 ## Learned live, one preset's own (the Bluetooth test image, test build 46)
 
 The same idea without the editor, and kept per preset: on the pedal itself, a controller's switch or pedal is taught to a row of

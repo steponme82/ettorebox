@@ -7,7 +7,8 @@ Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-i
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
 ([The footswitches' three modes](#the-footswitches-three-modes)) and steadied LOW OCTAVE's high notes; beta 55 lets the delay,
 the modulation, LFO WAH and SLICER play note values against a tempo you tap ([Tempo and note values](#tempo-and-note-values)),
-and gives the WAH an AUTO OFF: heard only while the pedal moves ([The WAH's AUTO OFF](#the-wahs-auto-off)).
+gives the WAH an AUTO OFF: heard only while the pedal moves ([The WAH's AUTO OFF](#the-wahs-auto-off)), and lets a
+controller's switch do a second job when held, a scene for example ([6.3](#63-learning-a-control-on-the-pedal), "Held").
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -439,7 +440,9 @@ letters and the footer saying which control does it:
 1. **PEDAL OR SWITCH:** the knob picks (a setting starts on PEDAL, ON on SWITCH), PUSH goes on. On TIME, and on a RATE that
    takes note values, the switch is **TAP SWITCH**: it taps the tempo, and that is all.
 2. **MOVE THE PEDAL** (or **PRESS THE SWITCH**): the pedal is taken at its first message; a switch is told apart in 1.2 s
-   (momentary, or one message a press). The page waits as long as it takes. On ON, that is all.
+   (momentary, or one message a press; one still held then is waited for, up to 3 s). **Hold the switch down** for more than
+   0.6 s and let go: it is learned **held** (`LEARNED: CC 20 HELD`, below). The page waits as long as it takes. On ON, that is
+   all.
 3. **PEDAL AT THE HEEL** (a switch: **SWITCH OFF**): put the pedal at its heel, turn the knob to the value you want there
    (you hear it), PUSH.
 4. **PEDAL AT THE TOE** (a switch: **SWITCH ON**): the same at its toe; it starts from the preset's own value, so PUSH alone
@@ -454,7 +457,17 @@ it is written at once (an unsaved sound stays unsaved).
 - On **ON**, a switch flips the block (a momentary switch on its press; one that sends a message a press, on each one), a
   pedal switches it (on at 64 and up).
 - A row has one control and a control one row in a preset: learning another replaces it. The pedal's own footswitches are
-  the exception: one can have several rows ([The footswitches' three modes](#the-footswitches-three-modes)).
+  the exception: one can have several rows ([The footswitches' three modes](#the-footswitches-three-modes)). A switch can
+  also have one **held** row beside its pressed one (below).
+- **Held** (beta 55): a controller's momentary switch can do a second job when held. Learn it held (step 2) on another row,
+  a scene for example: press and hold Chocolate button A for 0.6 s, scene 1. Then:
+  - **held 0.6 s**, its held row acts once, at that moment; letting go does nothing more;
+  - **let go sooner**, its pressed row acts, on the release (so a switch with a held row acts a moment later than one
+    without);
+  - a switch with only a held row does nothing on a short press.
+  The switch must be momentary (it sends a message when let go): in the Chocolate's CC mode, its buttons' momentary
+  setting. The web editor's MIDI page can set held controls for every preset at once; learned here, they are this
+  preset's, as the others. The MIDI table shows them (`CC 20  SCENE 1 HOLD`).
 - **The pedal's footswitches** are switches too, on ON, on a scene and as TAP: pressed at PRESS THE SWITCH they are learned for
   STOMP (`FOOT L`, `FOOT R`). Not on another setting: there they do nothing.
 - A selected row that has one says so (`CC 30  HOLD FX: CLEAR`): **hold FX on it to clear it.**
@@ -662,9 +675,10 @@ For the curious, and for anyone who wants to help. Each topic links the document
   through simulated power cuts, the installer and the editor against simulated pedals. [BUILDING.md](BUILDING.md).
 - **The simulator:** `make sim` runs the pedal's own screen, editor and preset code on your computer, with a front panel
   you can click, and the sound through bundled guitar loops. [SIMULATOR.md](SIMULATOR.md).
-- **The room left** in beta 55: 280 bytes of the app's 644,928 in the flash (beta 54: 4,176), 864 bytes of main RAM and 240
-  bytes of the RAM code window, and 4 bytes of the preset store (the tempo took each slot's last byte, which nothing used).
-  Every new feature has to pay for itself: the next one needs something trimmed first.
+- **The room left** in beta 55: 708 bytes of the app's 644,928 in the flash (beta 54: 4,176; the screen's biggest functions
+  and the MIDI handling are now compiled for size to make room), 832 bytes of main RAM and 176 bytes of the RAM code window,
+  and 4 bytes of the preset store (the tempo took each slot's last byte, which nothing used). Every new feature has to pay
+  for itself: the next one needs something trimmed first.
 
 ## 13. What it leaves out
 

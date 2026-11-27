@@ -708,7 +708,7 @@ static int ui_learn_line(char *t, uint16_t *c)        /* a block page's footer f
     t[0] = 0;
     if (!UI_PAGE && ui_mode != M_CHAIN) return 0;      /* (49: PLAY says what happened too) */
     switch (ul.note) {
-    case UL_DONE: b_str(t, "LEARNED: "); ui_src(t, ul.cc); *c = GRN; return 1;
+    case UL_DONE: b_str(t, "LEARNED: "); ui_src(t, ul.cc); if (PXM_IS_HOLD(mid_learn.rmode)) b_str(t, " HELD"); *c = GRN; return 1;
     case UL_CLEARED: ui_src(t, ul.cc); b_str(t, " CLEARED"); *c = UI_ACC; return 1;
     case UL_FEET: {                                    /* (beta 54: both footswitches, the mode they are in now; ul.cc bit 2: this
                                                         * preset has nothing for it, in amber: there they step the presets) */
@@ -2003,6 +2003,7 @@ static UI_SMALL void lt_draw(uint32_t now)
         if (!mine) b_str(t, "ALL: ");
         lt_target(t, dst);
         if (mine && (mid_pl[idx[r]].mode & PXM_PL_DUAL)) b_str(t, " +VOL");   /* (test build 51: a two-job pedal) */
+        if (PXM_IS_HOLD(mine ? mid_pl[idx[r]].mode : mid_map[idx[r] - 100].mode)) b_str(t, " HOLD");   /* (beta 55: held) */
         if (sel && mine && PXM_PL_MODE(mid_pl[idx[r]].mode) == PXM_MAP_VALUE && (mid_pl[idx[r]].lo != 0u || mid_pl[idx[r]].hi != 100u) &&
             px_cc_tab[dst & 127u].kind == PXM_PARAM) {
             const px_cc_t c = px_cc_tab[dst & 127u];

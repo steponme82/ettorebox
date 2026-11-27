@@ -413,6 +413,12 @@ static void px_cc_build(void)
  *   PXM_MAP_VALUE  the value passes as it is (a knob, an expression pedal, or a number the pedal reads by its value) */
 #define PXM_MAP_N 8u
 enum { PXM_MAP_PRESS, PXM_MAP_EACH, PXM_MAP_VALUE };
+/* ettorebox beta 55: HOLD, a learned control's fourth kind (MAP's mode, PL's low bits): a momentary switch held PXM_HOLD_MS acts on
+ * its row once, as a press (px_midi_io.h px_mh_*). The same switch may have one other entry, PRESS or EACH: its short press, which
+ * then acts when it is let go in time. A switch without a HOLD entry acts at once, as before */
+#define PXM_MAP_HOLD 3u
+#define PXM_HOLD_MS 600u
+#define PXM_IS_HOLD(m) (((m) & 0x3Fu) == PXM_MAP_HOLD)
 typedef struct { uint8_t src, dst, mode; } px_map_t;     /* src 0xFF: an empty entry */
 static px_map_t mid_map[PXM_MAP_N];
 static uint32_t mid_in_n;                              /* the musical messages received since boot (the editor's monitor) */
@@ -438,7 +444,7 @@ static uint32_t px_midi_map_count(void)                /* the entries in use */
 static int px_midi_map_valid(const px_map_t *e)        /* an entry as stored: empty, or a usable one */
 {
     if (e->src == 0xFFu) return 1;
-    return e->src < 128u && e->mode <= PXM_MAP_VALUE && px_midi_known(e->dst);
+    return e->src < 128u && e->mode <= PXM_MAP_HOLD && px_midi_known(e->dst);
 }
 /* ---- test build 46: controls learned live, each a preset's own (docs/MIDI.md, "Learned live, one preset's") ----
  * On a block page, hold FX on its ON row or on a setting, then press a controller's switch or move its pedal: from then on
@@ -477,7 +483,7 @@ static int px_midi_pl_valid(const px_pl_t *e)          /* an entry as stored: em
 {
     if (e->slot == 0xFFu) return 1;
     if ((e->mode & PXM_PL_DUAL) && (PXM_PL_MODE(e->mode) != PXM_MAP_VALUE || !px_midi_pl_dual_ok(e->dst))) return 0;
-    return e->slot < PXM_PL_SLOTS && e->src < 128u && PXM_PL_MODE(e->mode) <= PXM_MAP_VALUE && px_midi_known(e->dst) &&
+    return e->slot < PXM_PL_SLOTS && e->src < 128u && PXM_PL_MODE(e->mode) <= PXM_MAP_HOLD && px_midi_known(e->dst) &&
            e->lo <= 100u && e->hi <= 100u && e->clo < 128u && e->chi < 128u;
 }
 static int px_midi_pl_dual(uint32_t slot)              /* test build 51: the block of this preset's two-job pedal, or -1 */
@@ -527,7 +533,8 @@ static int px_midi_pl_put(uint32_t slot, uint32_t src, uint32_t dst, uint32_t mo
     int free_i = -1;
     for (uint32_t i = 0; i < PXM_PL_N; i++) {
         px_pl_t *e = &mid_pl[i];
-        if (e->slot == slot && ((e->src == src && src < PXM_CC_FSL) || e->dst == dst || e->dst == d_other)) memset(e, 0xFF, sizeof *e);
+        if (e->slot == slot && ((e->src == src && src < PXM_CC_FSL && PXM_IS_HOLD(e->mode) == PXM_IS_HOLD(mode)) || e->dst == dst ||
+                                e->dst == d_other)) memset(e, 0xFF, sizeof *e);   /* (beta 55: a switch's HOLD beside its press) */
         if (e->slot == slot && (mode & PXM_PL_DUAL)) e->mode &= (uint8_t)~PXM_PL_DUAL;   /* (51: one two-job pedal a preset) */
         if (e->slot == 0xFFu && free_i < 0) free_i = (int)i;
     }
@@ -544,7 +551,8 @@ static struct {
                                                                      * 48: the value it sent last) */
     uint8_t pedal, keep, rdst, rmode;                               /* (test build 48, the guided learn: a pedal taken at its first
                                                                      * message; keep: the entry left to the screen, rdst / rmode) */
-    uint32_t t_arm, t0;                                             /* (the screen's clock) */
+    uint32_t t_arm, t0, trel;                                       /* (the screen's clock; beta 55: when the release came, after
+                                                                     * the press, +1: a HOLD from PXM_HOLD_MS) */
 } mid_learn = {.hold = 0xFFu};
 enum { PXL_NONE, PXL_WAIT, PXL_DONE, PXL_FULL, PXL_SILENT };
 static void px_learn_arm(uint32_t slot, uint32_t dsw, uint32_t dval, int knob, uint32_t now)
@@ -578,11 +586,15 @@ static int px_learn_poll(uint32_t now, uint32_t *src)
         return PXL_SILENT;
     }
     if (!mid_learn.seen) { mid_learn.seen = 1; mid_learn.t0 = now; }   /* (the window opens on the pass that sees the first) */
-    if (!mid_learn.pedal && now - mid_learn.t0 < 1200u) return PXL_WAIT;   /* (48: a pedal said to be one: no window) */
+    if (mid_learn.rel && !mid_learn.trel) mid_learn.trel = now - mid_learn.t0 + 1u;   /* (beta 55: how long it was held) */
+    if (!mid_learn.pedal && (now - mid_learn.t0 < 1200u ||   /* (48: a pedal said to be one: no window; beta 55: a switch held */
+                             (mid_learn.press && !mid_learn.rel && !mid_learn.mid && mid_learn.src < PXM_CC_FSL &&
+                              now - mid_learn.t0 < 3000u)))   /* down: its release waited for, up to 3 s; not the pedal's own) */
+        return PXL_WAIT;
     mid_learn.on = 0;
     *src = mid_learn.src;
     if (mid_learn.knob || mid_learn.mid || mid_learn.pedal) { dst = mid_learn.dval; mode = PXM_MAP_VALUE; }
-    else { dst = mid_learn.dsw; mode = mid_learn.rel ? PXM_MAP_PRESS : PXM_MAP_EACH; }
+    else { dst = mid_learn.dsw; mode = !mid_learn.rel ? PXM_MAP_EACH : mid_learn.trel > PXM_HOLD_MS ? PXM_MAP_HOLD : PXM_MAP_PRESS; }
     mid_learn.rdst = (uint8_t)dst; mid_learn.rmode = (uint8_t)mode;
     if (mid_learn.keep) return PXL_DONE;               /* (the screen puts it, once its heel and toe are set) */
     return px_midi_pl_put(mid_learn.slot, mid_learn.src, dst, mode, dst == mid_learn.dsw ? mid_learn.dval : mid_learn.dsw, 0u, 100u)
@@ -630,7 +642,7 @@ static int px_midi_map_in(uint32_t *cc, uint32_t *val, uint32_t slot, const px_p
     uint32_t i;
     for (i = 0; i < PXM_PL_N; i++) {
         const px_pl_t *e = &mid_pl[i];
-        if (e->slot != slot || e->src != *cc || !px_midi_known(e->dst)) continue;
+        if (e->slot != slot || e->src != *cc || PXM_IS_HOLD(e->mode) || !px_midi_known(e->dst)) continue;   /* (HOLD: px_midi_io.h) */
         if ((e->mode & PXM_PL_DUAL) && pr && px_midi_pl_dual_ok(e->dst)) {   /* test build 51: a two-job pedal */
             const px_cc_t t = px_cc_tab[e->dst];
             if (!pr->on[t.blk]) { *val = px_midi_travel(*val, e->clo, e->chi); *cc = PXM_CC_EXP; return 1; }   /* the volume */
@@ -644,7 +656,7 @@ static int px_midi_map_in(uint32_t *cc, uint32_t *val, uint32_t slot, const px_p
     }
     for (i = 0; i < PXM_MAP_N; i++) {
         const px_map_t *e = &mid_map[i];
-        if (e->src == *cc && px_midi_known(e->dst)) return px_midi_map_dst(e->dst, e->mode, 0u, 100u, 0u, 127u, cc, val);
+        if (e->src == *cc && !PXM_IS_HOLD(e->mode) && px_midi_known(e->dst)) return px_midi_map_dst(e->dst, e->mode, 0u, 100u, 0u, 127u, cc, val);
     }
     return 1;
 }

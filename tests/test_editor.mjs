@@ -316,6 +316,13 @@ if (FX) {
   const bad = await ed.setPedalMap(false, [{ src: 90, dst: 3, mode: 0 }, null, null, null, null, null, null, null]);
   const dup = await ed.setPedalMap(false, [{ src: 90, dst: 15, mode: 0 }, { src: 90, dst: 16, mode: 0 }, null, null, null, null, null, null]);
   ok(bad.rc === 1 && dup.rc === 1 && bad.entries.filter(Boolean).length === 4, "MAP: a number the pedal does not read, or one controller number twice, is refused (the table kept)");
+  {   // ettorebox beta 55: HOLD, mode 3 (firmware/px_midi.h PXM_MAP_HOLD): one number may have a HOLD beside its other entry, not two
+    const hold = await ed.setPedalMap(false, [{ src: 90, dst: CC_SCENE0, mode: 3 }, { src: 90, dst: 8 + eq, mode: 0 }, null, null, null, null, null, null]);
+    const two = await ed.setPedalMap(false, [{ src: 90, dst: CC_SCENE0, mode: 3 }, { src: 90, dst: CC_SCENE0 + 1, mode: 3 }, null, null, null, null, null, null]);
+    const four = await ed.setPedalMap(false, [{ src: 90, dst: CC_SCENE0, mode: 4 }, null, null, null, null, null, null, null]);
+    ok(hold.rc === 0 && hold.entries[0].mode === 3 && hold.entries[1].src === 90 && two.rc === 1 && four.rc === 1,
+       "MAP (beta 55): a HOLD (mode 3) beside the press of one number; two HOLDs for it, or mode 4, refused");
+  }
   m = await ed.setPedalMap(true, m.entries, 4, true, 2, 1);
   ok(m.rc === 0 && m.each && m.inputDb === 4 && m.tails && m.btPower === 2 && m.outMode === 1, "MAP: SWITCH LATCH, INPUT +4 dB, TAILS on, BT POWER LOW, OUTPUT STEREO");
   // test build 43: USB audio's routing, the byte after the entries
@@ -551,6 +558,17 @@ if (FX) {
     ok(two.rc === 0 && e41 && e41.mode === (MAP_VALUE | 0x40) && onGt.rc === 1 && onSw.rc === 1 && onSw.entries.length === 3,
        "PL (protocol 7): a two-job pedal (mode bit 6) on the delay's setting kept as sent; on PRESET LVL or on a switch refused");
     pl = await ed.presetForget(slot, 41);
+  }
+  {   // ettorebox beta 55: HOLD (mode 3) in a preset's own: beside the same control's press; forget's 4th byte, 1, forgets its HOLD only
+    let r = await ed.presetPut(slot, presetEntry(45, { kind: "on", b: dly }, MAP_PRESS));
+    r = await ed.presetPut(slot, { ...presetEntry(45, { kind: "scene", n: 1 }, MAP_PRESS), mode: 3 });
+    const both = r.rc === 0 && r.entries.filter((e) => e.src === 45).length === 2 && r.entries.some((e) => e.src === 45 && e.mode === 3 && e.dst === CC_SCENE0 + 1);
+    const dualHold = await ed.presetPut(slot, { src: 46, dst: ccParam(dly, 2), mode: 3 | 0x40, lo: 0, hi: 100, clo: 0, chi: 127 });
+    const f = ed._pl(await ed.request(32, [slot, 2, 45, 1], 4000));
+    const left = f.entries.filter((e) => e.src === 45);
+    ok(both && dualHold.rc === 1 && f.rc === 0 && left.length === 1 && left[0].mode === MAP_PRESS,
+       "PL (beta 55): CC 45's HOLD on scene 2 beside its press on the delay; a HOLD with two jobs refused; forget's 4th byte: the HOLD only");
+    pl = await ed.presetForget(slot, 45);
   }
   {   // the editor's "or VOLUME when ... is off" on a preset's own pedal (test build 51): set, one a preset, taken off
     let r = await ed.presetPut(slot, { ...presetEntry(43, { kind: "param", b: eq, k: 1 }, MAP_PRESS), mode: MAP_VALUE | PL_DUAL });

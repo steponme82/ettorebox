@@ -524,9 +524,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                 if (!e[0]) mq[k].dst = mq[k].mode = 0xFFu;
                 if (!px_midi_map_valid(&mq[k])) rc = 1;
             }
-            for (k = 0; !rc && k < PXM_MAP_N; k++)     /* one controller number, one meaning */
+            for (k = 0; !rc && k < PXM_MAP_N; k++)     /* one controller number, one meaning (beta 55: and one HOLD) */
                 for (i = k + 1u; !rc && i < PXM_MAP_N; i++)
-                    if (mq[k].src != 0xFFu && mq[k].src == mq[i].src) rc = 1;
+                    if (mq[k].src != 0xFFu && mq[k].src == mq[i].src && PXM_IS_HOLD(mq[k].mode) == PXM_IS_HOLD(mq[i].mode)) rc = 1;
             if (!rc) {
                 memcpy(mid_map, mq, sizeof mid_map);
                 mid_cfg.each = a[1] ? 1u : 0u;
@@ -576,7 +576,8 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
     }
     case ED_PL: {                                      /* protocol 6: a preset's own controls (px_midi.h mid_pl): slot (read);
                                                         * slot, 1, src, dst, mode, lo, hi, clo, chi (learn one, in place of the
-                                                        * preset's for the same control or the same row); slot, 2, src (forget) */
+                                                        * preset's for the same control or the same row); slot, 2, src (forget;
+                                                        * beta 55: then 1 its HOLD only, 0 its other only) */
         const uint32_t s = n ? a[0] : PXM_PL_SLOTS;
         if (s >= PXM_PL_SLOTS) return;
         rc = 0;
@@ -588,7 +589,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
             else if (px_midi_pl_put(s, e.src, d, e.mode, o, e.lo, e.hi) < 0) rc = 3;
             else for (k = 0; k < PXM_PL_N; k++) if (mid_pl[k].slot == s && mid_pl[k].src == e.src) { mid_pl[k].clo = e.clo; mid_pl[k].chi = e.chi; }
         } else if (n >= 3u && a[1] == 2u) {
-            for (k = 0; k < PXM_PL_N; k++) if (mid_pl[k].slot == s && mid_pl[k].src == a[2]) memset(&mid_pl[k], 0xFF, sizeof mid_pl[k]);
+            for (k = 0; k < PXM_PL_N; k++)
+                if (mid_pl[k].slot == s && mid_pl[k].src == a[2] && (n < 4u || PXM_IS_HOLD(mid_pl[k].mode) == (a[3] != 0u)))
+                    memset(&mid_pl[k], 0xFF, sizeof mid_pl[k]);
         } else if (n >= 2u) rc = 1;
         if (n >= 2u && !rc) { if (st_commit()) rc = 2; st_gen++; }   /* (as a save: an unsaved sound stays as it is) */
         ed_b((uint32_t)rc); ed_b(s); ed_b(px_midi_pl_count(PXM_PL_SLOTS)); ed_b(PXM_PL_N); ed_b(px_midi_pl_count(s));
