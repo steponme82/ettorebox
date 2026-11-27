@@ -231,6 +231,9 @@ EDSIM=build/edsim_fx_bt EDSIM_FX=1 EDSIM_BLE=1 node tests/test_editor.mjs > buil
 grep -c "ok$" build/editor_fx.log | sed 's/^/editor (FX, BLE): checks ok: /'; tail -1 build/editor_fx.log
 node tests/test_ping.mjs
 node tests/test_editor_logic.mjs
+# ettorebox beta 55: the editor over a slow, lossy link (a phone's Bluetooth): replies late, requests lost, a late copy of a
+# reply, a catalogue read cut short and resumed (tests/test_editor_slow.mjs)
+node tests/test_editor_slow.mjs
 echo "== log channel (tools/op.mjs log)"
 $CC -O1 -Wall -Wno-unused-function -DOP_BLE_TEST=1 -o build/edsim_diag tests/edsim.c engine/px_dsp.c firmware/px_math.c -lm
 node tests/test_log.mjs
