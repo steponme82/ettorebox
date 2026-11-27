@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { webcrypto } from "node:crypto";
 import { ccParam, ccOn, ccToggle, ccType, ccTarget, toCc, fromCc, typeToCc, typeFromCc, decode, learn, resolve, action, cleanMappings, NBLK, NPAR,
   pedalDst, pedalTarget, pedalLearn, switchMode, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, CC_NEXT, CC_PREV, CC_SCENE0, SCENES, presetEntry, sameTgt,
-  PL_DUAL, plKind, dualOk, dualDefault, B_GATE, B_PITCH, B_SFX, MAP_HOLD, HOLD_MS, isHold, holdDst, switchJobs, entryTgt, pedalForget, expJob } from "../docs/pxmidi.js";
+  PL_DUAL, plKind, dualOk, dualDefault, B_GATE, B_PITCH, B_SFX, MAP_HOLD, HOLD_MS, isHold, holdDst, switchJobs, entryTgt, pedalForget, expJob,
+  pressMode } from "../docs/pxmidi.js";
 import { cleanSceneName, Editor, NOTES, syncTop, usesNotes, noteName, encodePreset, presetFromJSON, presetToJSON, clonePreset } from "../docs/pxedit.js";
 import { knobIndex, indexKnob, slotRef, presetSlot, retarget, usage, packedName, renamePacked, cleanSlotName, Library, pedalKey, planMove, smartName } from "../docs/pxlib.js";
 
@@ -300,14 +301,15 @@ await check("HOLD: mode 3 on a scene, a flip, a preset step or a tap; one hold a
   assert.deepEqual(presetEntry(20, { kind: "preset", step: 1 }, MAP_HOLD), { src: 20, dst: CC_NEXT, mode: MAP_HOLD, lo: 0, hi: 100, clo: 0, chi: 127 });
   assert.equal(presetEntry(20, { kind: "param", b: 9, k: 1 }, MAP_HOLD).mode, MAP_VALUE);
 });
-await check("a switch's jobs: the preset's own for its number win over every preset's; a hold alone: no short press", () => {
+await check("a switch's jobs, as the pedal looks them up: each kind the preset's own, else every preset's", () => {
   const map = [{ src: 20, dst: ccToggle(4), mode: MAP_PRESS }, { src: 20, dst: 65, mode: MAP_HOLD }, { src: 21, dst: 66, mode: MAP_HOLD }, null];
-  const pl = [{ src: 21, dst: ccToggle(9), mode: MAP_EACH, lo: 0, hi: 100, clo: 0, chi: 127 }];
-  let j = switchJobs(20, pl, map);
-  assert.ok(!j.own && j.learned && j.press.dst === ccToggle(4) && j.hold.dst === 65);
-  j = switchJobs(21, pl, map);                                              // the preset's own press: MAP's hold not heard here
-  assert.ok(j.own && j.press.dst === ccToggle(9) && j.hold === null);
-  j = switchJobs(21, [], map);                                              // elsewhere: only a hold
+  const pl = [{ src: 21, dst: ccToggle(9), mode: MAP_EACH, lo: 0, hi: 100, clo: 0, chi: 127 },
+    { src: 20, dst: 67, mode: MAP_HOLD, lo: 0, hi: 100, clo: 0, chi: 127 }];
+  let j = switchJobs(20, pl, map);                                          // its press every preset's, its hold the preset's own
+  assert.ok(j.press.dst === ccToggle(4) && !j.pressOwn && j.hold.dst === 67 && j.holdOwn && j.own && j.learned);
+  j = switchJobs(21, pl, map);                                              // its press the preset's own, its hold every preset's
+  assert.ok(j.press.dst === ccToggle(9) && j.pressOwn && j.hold.dst === 66 && !j.holdOwn);
+  j = switchJobs(21, [], map);                                              // elsewhere: only a hold (a press: the pedal's own number)
   assert.ok(!j.own && j.learned && j.press === null && j.hold.dst === 66);
   j = switchJobs(22, pl, map);
   assert.ok(!j.learned && j.press === null && j.hold === null);
@@ -318,6 +320,22 @@ await check("a switch's jobs: the preset's own for its number win over every pre
   assert.equal(entryTgt({ dst: 69 }), null);
   assert.deepEqual(pedalDst({ kind: "master" }), { dst: 7, value: true });
   assert.deepEqual(pedalDst({ kind: "exp" }), { dst: 117, value: true });
+});
+await check("a switch learned by how it was pressed, as the pedal's learn: let go after 0.6 s a hold, sooner a press, never: latching", () => {
+  assert.equal(pressMode([127, 0], [0, 150]), MAP_PRESS);
+  assert.equal(pressMode([127, 0], [0, 599]), MAP_PRESS);
+  assert.equal(pressMode([127, 0], [0, 600]), MAP_HOLD);
+  assert.equal(pressMode([127, 127, 0], [0, 100, 1900]), MAP_HOLD);        // (held past the window, its release waited for)
+  assert.equal(pressMode([127], [0]), MAP_EACH);                            // one message a press: it latches
+  assert.equal(pressMode([0], [0]), MAP_EACH);                              // a latching switch caught going off
+});
+await check("PL forget (beta 55): a fourth byte forgets only a control's hold (1) or its other entry (0); none, both", async () => {
+  const sent = [], ed = new Editor({ inputs: new Map(), outputs: new Map() });
+  ed.request = async (cmd, a) => { sent.push(a); return [0, a[0], 0, 64, 0]; };
+  await ed.presetForget(3, 20);
+  await ed.presetForget(3, 20, true);
+  await ed.presetForget(3, 20, false);
+  assert.deepEqual(sent, [[3, 2, 20], [3, 2, 20, 1], [3, 2, 20, 0]]);
 });
 await check("the expression pedal's job: CC 117's own, a learned setting, a two-job pedal by its block's on/off", () => {
   const off = () => false, names = (o) => (b) => o[b] || "X";

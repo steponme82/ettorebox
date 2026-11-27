@@ -122,13 +122,14 @@ export function pedalDst(tgt) {
   if (tgt.kind === "exp") return { dst: CC_EXP, value: true };         // or on CC 117's own job)
   return null;
 }
-// ---- ettorebox, after beta 55 (editor protocol 9): HOLD, a learned switch's fourth mode (firmware/px_midi.h) ----
-// A momentary switch (64 and up on its press, below 64 on its release) held HOLD_MS makes the entry act once, as a press: a
-// scene (65 to 68), a block's flip, the next or the previous preset (118, 119), a tap of the tempo (116). The same switch may
-// have one other entry, PRESS or EACH: its short action then comes on the release, when let go before HOLD_MS; after a hold
-// the release does nothing, and a switch with only a HOLD entry does nothing on a short press. One number has at most one
-// HOLD entry and one other, in MAP and in a preset's PL alike, and a preset's own entries for a number win over MAP's for it.
-// A latching switch (one message a press) never holds. A pedal before it refuses mode 3 (rc 1).
+// ---- ettorebox beta 55 (editor protocol 9): HOLD, a learned switch's fourth mode (firmware/px_midi.h, px_midi_io.h) ----
+// A momentary switch (64 and up on its press, below 64 on its release) held HOLD_MS makes its HOLD entry act once, as a press,
+// while still held: a scene (65 to 68), a block's flip, the next or the previous preset (118, 119), a tap of the tempo (116).
+// Let go sooner, its other entry acts on the release (the press, then the release, as they came); after a hold the release
+// does nothing. One number has at most one HOLD entry and one other, in MAP and in a preset's PL alike (MAP refuses two of a
+// kind; PL replaces the entry of the same kind, and still one control a row). Each kind is looked for apart: the preset's own,
+// else MAP's (a press with neither: the pedal's own number). A latching switch (one message a press) never holds; a pedal
+// before beta 55 refuses mode 3 (rc 1), and going back to one drops a preset's holds, and MAP whole if it holds one.
 export const MAP_HOLD = 3, HOLD_MS = 600;
 export const isHold = (mode) => (mode & 0x3F) === MAP_HOLD;
 // the pedal's own numbers a hold may act on
@@ -138,15 +139,23 @@ export function holdDst(dst) {
 }
 // a switch's mode in an entry: HOLD, else EACH (a switch that sends one message a press), else PRESS
 const switchKind = (mode) => (mode === MAP_HOLD ? MAP_HOLD : mode === MAP_EACH ? MAP_EACH : MAP_PRESS);
-// what controller number `src` does in a preset (pl: its own entries; map: the pedal's for every preset): the preset's own,
-// when it has any for src, else the pedal's, as the pedal reads them. press: the entry that is not a hold (PRESS, EACH or a
-// pedal's VALUE), hold: the HOLD one; own: from the preset's own; learned: false when neither has src (the pedal's own map
-// then reads the number: pedalTarget)
+// what controller number `src` does in a preset (pl: its own entries; map: the pedal's for every preset), as the pedal looks
+// them up (px_midi_map_in, px_mh_dst): press, the entry that is not a hold (PRESS, EACH or a pedal's VALUE), and hold, the
+// HOLD one, each the preset's own, else MAP's; pressOwn / holdOwn: from the preset's own; own: either; learned: either found.
+// No press: the pedal's own map reads the number (pedalTarget), even beside a hold
 export function switchJobs(src, pl, map) {
-  const own = (pl || []).filter((e) => e && e.src === src);
-  const list = own.length ? own : (map || []).filter((e) => e && e.src === src);
-  return { own: own.length > 0, learned: list.length > 0,
-    press: list.find((e) => !isHold(e.mode)) || null, hold: list.find((e) => isHold(e.mode)) || null };
+  const find = (list, hold) => (list || []).find((e) => e && e.src === src && isHold(e.mode) === hold) || null;
+  const ownP = find(pl, false), ownH = find(pl, true), press = ownP || find(map, false), hold = ownH || find(map, true);
+  return { press, hold, pressOwn: !!ownP, holdOwn: !!ownH, own: !!(ownP || ownH), learned: !!(press || hold) };
+}
+// how a switch was pressed while it was learned, from its messages (values) and their times (ms), in order, as the pedal's own
+// learn tells (px_midi.h, beta 55): EACH when no release came (one message a press: it latches), HOLD when it was let go after
+// HOLD_MS, else PRESS
+export function pressMode(values, times) {
+  if (!values.length || values[0] < 64) return MAP_EACH;
+  const i = values.findIndex((v, k) => k > 0 && v < 64);
+  if (i < 0) return MAP_EACH;
+  return times[i] - times[0] >= HOLD_MS ? MAP_HOLD : MAP_PRESS;
 }
 // the target an entry is read as (pedalDst's way back), or null; a block's flip and its on/off number are both its { on }
 export function entryTgt(e) {
@@ -223,8 +232,7 @@ export function dualDefault(b, typeName, k) {
 // pedal's while its block is on, dual), "master", "type" (a block's model: b), "switch" (a switch's number: tgt), "none"
 export function expJob(src, pl, map, on, tn) {
   const j = switchJobs(src, pl, map), e = j.press;
-  const from = j.own ? "own" : j.learned ? "every" : "pedal";
-  if (j.learned && !e) return { from, e: null, job: "none" };
+  const from = j.pressOwn ? "own" : e ? "every" : "pedal";
   const t = pedalTarget(e ? e.dst : src);
   if (!t) return { from, e, job: "none" };
   if (t.kind === "exp") {

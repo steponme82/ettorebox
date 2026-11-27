@@ -7,15 +7,14 @@ import { app, $, h, icon, on, emit, blk, typeOf, slotName, say, confirmDialog, f
 import { sendParam, setOn, setType, tapTempo } from "./edsound.js";
 import { selectPreset, stepPreset, refreshState } from "./edpresets.js";
 import { decode, ccParam, ccOn, ccToggle, ccType, ccTarget, resolve, action, learn, cleanMappings, sameTgt, NPAR,
-  pedalDst, pedalTarget, pedalLearn, switchMode, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, SCENES, presetEntry,
-  PL_DUAL, plKind, dualOk, dualDefault, MAP_HOLD, isHold, holdDst, switchJobs } from "./pxmidi.js";
+  pedalDst, pedalTarget, pedalLearn, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, SCENES, presetEntry,
+  PL_DUAL, plKind, dualOk, dualDefault, MAP_HOLD, isHold, holdDst, switchJobs, pressMode } from "./pxmidi.js";
 
 const KEY = "openpocket-midi-v1";
 let cfg = { mappings: [], pc: true };
 let learning = null;                  // the target waiting for a control: { kind, b, k, step, mode }
 let learnt = "";                      // what the last learning ended with, said where the waiting was said
 let scope = "all";                    // new controls work in every preset ("all") or only in the current one ("preset")
-let holdLearn = false;                // (after beta 55) a switch the pedal learns acts when held 0.6 s (MAP_HOLD), not on a press
 const log = [];                       // the monitor's lines, newest first
 const heard = new Map();              // controller input id -> its name
 // test build 39 (editor protocol 5, the Bluetooth audio image): controls learned ON THE PEDAL, kept in it with the presets,
@@ -62,15 +61,16 @@ function pedalName(e) {                 // what a learned entry does, from the p
 }
 const MODE_TEXT = ["flips on the press (the switch sends 127, then 0 when let go)", "flips at each message (the switch alternates 127 and 0)", "follows the value",
   "acts when the switch is held 0.6 s (a short press does the switch's other job, when let go)"];
-// (after beta 55) a hold needs a momentary switch; one that sent a single message for a press latches
-const LATCH_WARN = " It sent one message for the press: a switch that latches never holds. Set it to momentary (127 when pressed, 0 when let go).";
-// what a refusal means (hold: the request had a hold in it, which a pedal without HOLD refuses)
+// what a refusal means (hold: the request had a hold in it, which a pedal before beta 55 refuses)
 function refusal(r, hold) {
   if (r.rc === 2) return "The pedal could not save it (flash): try again.";
   if (r.rc === 3) return `The pedal keeps ${r.places} controls learned for single presets, all presets together: forget one first.`;
   return hold ? "The pedal refused the hold: this firmware has no HOLD yet. Nothing changed." : "The pedal refused it.";
 }
 const hasHoldIn = (entries) => entries.some((e) => e && isHold(e.mode));
+// (beta 55) a firmware before it, put back on the pedal, forgets a preset's holds alone, but every preset's table whole when it
+// has one: said where a hold goes into every preset (edlive.js too)
+export const DOWNGRADE = "Going back to a firmware before beta 55 forgets all controls learned for every preset when one of them is a hold.";
 // what a message means to the pedal itself (its fixed map), in this preset's words
 function pedalMeaning(m) {
   if (m.type === "pc") return m.program < app.slots.length ? `preset ${slotName(m.program)} ${app.slots[m.program].name}` : "no such preset";
@@ -131,12 +131,18 @@ function fromPedalIn(x) {
   if (app.conn !== "ready") return;
   const m = x.type === "pc" ? { type: "pc", program: x.n1 } : { type: "cc", cc: x.n1, value: x.n2 };
   emit("midiin", m);                                   // (the phone's LIVE page: the button just pressed, the pedal moved)
-  if (catching) { if (m.type === "cc" && m.cc === catching.src) catching.values.push(m.value); return; }
+  if (catching) {
+    if (m.type === "cc" && m.cc === catching.src) {
+      catching.values.push(m.value); catching.times.push(performance.now());
+      if (catching.waiting && m.value < 64) finishCatch();   // (beta 55: a switch held past the window, let go now)
+    }
+    return;
+  }
   if (m.type === "cc" && learning && pmap) { startCatch(m); return; }
-  // (after beta 55) a switch's press and its hold: the preset's own, when it has any, else the pedal's for every preset
+  // (beta 55) a switch's press and its hold, each the preset's own, else the pedal's for every preset (pxmidi.js switchJobs)
   const j = m.type === "cc" ? switchJobs(m.cc, plist && plist.entries, pmap && pmap.entries) : null;
   if (!j || !j.learned) { note("Controller on the pedal", m, pedalMeaning(m), "pedal"); return; }
-  const does = [j.press ? `→ ${pedalName(j.press)}${j.press.mode & PL_DUAL ? " +VOL" : ""}` : "a short press does nothing", j.hold && `held: ${pedalName(j.hold)}`];
+  const does = [j.press ? `→ ${pedalName(j.press)}${j.press.mode & PL_DUAL ? " +VOL" : ""}` : `a press: ${pedalMeaning(m)}`, j.hold && `held: ${pedalName(j.hold)}`];
   note("Controller on the pedal", m, `${does.filter(Boolean).join("; ")} (learned on the pedal${j.own ? `, in ${slotName(plist.slot)}` : ""})`, "hit");
 }
 function startCatch(m) {
@@ -144,18 +150,38 @@ function startCatch(m) {
   learning = null;
   // (protocol 6: "only in this preset" is the preset's own table on the pedal; a step to another preset works in every one)
   const slot = scope === "preset" && tgt.kind !== "preset" && plist && app.ed.hasPresetLearn ? app.st.slot : null;
-  catching = { tgt, src: m.cc, values: [m.value], timer: 0, slot, hold: holdLearn && !!d && !d.value && holdDst(d.dst) };
+  catching = { tgt, src: m.cc, values: [m.value], times: [performance.now()], timer: 0, slot, waiting: false };
   if (!d || d.value) { finishCatch(); return; }   // a knob or a pedal: its value counts, nothing to wait for
   learnt = `Heard CC ${m.cc} from the controller on the pedal: let go of the switch…`;
   renderMap();
-  catching.timer = setTimeout(finishCatch, 1200);   // a release in this time: a switch that sends 127, then 0
+  catching.timer = setTimeout(windowEnds, 1200);    // a release in this time: a switch that sends 127, then 0
+}
+// (beta 55, as the pedal's own learn) the window over with the switch still down: it may be held for a hold, its release is
+// waited for up to 3 s from the press; none: it latches
+function windowEnds() {
+  const c = catching;
+  if (!c) return;
+  if (c.values[0] >= 64 && !c.values.slice(1).some((v) => v < 64)) {
+    c.waiting = true;
+    learnt = `Heard CC ${c.src}: still held… let it go for a hold (0.6 s and more).`;
+    renderMap();
+    c.timer = setTimeout(finishCatch, 1800);
+    return;
+  }
+  finishCatch();
+}
+// how the caught switch was pressed: a hold only where a hold can act (pxmidi.js holdDst; a value is a value)
+function caughtMode(c) {
+  const m = pressMode(c.values, c.times), d = pedalDst(c.tgt);
+  return m === MAP_HOLD && !(d && !d.value && holdDst(d.dst)) ? MAP_PRESS : m;
 }
 async function finishCatch() {
   const c = catching;
   if (!c) return;
   clearTimeout(c.timer);
+  c.hold = caughtMode(c) === MAP_HOLD;
   if (c.slot !== null) { await finishCatchHere(c); return; }
-  const next = pmap && pedalLearn(pmap.entries, c.src, c.tgt, c.hold ? MAP_HOLD : switchMode(c.values));
+  const next = pmap && pedalLearn(pmap.entries, c.src, c.tgt, caughtMode(c));
   if (!next) {
     catching = null;
     learnt = pmap ? `The pedal keeps ${PEDAL_MAP_N} learned controls: forget one below first.` : "This pedal cannot learn controls.";
@@ -168,7 +194,7 @@ async function finishCatch() {
       pmap = r;
       const e = r.entries.find((y) => y && y.src === c.src && isHold(y.mode) === c.hold);
       learnt = `${tgtName(c.tgt)} now follows CC ${c.src} of the controller on the pedal, in every preset: it ${MODE_TEXT[e ? e.mode : 0]}. The pedal keeps it, with no page open.` +
-        (c.hold && switchMode(c.values) !== MAP_PRESS ? LATCH_WARN : "");
+        (c.hold ? ` ${DOWNGRADE}` : "");
       note("Controller on the pedal", { type: "cc", cc: c.src, value: c.values[0] }, `learned on the pedal: ${tgtName(c.tgt)}${c.hold ? ", held" : ""}`, "hit");
     } else learnt = refusal(r, c.hold);
   } catch (e) { learnt = `Not learned: ${e.message}`; }
@@ -177,7 +203,7 @@ async function finishCatch() {
 }
 // (protocol 6) a control learned for the current preset only: into its own table on the pedal
 async function finishCatchHere(c) {
-  const next = presetEntry(c.src, c.tgt, c.hold ? MAP_HOLD : switchMode(c.values));
+  const next = presetEntry(c.src, c.tgt, caughtMode(c));
   if (!next) { catching = null; learnt = "This cannot be learned for one preset."; renderMap(); return; }
   // (protocol 7) a pedal on a WAH's PEDAL, an AUTO WAH's CENTER or a WHAMMY's PEDAL begins with two jobs, as the pedal's own learn
   const two = app.ed.hasTwoJobs && c.tgt.kind === "param" && dualOk(next) && dualDefault(c.tgt.b, typeOf(app.st.preset, c.tgt.b).name, c.tgt.k);
@@ -188,8 +214,7 @@ async function finishCatchHere(c) {
       plist = r;
       const e = r.entries.find((y) => y.src === c.src && isHold(y.mode) === c.hold);
       learnt = `${tgtName(c.tgt)} now follows CC ${c.src} of the controller on the pedal, only in preset ${slotName(c.slot)}: it ${MODE_TEXT[e ? plKind(e.mode) : 0]}.` +
-        `${e && e.mode & PL_DUAL ? ` While ${blk(c.tgt.b).label} is off, it is the volume instead (untick "or VOLUME" below to keep it on the setting only).` : ""} The pedal keeps it with that preset.` +
-        (c.hold && switchMode(c.values) !== MAP_PRESS ? LATCH_WARN : "");
+        `${e && e.mode & PL_DUAL ? ` While ${blk(c.tgt.b).label} is off, it is the volume instead (untick "or VOLUME" below to keep it on the setting only).` : ""} The pedal keeps it with that preset.`;
       note("Controller on the pedal", { type: "cc", cc: c.src, value: c.values[0] }, `learned on the pedal for ${slotName(c.slot)}: ${tgtName(c.tgt)}${c.hold ? ", held" : ""}`, "hit");
     } else learnt = refusal(r, c.hold);
   } catch (e) { learnt = `Not learned: ${e.message}`; }
@@ -264,10 +289,14 @@ export async function writePl(slot, e) {
   } catch (x) { return `Not changed: ${x.message}`; }
   finally { changed(); }
 }
-export async function forgetPl(slot, src) {
+// hold: true / false forgets only src's hold / its other entry (beta 55's fourth byte), left out both; a number with only one
+// entry is forgotten whole, the way a pedal before beta 55 understands
+export async function forgetPl(slot, src, hold) {
   if (!plist || app.conn !== "ready") return "This pedal cannot learn controls for one preset.";
+  const mine = plist.slot === slot ? plist.entries.filter((e) => e.src === src) : [];
+  const both = mine.some((e) => isHold(e.mode)) && mine.some((e) => !isHold(e.mode));
   try {
-    const r = await app.ed.presetForget(slot, src);
+    const r = await app.ed.presetForget(slot, src, both ? hold : undefined);
     if (r.rc !== 0) return refusal(r, false);
     if (r.slot === app.st.slot) plist = r;
     return "";
@@ -303,9 +332,7 @@ function bind(m, from) {
   cfg.mappings = learn(cfg.mappings, m, tgt, slot, `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
   saveCfg();
   note(from, m, `learned: ${tgtName(tgt)}`, "hit");
-  const d = pedalDst(tgt), held = holdLearn && d && !d.value && holdDst(d.dst);
-  learnt = `${tgtName(tgt)} now follows ${srcName(m)} of ${from}, ${slot === null ? "in every preset" : `only in preset ${slotName(slot)}`}.` +
-    (held ? " A hold is the pedal's: a switch linked to the pedal holds, this one, on this computer, acts on a press." : "");
+  learnt = `${tgtName(tgt)} now follows ${srcName(m)} of ${from}, ${slot === null ? "in every preset" : `only in preset ${slotName(slot)}`}.`;
   renderMap();
 }
 function forget(id) { cfg.mappings = cfg.mappings.filter((m) => m.id !== id); saveCfg(); renderMap(); }
@@ -379,11 +406,9 @@ function renderMap() {
   const sc = h("select", { id: "midiscope", "aria-label": "Where a learned control works", onchange: () => { scope = sc.value; } },
     h("option", { value: "all", text: "in every preset" }), h("option", { value: "preset", text: `only in ${cur}` }));
   sc.value = scope;
-  // (after beta 55) a switch the pedal learns acts on a press, or when held 0.6 s (a scene, a block, a preset step, a tap)
-  const hs = pmap && h("select", { id: "midihold", "aria-label": "How a switch the pedal learns acts", onchange: () => { holdLearn = hs.value === "hold"; renderMap(); } },
-    h("option", { value: "press", text: "on a press" }), h("option", { value: "hold", text: "when held 0.6 s" }));
-  if (hs) hs.value = holdLearn ? "hold" : "press";
-  const heldNow = (tgt) => { const d = holdLearn && pmap && pedalDst(tgt); return !!d && !d.value && holdDst(d.dst); };
+  // (beta 55) a switch the pedal learns, held 0.6 s and let go, learns its hold, as on the pedal (a scene, a block, a preset
+  // step, a tap: pxmidi.js holdDst)
+  const holdable = (tgt) => { const d = pmap && pedalDst(tgt); return !!d && !d.value && holdDst(d.dst); };
   const pc = h("input", { type: "checkbox", id: "midipc", checked: cfg.pc, onchange: () => { cfg.pc = pc.checked; saveCfg(); } });
   const stepBtn = (step) => {
     const tgt = { kind: "preset", step }, on_ = learning && sameTgt(learning, tgt), got = learnedFor(tgt);
@@ -426,15 +451,13 @@ function renderMap() {
       h("p", {}, h("b", { text: "Through this page. " }), "For a controller plugged into this computer: click a control below, then move a knob or press a switch on the controller. The page passes it on while it is open.")),
     h("div", { class: "learnbar" },
       h("label", {}, "A control I teach works ", sc),
-      hs && h("label", { title: "Held 0.6 s: a scene, a block's on / off, the next or the previous preset, a tap of the tempo. The same switch can have a press too, which then acts when it is let go. The switch must be momentary (127 when pressed, 0 when let go): one that latches never holds." },
-        "a switch ", hs),
       h("span", { class: "grow" }),
       stepBtn(-1), stepBtn(1),
       app.ed.hasScenes && Array.from({ length: SCENES }, (_, n) => sceneBtn(n)),
       app.ed.hasTempo && tapBtn(),
       h("label", { class: "check" }, pc, " Program Change loads presets")),
     h("p", { class: `learnstate${learning || catching ? " on" : ""}`, id: "learnstate", role: "status", text: learning
-      ? `Waiting for a control for ${tgtName(learning)}${heldNow(learning) ? ", when held 0.6 s" : ""}: ${pmap ? "press a switch of the footswitch linked to the pedal, or " : ""}move a knob or press a switch on your controller${heard.size || pmap ? "" : " (none is connected yet)"}. Esc stops.` : learnt }),
+      ? `Waiting for a control for ${tgtName(learning)}: ${pmap ? `press a switch of the footswitch linked to the pedal${holdable(learning) ? " (held 0.6 s and let go: its hold; it must be momentary)" : ""}, or ` : ""}move a knob or press a switch on your controller${heard.size || pmap ? "" : " (none is connected yet)"}. Esc stops.` : learnt }),
     h("div", { class: "cc-wrap" }, h("table", { class: "cc" },
       h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Block" }), h("th", { scope: "col", text: "Switch" }), h("th", { scope: "col", text: "Type" }), h("th", { scope: "col", colSpan: NPAR, text: `Settings in ${cur}` }))),
       h("tbody", {}, rows))),
@@ -554,9 +577,10 @@ function renderPmap() {
         (v) => savePmap(pmap.entries.map((x, j) => (j === i ? { ...x, mode: v } : x))));
       return h("div", { class: "lrow" }, h("span", { class: "chip", text: `CC ${e.src}` }), h("span", { class: "arrow", "aria-hidden": "true", text: "→" }),
         h("b", { text: pedalName(e) }), h("span", { class: "grow" }), mode,
-        h("button", { type: "button", class: "btn icon small", "aria-label": `Forget CC ${e.src} on the pedal`,
+        h("button", { type: "button", class: "btn icon small", "aria-label": `Forget CC ${e.src}${isHold(e.mode) ? " held" : ""} on the pedal`,
           onclick: () => savePmap(pmap.entries.map((x, j) => (j === i ? null : x))) }, icon("x")));
-    }) : h("p", { class: "dim empty-note", text: `None yet. The pedal keeps up to ${PEDAL_MAP_N}.` }));
+    }) : h("p", { class: "dim empty-note", text: `None yet. The pedal keeps up to ${PEDAL_MAP_N}.` }),
+    hasHoldIn(pmap.entries) && h("p", { class: "dim small", id: "pmapdown", text: DOWNGRADE }));
 }
 
 // how a learned switch acts, as a list: on a press (127, then 0), at each message, or (after beta 55) when held 0.6 s, where
@@ -578,14 +602,10 @@ function renderPlist() {
   const rows = plist.entries.map((e, i) => {
     const t = pedalTarget(e.dst), param = t && t.kind === "param" ? typeOf(p, t.b).params[t.k] : null;
     const put = (patch) => savePlist((slot) => app.ed.presetPut(slot, { ...e, ...patch }), isHold(patch.mode ?? e.mode));
-    // (after beta 55) forgetting one of a number's two (its press, its hold) keeps the other: the pedal forgets a number's
-    // all, then the other is learned again. A footswitch of the pedal's own forgets all it switches, as before
-    const rest = FOOT[e.src] ? [] : plist.entries.filter((x) => x !== e && x.src === e.src);
-    const forgetIt = () => savePlist(async (slot) => {
-      let r = await app.ed.presetForget(slot, e.src);
-      for (const x of rest) if (r.rc === 0) r = await app.ed.presetPut(slot, x);
-      return r;
-    });
+    // (beta 55) forgetting one of a number's two (its press, its hold) keeps the other: the fourth byte says which. A number
+    // with one entry, and a footswitch of the pedal's own (it forgets all it switches), are forgotten whole, as before
+    const both = !FOOT[e.src] && plist.entries.some((x) => x !== e && x.src === e.src && isHold(x.mode) !== isHold(e.mode));
+    const forgetIt = () => savePlist((slot) => app.ed.presetForget(slot, e.src, both ? isHold(e.mode) : undefined));
     const kind = plKind(e.mode), two = !!(e.mode & PL_DUAL);
     let how = null;
     if (param && kind === MAP_VALUE) {

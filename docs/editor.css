@@ -739,6 +739,8 @@ body.phone .pacts .btn:not(.icon) { flex: none; }
 .lv-scope { display: flex; justify-self: stretch; }
 .lv-scope button { flex: 1; min-block-size: 44px; padding-inline: 6px; white-space: normal; line-height: 1.2; }
 .lv-ends { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lv-pick { display: grid; gap: 3px; min-inline-size: 0; }
+.lv-from { font-size: 0.6875rem; font-weight: 700; color: var(--faint); }
 .lv-two { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; font-weight: 700; }
 .lv-two input { inline-size: 20px; block-size: 20px; margin: 0; }
 .lv-warn { font-size: 0.8125rem; font-weight: 700; color: var(--warn); }

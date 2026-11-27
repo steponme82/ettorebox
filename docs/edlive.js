@@ -9,16 +9,15 @@
 // preset (MAP). A button's number is named by pressing it once, kept in this browser (until then: the numbers the pedal
 // has learned for switches, lowest first). docs/pxmidi.js has the rules (switchJobs, expJob), edmidi.js the tables.
 
-import { app, h, fill, on, blk, typeOf, slotName, say, confirmDialog } from "./edcore.js";
+import { app, h, fill, on, blk, typeOf, slotName, say } from "./edcore.js";
 import { scenesNow, sceneShort } from "./edscenes.js";
-import { learnTables, writeMap, writePl, forgetPl } from "./edmidi.js";
-import { pedalTarget, pedalLearn, pedalForget, presetEntry, switchJobs, entryTgt, expJob, isHold, switchMode,
+import { learnTables, writeMap, writePl, forgetPl, DOWNGRADE } from "./edmidi.js";
+import { pedalTarget, pedalLearn, pedalForget, presetEntry, switchJobs, entryTgt, expJob, switchMode,
   MAP_HOLD, MAP_PRESS, MAP_EACH, MAP_VALUE, PL_DUAL, plKind, dualOk, dualDefault, CC_EXP, SCENES, HOLD_MS, B_SFX } from "./pxmidi.js";
 
 const KEY = "ettorebox-live-v1";
 const LETTERS = ["A", "B", "C", "D"];
 let named = { feet: [null, null, null, null], exp: null };   // a button: { cc, mom } (mom: momentary, null not known)
-const wantOwn = new Set();      // "slot:cc": its jobs go into this preset's own once one is chosen (nothing learned yet)
 let naming = null;              // a button being named: { what (0..3, or "exp"), all (A to D in turn), cc, values, timer }
 const downAt = new Map();       // a button's number -> its hold's timer, while it is down
 const downs = new Set(), helds = new Set();   // the numbers down now, and held past HOLD_MS (kept across a redraw)
@@ -87,11 +86,12 @@ function fixedWords(cc) {
   const w = words(entryTgt({ dst: cc }));
   return { short: w.short, long: `${w.long} (CC ${cc}, the pedal's own number)`, t: entryTgt({ dst: cc }) };
 }
-// a button: what its press and its hold do now, from the preset's own or every preset's (switchJobs)
+// a button: what its press and its hold do now, each the preset's own or every preset's (switchJobs); a press with neither,
+// the pedal's own number (fixed)
 function jobsOf(f) {
   const { pl, map } = tables(), j = switchJobs(f.cc, pl, map);
-  const press = j.press ? { t: entryTgt(j.press), e: j.press } : j.learned ? null : { ...fixedWords(f.cc), fixed: true };
-  return { j, press, hold: j.hold ? { t: entryTgt(j.hold), e: j.hold } : null };
+  const press = j.press ? { t: entryTgt(j.press), e: j.press, own: j.pressOwn } : { ...fixedWords(f.cc), fixed: true };
+  return { j, press, hold: j.hold ? { t: entryTgt(j.hold), e: j.hold, own: j.holdOwn } : null };
 }
 // the expression pedal now: { job, line ("fx" | "vol" | ""), what, sub, note }
 function expNow() {
@@ -140,7 +140,7 @@ export function livePage(paints, goTo) {
 function liveKey() {
   const st = app.st, p = st.preset, sc = scenesNow(), { pmap, plist } = tables();
   return JSON.stringify([st.slot, p.name, st.dirty, Math.round((st.tempo || 0) * 10), p.on, p.type, p.order, p.p[3], sc && [sc.cur, sc.names],
-    pmap && pmap.entries, plist && [plist.slot, plist.entries], named, naming && [naming.what, naming.cc], [...wantOwn]]);
+    pmap && pmap.entries, plist && [plist.slot, plist.entries], named, naming && [naming.what, naming.cc]]);
 }
 function paintLive() {
   if (!page || !app.st) return;
@@ -242,12 +242,23 @@ function nameFrom(m) {
   if (naming.cc === null) {
     if (named.exp !== null && m.cc === named.exp) return;                  // (the pedal moved meanwhile)
     naming.cc = m.cc; naming.values = [m.value];
-    naming.timer = setTimeout(namedNow, 1200);                             // its release in this time: a momentary button
-  } else if (m.cc === naming.cc) naming.values.push(m.value);
+    naming.timer = setTimeout(nameWindow, 1200);                           // its release in this time: a momentary button
+  } else if (m.cc === naming.cc) {
+    naming.values.push(m.value);
+    if (naming.waiting && m.value < 64) { clearTimeout(naming.timer); namedNow(); }
+  }
+}
+// (as the pedal's own learn) still held when the window ends: its release is waited for, up to 3 s from the press
+function nameWindow() {
+  const n = naming;
+  if (!n) return;
+  if (n.values[0] >= 64 && !n.values.slice(1).some((v) => v < 64)) { n.waiting = true; n.timer = setTimeout(namedNow, 1800); return; }
+  namedNow();
 }
 function namedNow() {
   const n = naming;
   if (!n) return;
+  clearTimeout(n.timer);
   const mom = switchMode(n.values) === MAP_PRESS;
   named.feet = named.feet.map((f, i) => (i !== n.what && f && f.cc === n.cc ? null : f));   // (a number is one button's)
   named.feet[n.what] = { cc: n.cc, mom };
@@ -260,7 +271,11 @@ function namedNow() {
 }
 
 // ---- changing what a button or the pedal does, on the pedal at once ----
-let dlg = null, dlgWhat = null, busy = false, status = "";
+// dest: where a change made in the dialog is written, this preset's own ("own", PL) or every preset's ("every", MAP); it
+// starts where the jobs shown are kept. The pedal looks each kind up apart (switchJobs): a press or a hold of this preset's own
+// wins over every preset's, so one written for every preset takes the place of this preset's own of the same kind
+let dlg = null, dlgWhat = null, busy = false, status = "", dest = "every";
+const canOwn = () => !!tables().plist && !!app.ed && app.ed.hasPresetLearn;
 function openDlg(what) {
   if (!app.st) return;
   dlgWhat = what;
@@ -273,13 +288,21 @@ function openDlg(what) {
   status = "";
   const f = what === "exp" ? null : feet()[what];
   if (what !== "exp" && !f && tables().pmap) startNaming(what);   // (not known: pressed now, it is named)
+  const src = what === "exp" ? expCc() : f && f.cc, { pl, map } = tables();
+  const j = src === null || src === undefined ? null : switchJobs(src, pl, map);
+  dest = j && (what === "exp" ? j.pressOwn : j.own) && canOwn() ? "own" : "every";
   drawDlg();
   if (!dlg.open) dlg.showModal();
 }
-const ownKey = (src) => `${app.st.slot}:${src}`;
+// where a job shown comes from, in words: this preset's own, every preset's, or the pedal's own number (nothing learned)
+function fromWords(job) {
+  if (!job) return "";
+  if (job.fixed) return job.t ? `the pedal's own number: ${job.long}` : "";
+  return job.own ? "this preset's own" : "every preset's";
+}
 function drawDlg() {
   if (!dlg || !app.st) return;
-  const { pmap, plist } = tables(), canOwn = !!plist && !!app.ed && app.ed.hasPresetLearn;
+  const { pmap } = tables();
   const isExp = dlgWhat === "exp", f = isExp ? null : feet()[dlgWhat];
   const src = isExp ? expCc() : f && f.cc;
   const title = isExp ? "Expression pedal" : `Button ${LETTERS[dlgWhat]}`;
@@ -296,46 +319,48 @@ function drawDlg() {
         "aria-pressed": naming1 ? "true" : "false", onclick: () => (naming1 ? stopNaming() : startNaming(dlgWhat)) })));
   const body = h("div", { class: "dlg-body" }, numRow);
   if (src !== null && src !== undefined) {
-    const { pl, map } = tables(), j = switchJobs(src, pl, map), own = j.own || wantOwn.has(ownKey(src));
-    const cur = `${slotName(app.st.slot)} ${app.st.preset.name}`;
-    const scope = canOwn && h("div", { class: "seg lv-scope", role: "radiogroup", "aria-label": "Where it works" },
-      h("button", { type: "button", role: "radio", "aria-checked": own ? "true" : "false", disabled: busy, text: `Only in ${cur}`, onclick: () => { if (!own) toOwn(src); } }),
-      h("button", { type: "button", role: "radio", "aria-checked": own ? "false" : "true", disabled: busy, text: "Every preset", onclick: () => { if (own) toEvery(src, title); } }));
-    if (scope) body.append(h("div", { class: "sc-row" }, h("span", { text: "Works" }), scope));
-    if (isExp) expRows(body, src, own); else footRows(body, f, own);
+    if (!canOwn()) dest = "every";
+    const cur = `${slotName(app.st.slot)} ${app.st.preset.name}`, pick = (d) => { dest = d; status = ""; drawDlg(); };
+    const scope = canOwn() && h("div", { class: "seg lv-scope", role: "radiogroup", "aria-label": "Where a change works" },
+      h("button", { type: "button", role: "radio", "aria-checked": dest === "own" ? "true" : "false", disabled: busy, text: `Only in ${cur}`, onclick: () => pick("own") }),
+      h("button", { type: "button", role: "radio", "aria-checked": dest === "every" ? "true" : "false", disabled: busy, text: "Every preset", onclick: () => pick("every") }));
+    if (scope) body.append(h("div", { class: "sc-row" }, h("span", { text: "A change works" }), scope));
+    if (isExp) expRows(body, src); else footRows(body, f);
   }
   add(body,
     !isExp && h("p", { class: "dim small", text: "A hold needs a momentary button: 127 when pressed, 0 when let go (set so in the Chocolate's CC mode; one that latches never holds). With a hold set, a short press acts when the button is let go." }),
+    !isExp && dest === "every" && h("p", { class: "dim small", text: DOWNGRADE }),
     isExp && h("p", { class: "dim small", text: "Where the volume acts (at the input, or before the delay): SETTINGS' VOL PEDAL, on the pedal or in the MIDI section." }),
     h("p", { class: `lv-status${/refused|could not|Not changed|keeps/.test(status) ? " err" : ""}`, role: "status", text: busy ? "Writing to the pedal…" : status }));
   fill(dlg, head, body);
 }
 // children onto an element there, as h() takes them (null, undefined and false left out)
 const add = (el, ...kids) => el.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
-// a button's press and hold, as lists
-function footRows(body, f, own) {
+// a button's press and hold, as lists, each with where its job comes from
+function footRows(body, f) {
   const { press, hold } = jobsOf(f), hasScenes = !!scenesNow(), tempo = !!(app.ed && app.ed.hasTempo);
-  const opts = (isHoldRow) => {
+  const opts = () => {
     const order = app.st.preset.order;
     return [
-      h("option", { value: "none", text: isHoldRow || !press || !press.fixed || !press.t ? "Nothing" : `Nothing learned (${press.long})` }),
+      h("option", { value: "none", text: dest === "own" ? "Nothing of its own" : "Nothing" }),
       h("optgroup", { label: "A block on / off" }, order.map((b) => h("option", { value: `on:${b}`, text: `${blk(b).name} on / off` }))),
       hasScenes && h("optgroup", { label: "A scene" }, Array.from({ length: SCENES }, (_, n) => h("option", { value: `scene:${n}`, text: scLong(n) }))),
       h("optgroup", { label: "Presets" }, h("option", { value: "preset:1", text: "Next preset" }), h("option", { value: "preset:-1", text: "Previous preset" })),
       tempo && h("option", { value: "tap", text: "Tap tempo" })];
   };
   const keyOf = (t) => (!t ? "none" : t.kind === "on" ? `on:${t.b}` : t.kind === "scene" ? `scene:${t.n}` : t.kind === "preset" ? `preset:${t.step}` : t.kind === "tap" ? "tap" : "other");
-  const sel = (isHoldRow, cur) => {
+  const row = (label, isHoldRow, cur) => {
     const s = h("select", { "aria-label": `Button ${LETTERS[dlgWhat]} ${isHoldRow ? "held" : "pressed"}`, disabled: busy,
-      onchange: () => setJob(f, isHoldRow, s.value === "none" ? null : tgtOf(s.value), own) }, opts(isHoldRow));
+      onchange: () => setJob(f, isHoldRow, s.value === "none" ? null : tgtOf(s.value)) }, opts());
     const k = cur && !cur.fixed ? keyOf(cur.t) : "none";
     if (k === "other") s.prepend(h("option", { value: "other", text: words(cur.t).long, disabled: true }));
     s.value = k;
-    return s;
+    const from = fromWords(cur);
+    return h("div", { class: "sc-row" }, h("span", { text: label }), h("div", { class: "lv-pick" }, s, from && h("small", { class: "lv-from", text: from })));
   };
   add(body,
-    h("div", { class: "sc-row" }, h("span", { text: "A press" }), sel(false, press)),
-    h("div", { class: "sc-row" }, h("span", { text: "Held 0.6 s" }), sel(true, hold)),
+    row("A press", false, press),
+    row("Held 0.6 s", true, hold),
     f.mom === false && h("p", { class: "lv-warn", text: "This button latches (one message a press): it cannot hold. Set it to momentary on the Chocolate, then name it again." }));
 }
 function tgtOf(v) {
@@ -349,15 +374,17 @@ function tgtOf(v) {
   if (k === "param") { const [, b, kk] = v.split(":"); return { kind: "param", b: +b, k: +kk }; }
   return null;
 }
-// the expression pedal: what it moves, its two jobs and its heel and toe (a preset's own)
-function expRows(body, src, own) {
-  const { pl, map } = tables(), j = switchJobs(src, pl, map), e = j.press, p = app.st.preset;
+// the expression pedal: what it moves (with where it comes from), its two jobs and its heel and toe (a preset's own only)
+function expRows(body, src) {
+  const { pl, map } = tables(), j = switchJobs(src, pl, map), e = j.press, p = app.st.preset, own = j.pressOwn;
   const t = e ? entryTgt(e) : null;
   const curKey = !t ? "none" : t.kind === "exp" ? "exp" : t.kind === "master" ? "master" : t.kind === "param" ? `param:${t.b}:${t.k}` : "other";
   const gtUp = (b, k) => blk(b).label === "GT" && k >= 3 && !!(app.ed && app.ed.hasInputPerPreset);   // (set on the pedal, by no controller)
-  const fixed = !e && !j.learned && pedalTarget(src);   // (nothing learned: the pedal reads src as its own number)
-  const s = h("select", { "aria-label": "What the expression pedal moves", disabled: busy, onchange: () => setExp(src, s.value, own) },
-    h("option", { value: "none", text: fixed ? `Nothing learned: CC ${src}'s own (${fixed.kind === "exp" ? "WHAMMY, else WAH, else VOLUME" : words(entryTgt({ dst: src })).long})` : "Nothing" }),
+  const fixed = !e && pedalTarget(src);   // (nothing learned: the pedal reads src as its own number)
+  const from = e ? (own ? "this preset's own" : "every preset's")
+    : fixed ? `the pedal's own number: ${fixed.kind === "exp" ? "WHAMMY, else WAH, else VOLUME" : words(entryTgt({ dst: src })).long}` : "";
+  const s = h("select", { "aria-label": "What the expression pedal moves", disabled: busy, onchange: () => setExp(src, s.value) },
+    h("option", { value: "none", text: dest === "own" ? "Nothing of its own" : "Nothing learned" }),
     h("option", { value: "exp", text: "WHAMMY, else WAH, else VOLUME (CC 117's job)" }),
     h("option", { value: "master", text: "MASTER volume" }),
     p.order.map((b) => {
@@ -366,14 +393,14 @@ function expRows(body, src, own) {
     }));
   if (curKey === "other") s.prepend(h("option", { value: "other", text: words(t).long, disabled: true }));
   s.value = curKey;
-  body.append(h("div", { class: "sc-row" }, h("span", { text: "It moves" }), s));
+  body.append(h("div", { class: "sc-row" }, h("span", { text: "It moves" }), h("div", { class: "lv-pick" }, s, from && h("small", { class: "lv-from", text: from }))));
   if (!e || !t || t.kind !== "param") return;
   const P = typeOf(p, t.b).params[t.k], two = !!(e.mode & PL_DUAL);
   if (app.ed.hasTwoJobs && dualOk({ dst: e.dst, mode: MAP_VALUE })) {
     const box = h("input", { type: "checkbox", checked: two, disabled: busy || !own,
       onchange: () => putExp(src, { ...e, mode: MAP_VALUE | (box.checked ? PL_DUAL : 0) }) });
     body.append(h("label", { class: "tick lv-two" }, box, ` or VOLUME while ${blk(t.b).label} is off`,
-      !own && h("small", { class: "dim", text: " (a preset's own only)" })));
+      !own && h("small", { class: "dim", text: " (a preset's own only: choose it again with \"Only in\")" })));
   }
   if (!own) return;
   const end = (k, label) => {
@@ -400,68 +427,50 @@ function lostTo(before, src) {
   const gone = before.filter((x) => x.src !== src && !after.some((y) => y.src === x.src && y.dst === x.dst && y.mode === x.mode));
   return gone.length ? ` In this preset, ${gone.map((x) => `CC ${x.src}`).join(", ")} gave ${gone.length > 1 ? "their" : "its"} place (a row has one control in a preset).` : "";
 }
-// a button's press (hold false) or hold (true) is tgt (null: nothing), in this preset's own (own) or in every preset's
-function setJob(f, hold, tgt, own) {
+const FULL = (n) => `The pedal keeps ${n} controls for every preset: forget one first (the MIDI section, on a computer), or choose "Only in" this preset.`;
+// a button's press (hold false) or hold (true) is tgt (null: nothing), written where dest says. For every preset, this
+// preset's own of the same kind gives way (it would win here: switchJobs); for this preset, every preset's stays as it is
+function setJob(f, hold, tgt) {
   return run(async () => {
     const { pl, map } = tables(), src = f.cc, slot = app.st.slot, j = switchJobs(src, pl, map);
-    const was = j.press && !isHold(j.press.mode) ? (plKind(j.press.mode) === MAP_EACH ? MAP_EACH : MAP_PRESS) : MAP_PRESS;
+    if (!map) return "This pedal cannot learn controls.";
+    const was = j.press && plKind(j.press.mode) === MAP_EACH ? MAP_EACH : MAP_PRESS;
     const mode = hold ? MAP_HOLD : f.mom === false ? MAP_EACH : f.mom === true ? MAP_PRESS : was;
-    const what = `${LETTERS[dlgWhat]} ${hold ? "held" : "pressed"}`;
-    if (!map) return "This pedal cannot learn controls.";
-    if (!own) {
-      const next = tgt ? pedalLearn(map, src, tgt, mode) : pedalForget(map, src, hold);
-      if (!next) return `The pedal keeps ${map.length} controls for every preset: forget one first (the MIDI section, on a computer), or give ${LETTERS[dlgWhat]} this preset's own.`;
-      const err = await writeMap(next);
-      return err || `${what}: ${tgt ? words(tgt).long : "nothing"}, in every preset.`;
+    const what = `${LETTERS[dlgWhat]} ${hold ? "held" : "pressed"}`, mine = hold ? j.holdOwn : j.pressOwn, before = (pl || []).slice();
+    if (dest === "own") {
+      const e = tgt && presetEntry(src, tgt, mode);
+      if (tgt && !e) return "A hold cannot do that.";
+      const err = e ? await writePl(slot, e) : mine ? await forgetPl(slot, src, hold) : "";
+      if (err) return err;
+      const now = switchJobs(src, tables().pl, tables().map), job = hold ? now.hold : now.press;
+      return `${what}: ${tgt ? words(tgt).long : "nothing of its own"} in this preset${!tgt && job ? ` (every preset's: ${words(entryTgt(job)).long})` : ""}.${lostTo(before, src)}`;
     }
-    // this preset's own: the other job comes along from every preset's (when this preset had none of its own), so it stays
-    const other = hold ? j.press : j.hold, before = (pl || []).slice();
-    let err = "";
-    if (!tgt) {
-      if (j.own) { err = await forgetPl(slot, src); if (!err && other) err = await writePl(slot, { ...other }); }
-      else if (other) err = await writePl(slot, plEntry(other));
-    } else {
-      err = await writePl(slot, presetEntry(src, tgt, mode));
-      if (!err && !j.own && other) err = await writePl(slot, plEntry(other));
-    }
-    wantOwn.delete(ownKey(src));
-    return err || `${what}: ${tgt ? words(tgt).long : "nothing"}, only in this preset.${lostTo(before, src)}`;
+    const next = tgt ? pedalLearn(map, src, tgt, mode) : pedalForget(map, src, hold);
+    if (!next) return FULL(map.length);
+    let err = await writeMap(next);
+    if (!err && tgt && mine) err = await forgetPl(slot, src, hold);
+    return err || `${what}: ${tgt ? words(tgt).long : "nothing"}, in every preset.${tgt && mine ? " This preset's own gave way." : !tgt && mine ? " This preset keeps its own." : ""}`;
   });
 }
-const plEntry = (e) => ({ lo: 0, hi: 100, clo: 0, chi: 127, ...e, mode: e.mode });
-// this preset gets its own for src: every preset's jobs for it are copied in, so nothing changes until one is chosen
-function toOwn(src) {
+// the expression pedal on v (a list's value), written where dest says (as setJob)
+function setExp(src, v) {
   return run(async () => {
-    const { map } = tables(), list = (map || []).filter((e) => e && e.src === src);
-    if (!list.length) { wantOwn.add(ownKey(src)); return "Choose what it does: it goes into this preset's own."; }
-    for (const e of list) { const err = await writePl(app.st.slot, plEntry(e)); if (err) return err; }
-    return "This preset has its own now, the same as every preset's to begin with.";
-  });
-}
-// this preset's own for src forgotten: it does what every preset's does
-async function toEvery(src, title) {
-  if (wantOwn.delete(ownKey(src)) && !switchJobs(src, tables().pl, null).own) { drawDlg(); return; }
-  if (!await confirmDialog({ title: `Forget this preset's own ${title.replace(/^[A-Z]/, (c) => c.toLowerCase())}?`, body: "In this preset it then does what it does in every preset.", confirm: "Forget" })) return;
-  run(async () => (await forgetPl(app.st.slot, src)) || "It does what every preset's does.");
-}
-// the expression pedal on v (a list's value), in this preset's own or every preset's
-function setExp(src, v, own) {
-  return run(async () => {
-    const { pl, map } = tables(), slot = app.st.slot, tgt = v === "none" ? null : tgtOf(v);
+    const { pl, map } = tables(), slot = app.st.slot, tgt = v === "none" ? null : tgtOf(v), j = switchJobs(src, pl, map);
     if (!map) return "This pedal cannot learn controls.";
-    if (!own) {
-      const next = tgt ? pedalLearn(map, src, tgt, MAP_VALUE) : pedalForget(map, src, false);
-      if (!next) return `The pedal keeps ${map.length} controls for every preset: forget one first, or give the pedal this preset's own.`;
-      return (await writeMap(next)) || `The expression pedal: ${tgt ? words(tgt).long : "nothing learned"}, in every preset.`;
-    }
     const before = (pl || []).slice();
-    if (!tgt) return (await forgetPl(slot, src)) || "The expression pedal: nothing learned in this preset.";
-    const e = presetEntry(src, tgt, MAP_VALUE);
-    // (protocol 7) on a WAH's PEDAL, an AUTO WAH's CENTER or a WHAMMY's PEDAL: two jobs to begin with, as the pedal's own learn
-    if (tgt.kind === "param" && app.ed.hasTwoJobs && dualOk(e) && dualDefault(tgt.b, typeOf(app.st.preset, tgt.b).name, tgt.k)) e.mode |= PL_DUAL;
-    const err = await writePl(slot, e);
-    wantOwn.delete(ownKey(src));
-    return err || `The expression pedal: ${words(tgt).long}${e.mode & PL_DUAL ? `, or VOLUME while ${blk(tgt.b).label} is off` : ""}, only in this preset.${lostTo(before, src)}`;
+    if (dest === "own") {
+      if (!tgt) return (j.pressOwn ? await forgetPl(slot, src, false) : "") || "The expression pedal: nothing of its own in this preset.";
+      const e = presetEntry(src, tgt, MAP_VALUE);
+      // (protocol 7) on a WAH's PEDAL, an AUTO WAH's CENTER or a WHAMMY's PEDAL: two jobs to begin with, as the pedal's own learn
+      if (tgt.kind === "param" && app.ed.hasTwoJobs && dualOk(e) && dualDefault(tgt.b, typeOf(app.st.preset, tgt.b).name, tgt.k)) e.mode |= PL_DUAL;
+      const err = await writePl(slot, e);
+      return err || `The expression pedal: ${words(tgt).long}${e.mode & PL_DUAL ? `, or VOLUME while ${blk(tgt.b).label} is off` : ""}, only in this preset.${lostTo(before, src)}`;
+    }
+    const next = tgt ? pedalLearn(map, src, tgt, MAP_VALUE) : pedalForget(map, src, false);
+    if (!next) return FULL(map.length);
+    let err = await writeMap(next);
+    if (!err && tgt && j.pressOwn) err = await forgetPl(slot, src, false);
+    return err || `The expression pedal: ${tgt ? words(tgt).long : "nothing learned"}, in every preset.${tgt && j.pressOwn ? " This preset's own gave way." : ""}`;
   });
 }
 const putExp = (src, e) => run(async () => (await writePl(app.st.slot, e)) || "Changed in this preset.");
