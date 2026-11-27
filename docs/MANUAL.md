@@ -6,7 +6,8 @@ Bluetooth, USB, the web editor, and what is inside. Up to beta 51 the pedal show
 Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-input-the-gt-page)), with an input check that
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
 ([The footswitches' three modes](#the-footswitches-three-modes)) and steadied LOW OCTAVE's high notes; beta 55 lets the delay,
-the modulation, LFO WAH and SLICER play note values against a tempo you tap ([Tempo and note values](#tempo-and-note-values)).
+the modulation, LFO WAH and SLICER play note values against a tempo you tap ([Tempo and note values](#tempo-and-note-values)),
+and gives the WAH an AUTO OFF: heard only while the pedal moves ([The WAH's AUTO OFF](#the-wahs-auto-off)).
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -213,7 +214,7 @@ no clicks.
 | GT | NOISE GATE: THRESH and RELEASE, then the preset's own: **PRESET LVL** (its level: `-INF` at 0, 0 dB at 50, +15 dB at 100), **GTR TONE**, **PICKUP** and **INPUT** (below) |
 | CMP | SQUASH, STUDIO, OPTO LA-2, SLOW SWELL |
 | PIT | OCTAVER, POLY OCTAVE, WHAMMY (swept by its PEDAL row or the expression pedal), HARMONIZER, DETUNE, **LOW OCTAVE** (a polyphonic octave down on the low strings, as an OC-3) |
-| SFX | ENVELOPE WAH, AUTO WAH, RING MOD, BITCRUSHER, SLICER, LO-FI RADIO, SQUARE SYNTH, **WAH** (a wah pedal, on the expression pedal or its PEDAL row) |
+| SFX | ENVELOPE WAH, AUTO WAH, RING MOD, BITCRUSHER, SLICER, LO-FI RADIO, SQUARE SYNTH, **WAH** (a wah pedal, on the expression pedal or its PEDAL row; its AUTO OFF: heard only while the pedal moves) |
 | SYN | Synths, keyboards and other guitars from your guitar, with no MIDI pickup: ORGAN, CHURCH ORGAN, STRINGS, CHOIR, MONO SYNTH, PWM SYNTH, BASS SYNTH, 12-STRING, ACOUSTIC, SITAR, BARITONE, **PAD** (SYN PAD: a chord caught on the left footswitch), **TAPE FLUTE** |
 | DRV | TS9, KLON, M77 OD, SWEDE HM-2 (fitted to captures of the pedals), **TREBLE BOOST** (a germanium treble booster) |
 | AMP | Eight fitted amps (TWIN, AC15 TB, JCM900, JCM2000, MARK IV, SHIRLEY, PRO MOD, 5150) and NAM, neural amp models: TWIN, AC15, JCM900, MARK IV, plus 16 slots for your own captures |
@@ -264,6 +265,24 @@ Beta 55. The delay's TIME and a modulation's RATE can follow a tempo: turn them 
   the beat.
 - **A knob or pedal** learned on TIME or RATE, and their CC, set the knob's own values: they leave the note value.
 - **The tempo** in BPM from 30 to 300; a preset keeps it to the BPM.
+
+### The WAH's AUTO OFF
+
+Beta 55. A wah you never stomp: it is heard while you rock the pedal, and rests when you leave it.
+
+- **The setting:** the WAH's fifth, **AUTO OFF**: `OFF`, or `0.1 S` to `10 S`, a tenth of a second a detent (`1.0 S` is ten).
+  Each preset keeps its own; every preset made before beta 55 has it on `OFF`.
+- **Switched on, with AUTO OFF set,** the wah is heard only while the pedal moves. Still for that long, it fades out; the
+  next move brings it back at once. The fade is a footswitch's, 23 ms: no click.
+- **Switched off** (its button, a learned switch, a scene, the editor), it is off, and the pedal is the volume as before
+  ([6.4](#64-the-two-job-expression-pedal)). Save a preset with the WAH on and AUTO OFF set, and it needs no stomp at all.
+- **A move** is 3 or more of the pedal's own values (0 to 127) since the last one counted: a pedal that jitters by 1 or 2
+  does not keep the wah on. A slow sweep counts too.
+- **Which pedal:** CC 117, or a pedal learned on the WAH's PEDAL, plain or two-job. AUTO OFF waits while a WHAMMY that is on
+  has the pedal, and while a two-job pedal is another effect's.
+- **What shows it:** the screen, the button's light and the web editor show the WAH as you switched it (ON, even while it
+  rests). It never makes the preset EDITED, and SAVE keeps the WAH as switched.
+- **Held still on one spot** (the toe on a long note), the wah rests after the time: give that song a longer one, or `OFF`.
 
 ### The preset's input: the GT page
 
@@ -457,6 +476,8 @@ Whatever turns the effect on and off changes the pedal's job: its button, its le
 - **The effect off:** the pedal is the volume: the heel silent, the toe at unity, -18 dB half way. Turned off with the pedal
   anywhere, the volume stays at unity until the pedal moves (a wah left at the heel does not silence the next song).
 - **The line** at the screen's right edge: **green** the volume, **red** the effect.
+- **A WAH with AUTO OFF** ([4](#the-wahs-auto-off)): switched on, the pedal stays the wah's while the wah rests (the line
+  red), and a move brings it back; switched off, the volume as above.
 - **Where the volume acts:** SETTINGS' **VOL PEDAL**. **AT INPUT** (the default) works like your guitar's volume knob: a
   drive cleans up as you pull back, and the level drops mostly near the heel. **BEFORE DLY** keeps the tone: half way is
   18 dB down at any gain. The delay's repeats and the reverb's tail ring on in both.
@@ -478,7 +499,7 @@ From any controller, over Bluetooth or USB, on SETTINGS' CHANNEL (OMNI by defaul
 | CC 64 (64 and up) | a SYN PAD catches the chord |
 | CC 65 to 68 (any value) | recall scene 1 to 4 |
 | CC 116 (64 and up) | a tap of the tempo ([Tempo and note values](#tempo-and-note-values)) |
-| CC 117 | the expression pedal: a WHAMMY when on, else a WAH or AUTO WAH when on, else the volume |
+| CC 117 | the expression pedal: a WHAMMY when on, else a WAH or AUTO WAH when on (a WAH with AUTO OFF: a move brings it in), else the volume |
 | CC 118 / 119 (64 and up) | next / previous preset |
 
 With SETTINGS' SEND on, the pedal sends Program Change and Control Change for what you do on it (a note value as 127). With
@@ -542,7 +563,8 @@ One phone for music (A2DP), the Chocolate (the pedal as its central) and the edi
   switches, Alt + arrows move), each block's model and settings (the GT block's GTR TONE, PICKUP and INPUT as lists), the
   four scenes under the chain (a tap recalls one, a grid sets their blocks, TONE and INPUT, a field names them), its
   **Level** (PRESET LVL), **Compare**, **Revert**, **Save**, **Save as…**. Under TIME and a RATE that takes them, **NOTE**
-  (Free, or a note value) and the **TEMPO** (type it, or click **TAP** on the beat; it says the preset's own).
+  (Free, or a note value) and the **TEMPO** (type it, or click **TAP** on the beat; it says the preset's own). Under a WAH
+  with AUTO OFF set, a line says how it plays.
 - **Models and cabinets:** the 16 NAM capture slots and the 8 IR slots: amp captures from TONE3000 or your files, cabinet
   IRs from your WAV files, which presets use a slot, rename, move, remove.
 - **MIDI:** what is connected and what it sends, the pedal's map named for the current preset, the controls learned in the
@@ -553,7 +575,7 @@ One phone for music (A2DP), the Chocolate (the pedal as its central) and the edi
 
 Keys: `/` searches the presets, `[` and `]` step to the previous and next one, Ctrl or ⌘ + S saves, F2 renames the preset
 chosen in the list. The connection's details (click the pill at the top right) name the firmware: `ettorebox (OpenPocket
-v42 FX9)`.
+v42 FX10)`.
 
 The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 9 for this firmware).
 

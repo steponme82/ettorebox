@@ -78,7 +78,7 @@ static void px_midi_ble_write(const uint8_t *p, uint32_t n) { px_midi_ble_write_
 #endif
 
 /* one received event packet, from either road; *touched: the sound changed */
-static void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)
+static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)   /* (beta 55: out of line, PXM_SMALL) */
 {
     px_midi_msg_t m = px_midi_decode(&mid_cfg, pkt);
     if (m.type == PXM_IGNORE) return;
@@ -111,6 +111,7 @@ static void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)
         if (c >= PXM_CC_FSL) return;                   /* (beta 54: 126 and 127 are the pedal's own footswitches, px_midi.h) */
         if (px_learn_feed(c, v)) return;               /* (test build 46: a learn on a block page takes it, not played) */
         if (!px_midi_map_in(&c, &v, cur_preset, &PRESET)) return;   /* (a switch's release; 51: the sound, a two-job pedal's job) */
+        px_aw_feed(c, m.d2, ms, cur_preset, &PRESET);  /* (beta 55: the WAH's AUTO OFF, by the pedal's own value) */
         m.d1 = (uint8_t)c; m.d2 = (uint8_t)v;
     }
 #endif
@@ -169,7 +170,12 @@ static void px_midi_service(void)
                                                 * (a block flipped and flipped back, two presets for one). The editor's SysEx
                                                 * is not in this ring. Cable lost: Bluetooth is read again, the spare */
 #endif
+#if PX_OWN_FX
+    while (ble_in_r != ble_in_w) px_midi_in(ble_in_q[ble_in_r++ % BLE_MQ], PXM_MS(), free_ui, &touched);   /* (beta 55: the
+                                                * USB ring's clock, px_midi.h PXM_MS) */
+#else
     while (ble_in_r != ble_in_w) px_midi_in(ble_in_q[ble_in_r++ % BLE_MQ], ms_now(), free_ui, &touched);
+#endif
 #endif
     if (midi_in_overflow && mi_r == mi_w) midi_in_overflow = 0;   /* usb.c stopped queueing on overflow: start over */
     if (touched) px_midi_tx_sync(&mid_tx, &PRESET, cur_preset);   /* what the host sent is not sent back */

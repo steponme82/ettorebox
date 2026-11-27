@@ -129,13 +129,18 @@ let s = sim(["--dump", flash1]);
 await s.ready;
 let ed = new Editor(s.access);
 const info = await ed.connect();
-ok(info && info.proto === (FX ? 9 : 4) && info.version === (FX ? "v39 FX9" : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
+ok(info && info.proto === (FX ? 9 : 4) && info.version === (FX ? "v39 FX10" : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
 ok(info && info.nblk === 12 && info.npar === 5 && info.nslot === 52 && info.nameMax === 13, "INFO: 12 blocks, 5 parameters, 52 slots, names of 13");
 const t0 = Date.now();
 const cat = await ed.catalog();
 const ntypes = cat.blocks.reduce((n, b) => n + b.types.length, 0);
 ok(cat.blocks.length === 12 && cat.blocks[5].label === "AMP" && cat.blocks[5].types.length === 9 && cat.blocks[5].types[8].name === "NAM", `catalogue: 12 blocks, ${ntypes} types (${Date.now() - t0} ms)`);
 ok(cat.blocks[11].label === "SYN" && cat.blocks[11].color === "#ff1494", `catalogue: the SYN block and its tile colour (${cat.blocks[11].color})`);
+if (FX) {   // (ettorebox beta 55: the WAH's fifth setting, AUTO OFF, its texts from the pedal: OFF, then tenths of a second)
+  const wah = cat.blocks[3].types.find((t) => t.name === "WAH"), ao = wah && wah.params[4];
+  ok(wah && wah.params.length === 5 && ao.name === "AUTO OFF" && ao.texts && ao.texts[0] === "OFF" && ao.texts[10] === "1.0 S" && ao.texts[100] === "10 S",
+     `catalogue: the WAH's AUTO OFF (${ao && ao.texts ? `${ao.texts[0]}, ${ao.texts[10]}, ${ao.texts[100]}` : "missing"})`);
+}
 const withTexts = cat.blocks.flatMap((b) => b.types.flatMap((t) => t.params.filter((p) => p.texts))).length;
 ok(withTexts > 0 && cat.blocks[9].types[0].params.some((p) => p.texts && p.texts.some((x) => /ms|\d/.test(x))), `catalogue: value texts for ${withTexts} parameters (delay time...)`);
 let st = await ed.state();
@@ -685,7 +690,7 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const B_DLY = 9, B_MOD = 8;
-  ok(inf.proto === 9 && ed.hasTempo && inf.version === "v39 FX9", "protocol 9 (beta 55): note values and the tempo, INFO v39 FX9");
+  ok(inf.proto === 9 && ed.hasTempo && inf.version === "v39 FX10", "protocol 9 (beta 55): note values and the tempo, INFO v39 FX10 (the WAH's AUTO OFF)");
   let st = await ed.state();
   ok(st.tempo === 120 && st.own === 0 && st.preset.tempo === 0, "STATE: 120 BPM playing, the preset has none of its own");
   ok(await ed.setParam(B_DLY, 0, 105) === 105 && await ed.setParam(B_DLY, 0, 111) === 108, "SET: TIME 1/8. (105); past 1/2 (111), 1/2 (108)");

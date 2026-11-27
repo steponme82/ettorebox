@@ -661,6 +661,73 @@ int main(void)
            "on another setting (MOD's): on, the setting itself; off, the volume; the same pedal learned again takes the first's place");
         px_midi_pl_clear();
     }
+    {   /* ettorebox beta 55: the WAH's AUTO OFF (px_midi.h px_aw_*). Switched on with AUTO OFF set, a move of the pedal (3 or more of
+         * its own value) brings the wah in at once; still for the time, it rests (the main loop's px_aw_tick); a jitter of 1 or 2
+         * does not hold it; a pedal learned on PEDAL, plain or two-job, acts as CC 117. Switched off, or on OFF, nothing; a WHAMMY
+         * that is on, or a two-job pedal that is another block's, keeps the pedal. Never a change to the preset itself */
+        reset();
+        cur_preset = 3; load_preset(3);
+        px_midi_pl_clear();
+        PRESET.type[PX_B_SFX] = PX_SFX_WAH; PRESET.on[PX_B_SFX] = 1; PRESET.p[PX_B_SFX][4] = 10;   /* (1.0 S) */
+        PRESET.on[PX_B_PITCH] = 0;
+        aw_live = aw_kick = 0; aw_ref = 0xFFu;
+        px_midi_service(); while (pop_out()) { }
+        px_preset_t before = PRESET;
+        midi_enqueue(cc(0, 117, 40), 1000); px_midi_service();
+        const int in1 = aw_live && aw_kick && aw_t == 1000u;
+        aw_kick = 0;
+        midi_enqueue(cc(0, 117, 41), 1500); midi_enqueue(cc(0, 117, 42), 1600); midi_enqueue(cc(0, 117, 38), 1700); px_midi_service();
+        px_aw_tick(1999u, cur_preset, &PRESET);
+        const int held = aw_live && aw_t == 1000u && !aw_kick;
+        px_aw_tick(2000u, cur_preset, &PRESET);
+        ok(in1 && held && !aw_live && !memcmp(&before, &PRESET, sizeof before) && pop_out() == 0,
+           "AUTO OFF: a move brings the wah in at once, a jitter of 2 does not hold it, still for 1.0 S it rests; the preset as it was");
+        midi_enqueue(cc(0, 117, 45), 3000); px_midi_service();
+        const int again = aw_live && aw_kick && aw_t == 3000u;
+        aw_kick = 0;
+        midi_enqueue(cc(0, 117, 47), 3500); midi_enqueue(cc(0, 117, 48), 3900); px_midi_service();
+        px_aw_tick(4899u, cur_preset, &PRESET);
+        const int slow = aw_live && aw_t == 3900u && !aw_kick;
+        px_aw_tick(4900u, cur_preset, &PRESET);
+        ok(again && slow && !aw_live, "AUTO OFF: the next move brings it back; a slow sweep counts (3 from the last counted), and holds it");
+        PRESET.on[PX_B_SFX] = 0; exp_n = 0;
+        midi_enqueue(cc(0, 117, 10), 6000); px_midi_service();
+        const int off = !aw_live && exp_n == 1 && exp_last == 10;
+        PRESET.on[PX_B_SFX] = 1; PRESET.p[PX_B_SFX][4] = 0;
+        midi_enqueue(cc(0, 117, 90), 6100); px_midi_service();
+        const int noauto = !aw_live;
+        PRESET.p[PX_B_SFX][4] = 10; PRESET.on[PX_B_PITCH] = 1; PRESET.type[PX_B_PITCH] = PX_PIT_WHAMMY;
+        midi_enqueue(cc(0, 117, 30), 6200); px_midi_service();
+        const int wham = !aw_live;
+        PRESET.on[PX_B_PITCH] = 0;
+        ok(off && noauto && wham, "AUTO OFF: the wah switched off, nothing (the pedal is the volume); on OFF, nothing; a WHAMMY on keeps the pedal");
+        const uint32_t KW = px_cc_param(PX_B_SFX, 0);
+        px_midi_pl_put(3, 7, KW, PXM_MAP_VALUE, 0xFFu, 0u, 100u);
+        midi_enqueue(cc(0, 7, 20), 8000); px_midi_service();
+        const int plain = aw_live && aw_t == 8000u;
+        aw_live = 0;
+        px_midi_pl_put(3, 7, KW, PXM_MAP_VALUE | PXM_PL_DUAL, 0xFFu, 20u, 80u);
+        before = PRESET; exp_n = 0;
+        midi_enqueue(cc(0, 7, 60), 8100); px_midi_service();
+        const int dual = aw_live && aw_t == 8100u && exp_n == 1 && !memcmp(&before, &PRESET, sizeof before);
+        aw_live = 0;
+        px_midi_pl_put(3, 8, px_cc_param(PX_B_MOD, 0), PXM_MAP_VALUE | PXM_PL_DUAL, 0xFFu, 0u, 100u);
+        midi_enqueue(cc(0, 117, 100), 8200); px_midi_service();
+        const int other = !aw_live && px_midi_pl_dual(3) == PX_B_MOD;
+        ok(plain && dual && other, "AUTO OFF: a pedal learned on PEDAL acts so, plain or two-job; a two-job pedal on another block keeps it");
+        px_midi_pl_clear();
+        midi_enqueue(cc(0, 117, 20), 9000); px_midi_service();
+        const int live9 = aw_live;
+        cur_preset = 4;
+        px_aw_tick(9001u, cur_preset, &PRESET);
+        const int other_slot = !aw_live;
+        cur_preset = 3;
+        midi_enqueue(cc(0, 117, 60), 9100); px_midi_service();
+        PRESET.type[PX_B_SFX] = PX_SFX_AUTOWAH;
+        px_aw_tick(9101u, cur_preset, &PRESET);
+        ok(live9 && other_slot && !aw_live, "AUTO OFF: another preset starts at rest; a preset without that WAH rests it at the next pass");
+        aw_live = aw_kick = 0; aw_ref = 0xFFu;
+    }
     {   /* test build 41: the Chocolate by cable (SETTINGS' USB PORT on FOOTSW). chip/usb_host.c puts its packets in usb.c's ring
          * (source 1), so they act as a computer's, the controls learned on the pedal with them; nothing is sent to it; while it is
          * connected Bluetooth's musical messages are not read (a Chocolate linked both ways would act twice); lost, Bluetooth is

@@ -278,6 +278,14 @@ or a WHAMMY's interval from the pedal (job 1 or 2, as CC 117 always was), anothe
 at unity (job 3); off: the volume (job 0), at unity until the pedal moves. Another block (a preset change) forgets the position.
 The web editor reads the catalogue again (INFO "v42 FX7", editor protocol 7).
 
+Ettorebox beta 55 adds the WAH's **AUTO OFF**, its fifth setting (0 OFF, then tenths of a second, `0.1 S` to `10 S`): switched on,
+the WAH is heard only while the pedal moves. The firmware counts a move (3 or more of the pedal's own value since the last one
+counted, `firmware/px_midi.h` `px_aw_feed`), lets the time run out (`px_aw_tick`), and hands the engine the WAH off while it
+rests (`firmware/px_audio.h` `ui_to_px`; the preset keeps it on, so it is never EDITED), with the block's own 23 ms fade. The
+engine is told (`px_exp_auto`) that the pedal stays the wah's while it rests: never the volume, or the heel would silence the
+guitar for the moment before the wah comes back. `tests/engine/exp.c` and `tests/midiio.c` check it; the web editor reads the
+catalogue again (INFO "v42 FX10").
+
 ## SYN PAD
 
 A smooth chord held under your playing, for as long as you want. Strum a chord and press the **left footswitch** (or press

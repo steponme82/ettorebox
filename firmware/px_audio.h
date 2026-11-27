@@ -1059,12 +1059,27 @@ void fm1_alnk0_irq(void) { iis_irq_handler(0); }
 extern void isr_alnk0(void);
 
 /* ===================== UI -> engine: same structure (px_preset_t), plain copy ===================== */
+#if PX_OWN_FX
+static PXM_SMALL void ui_to_px(px_preset_t *pp)        /* ettorebox beta 55: a WAH with AUTO OFF resting goes off to the engine
+                                                        * (the preset keeps it on), and the pedal stays the wah's (px_midi.h); a
+                                                        * preset just loaded starts at rest */
+{
+    *pp = PRESET;
+    const int aw = px_aw_ms(cur_preset, &PRESET) != 0u;
+    if (aw && (!aw_live || aw_slot != cur_preset)) pp->on[PX_B_SFX] = 0;
+    px_exp_auto(aw);
+}
+#else
 static void ui_to_px(px_preset_t *pp) { *pp = PRESET; }
+#endif
 static uint32_t ui_hash(void)                          /* hash of the whole preset (volume handled separately) */
 {
     const uint8_t *b = (const uint8_t *)&PRESET;
     uint32_t h = 2166136261u;
     for (uint32_t i = 0; i < sizeof(PRESET); i++) h = (h ^ b[i]) * 16777619u;
+#if PX_OWN_FX
+    h = (h ^ aw_live) * 16777619u;                     /* (beta 55: the WAH's AUTO OFF, heard or resting) */
+#endif
     return h;
 }
 static int a_wait(volatile uint8_t *v, uint8_t until, uint32_t ms)   /* 1 = *v reached until within ms */

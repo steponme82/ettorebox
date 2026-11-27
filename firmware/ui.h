@@ -1280,7 +1280,7 @@ static void draw_exl(int scr)
     was = j; wscr = scr; gen = lcd_gen;
 }
 #endif
-static void ui_render(void)
+static UI_SMALL void ui_render(void)   /* (beta 55: for size, as the pages it draws: the flash is full) */
 {
     if (ui_mode == M_TUNER || ui_mode == M_DIAG) return;   /* (the main loop draws them every 100 ms: tuner_draw, diag_draw) */
     if (ui_mode == M_SAVE) { save_draw(); return; }
@@ -2322,7 +2322,8 @@ static int ui_stomp(uint32_t src)
         if (e->slot != cur_preset || e->src != src) continue;
         n++;
         if (s < PX_SC_N) { ui_scene_recall(at == s ? ug.sc_back : s); ug.sc_back = (uint8_t)at; sc_sel = px_sc.cur; }
-        else if (e->dst == PXM_CC_TAP) px_midi_tap(ug.now);   /* (beta 55: learned on TIME or RATE: a tap of the tempo) */
+        else if (e->dst == PXM_CC_TAP) px_midi_tap(PXM_MS());   /* (beta 55: learned on TIME or RATE: a tap of the tempo, on
+                                                                  * MIDI's clock, px_midi.h PXM_MS) */
         else if ((k = sw_blk(e->dst)) >= 0) { if (to < 0) to = !PRESET.on[k]; PRESET.on[k] = (uint8_t)to; }
     }
     ug.fs_tog = (uint8_t)(n != 0);
@@ -2366,7 +2367,7 @@ static void lg_action(int a)                           /* (ui_action on this pag
     } else if (lg.step == LG_DUAL) lg_finish(lg.hi, lg.chi);
 }
 #endif
-static void ui_action(int a)
+static UI_SMALL void ui_action(int a)   /* (beta 55: for size) */
 {
     static const uint8_t BLK_OF[5] = {PX_B_MOD, PX_B_AMP, PX_B_CAB, PX_B_DELAY, PX_B_REVERB};
     switch (ui_mode) {

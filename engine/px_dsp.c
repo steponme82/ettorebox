@@ -430,12 +430,12 @@ static const char *const PN_SLICE[] = {"RATE", "DEPTH", "PATTERN"};
 static const char *const PN_LOFI[] = {"TONE", "DRIVE", "MIX"};
 static const char *const PN_SYN[] = {"SWEEP", "RESO", "SUB", "MIX"};
 #if PX_OWN_FX
-static const char *const PN_WAH[] = {"PEDAL", "Q", "RANGE", "LEVEL"};
+static const char *const PN_WAH[] = {"PEDAL", "Q", "RANGE", "LEVEL", "AUTO OFF"};   /* (beta 55: AUTO OFF, tenths of a s) */
 #endif
 static const tdef T_SFX[PX_SFX_COUNT] = {
     {"ENVELOPE WAH", 4, PN_AWAH}, {"AUTO WAH", 4, PN_LWAH}, {"RING MOD", 3, PN_RING}, {"BITCRUSHER", 3, PN_CRUSH},
 #if PX_OWN_FX
-    {"SLICER", 3, PN_SLICE}, {"LO-FI RADIO", 3, PN_LOFI}, {"SQUARE SYNTH", 4, PN_SYN}, {"WAH", 4, PN_WAH}};
+    {"SLICER", 3, PN_SLICE}, {"LO-FI RADIO", 3, PN_LOFI}, {"SQUARE SYNTH", 4, PN_SYN}, {"WAH", 5, PN_WAH}};
 #else
     {"SLICER", 3, PN_SLICE}, {"LO-FI RADIO", 3, PN_LOFI}, {"SQUARE SYNTH", 4, PN_SYN}};
 #endif
@@ -763,17 +763,21 @@ static void lo_text(char *b, int k, int v)
 static float pad_att_s(float x) { return 0.1f + x * x * 5.9f; }
 static float pad_rel_s(float x) { return 0.2f + x * x * 9.8f; }
 static float pad_tone_hz(float x) { return 300.0f * powf(8.0f, x); }
+static PX_SMALL __attribute__((noinline)) void px_secs10(char *b, int d)   /* tenths of a second: "0.1 S" .. "10 S" (PAD, AUTO OFF) */
+{
+    int i = 0;
+    if (d >= 100) { b[i++] = (char)('0' + d / 100); b[i++] = (char)('0' + (d / 10) % 10); }
+    else { b[i++] = (char)('0' + d / 10); b[i++] = '.'; b[i++] = (char)('0' + d % 10); }
+    b[i++] = ' '; b[i++] = 'S'; b[i] = 0;
+}
 static void pad_text(char *b, int k, int v)
 {
     const float x = (float)v * 0.01f;
     int i = 0;
     switch (k) {
-    case 0: case 1: {                                  /* "0.1 S" .. "9.9 S", "10 S" */
-        int d = (int)((k ? pad_rel_s(x) : pad_att_s(x)) * 10.0f + 0.5f);
-        if (d >= 100) { b[i++] = (char)('0' + d / 100); b[i++] = (char)('0' + (d / 10) % 10); }
-        else { b[i++] = (char)('0' + d / 10); b[i++] = '.'; b[i++] = (char)('0' + d % 10); }
-        b[i++] = ' '; b[i++] = 'S'; b[i] = 0;
-    } return;
+    case 0: case 1:                                    /* "0.1 S" .. "9.9 S", "10 S" */
+        px_secs10(b, (int)((k ? pad_rel_s(x) : pad_att_s(x)) * 10.0f + 0.5f));
+        return;
     case 2: put_int(b, (int)(pad_tone_hz(x) / 10.0f + 0.5f) * 10, 0); while (b[i]) i++;
         b[i++] = ' '; b[i++] = 'H'; b[i++] = 'Z'; b[i] = 0; return;
     case 3: if (v <= 0) { put_str(b, "OFF"); return; }
@@ -949,6 +953,7 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
         if (t == PX_SFX_WAH && k == 1) { put_int(buf, (int)(2.0f + x * 8.0f + 0.5f), 0); return 1; }
         if (t == PX_SFX_WAH && k == 2) { put_int(buf, (int)(wah_heel(x) + 0.5f), 0); return 1; }
         if (t == PX_SFX_WAH && k == 3) { float db = (x - 0.5f) * 24.0f; put_int(buf, (int)(db + (db >= 0 ? 0.5f : -0.5f)), 1); return 1; }
+        if (t == PX_SFX_WAH && k == 4) { if (v <= 0) put_str(buf, "OFF"); else px_secs10(buf, v); return 1; }   /* (beta 55) */
 #endif
         break;
 #if PX_OWN_FX
@@ -3929,6 +3934,8 @@ void px_exp_dual(int b)
     px_exp_set(-1);                                    /* (another preset's pedal: at unity until it moves) */
 }
 void px_exp_place(int at) { px_exp_at = (uint8_t)(at != 0); }
+static volatile uint8_t px_exp_aw;                     /* ettorebox beta 55 (px_dsp.h): the WAH's AUTO OFF has the pedal */
+void px_exp_auto(int on) { px_exp_aw = (uint8_t)(on != 0); }
 static inline __attribute__((always_inline)) float px_exp2(float x)   /* 2^x, |x| <= 2 (24 semitones): no table */
 {
     float s = 1.0f;
@@ -5012,8 +5019,8 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
 #if PX_OWN_FX   /* test build 25: the expression pedal (px_exp above); 51: a two-job pedal's block picks its job */
     const int ex_db = px_exp_db, ex_don = ex_db >= 0 && p->on[ex_db];
     const int ex_wham = (ex_db < 0 ? p->on[PX_B_PITCH] : ex_don && ex_db == PX_B_PITCH) && pit_t == PX_PIT_WHAMMY;
-    const int ex_wah = px_exp.pos >= 0 && !ex_wham && (ex_db < 0 ? p->on[PX_B_SFX] : ex_don && ex_db == PX_B_SFX) &&
-                       (sfx_t == PX_SFX_LFOWAH || sfx_t == PX_SFX_WAH);
+    const int ex_wah = px_exp.pos >= 0 && !ex_wham && ((ex_db < 0 ? p->on[PX_B_SFX] : ex_don && ex_db == PX_B_SFX) || px_exp_aw) &&
+                       (sfx_t == PX_SFX_LFOWAH || sfx_t == PX_SFX_WAH);   /* (beta 55: AUTO OFF's resting WAH keeps it) */
     if (part == PX_PART_ALL || part == PX_PART_PRE) px_exp_block(e, p, ex_wham, ex_wah, ex_don && !ex_wham && !ex_wah, n);
     const float ex_x = px_exp.pos <= 3 ? 0.0f : px_exp.pos >= 124 ? 1.0f : (float)(px_exp.pos - 3) * (1.0f / 121.0f);   /* (build 45: ends) */
     int ex_vi = ns;                                    /* where the volume goes: the first DELAY or REVERB, else the end; 51: */

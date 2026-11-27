@@ -292,6 +292,8 @@ static void lcd_text(uint32_t x, uint32_t y, const char *str, uint16_t fg, uint1
 #if PX_OWN_FX   /* test build 51: px_midi.h tells the engine the two-job pedal's block and SETTINGS' VOL PEDAL */
 #define PX_EXP_DUAL(b) px_exp_dual((int)(b))
 #define PX_EXP_PLACE(at) px_exp_place((int)(at))
+static uint32_t pxm_ms(void);                          /* ettorebox beta 55: MIDI's clock (px_midi.h PXM_MS; below px_usb.h) */
+#define PXM_MS() pxm_ms()
 #endif
 #include "px_midi.h"                    /* MIDI map and settings (docs/MIDI.md) */
 static px_preset_t PRESET;
@@ -624,6 +626,13 @@ static uint32_t px_uh_note(void);   /* test build 41: the USB footswitch's note 
 #include "px_lights.h"      /* the button lights follow the blocks (issue #8; px_leds.h drives them) */
 #define PX_LIGHTS_OFF() lights_off()
 #include "px_usb.h"         /* USB-MIDI + update entry (web installer) */
+#if PX_OWN_FX
+#if FELUCCA_USB_HOST
+static uint32_t pxm_ms(void) { return fm1_ms; }       /* (usb.c's: milliseconds since power-on, the USB ring's stamps) */
+#else
+static uint32_t pxm_ms(void) { return ms_now(); }
+#endif
+#endif
 #include "px_store.h"       /* the user's presets in flash */
 #include "px_models.h"      /* v37: the NAM user models in flash */
 #include "px_irs.h"         /* v38: the user cabinet IRs in flash */
@@ -1056,7 +1065,8 @@ static void app_main(void)
         a_in_sync(now, &PRESET, px_scene_tone(), px_scene_in_db());   /* test build 53: the input the preset and the scene
                                                                         * ask for, glided */
         a_eq_sync();                     /* ettorebox beta 53: SETTINGS' EQ, designed here, run by the audio (px_audio.h) */
-        a_tp_sync(now);                  /* ettorebox beta 55: the tempo, to the audio (px_audio.h) */
+        a_tp_sync(PXM_MS());             /* ettorebox beta 55: the tempo, to the audio (px_audio.h), on MIDI's clock */
+        px_aw_tick(PXM_MS(), cur_preset, &PRESET);   /* ettorebox beta 55: the WAH's AUTO OFF, still long enough (px_midi.h) */
 #endif
         if (ui_mode != M_TUNER) {        /* DSP load in the status corner: "DSP 42%", "PEAK 150%" (bypassed), "SAFE 42%" */
             static uint32_t t_cpu;
@@ -1187,7 +1197,13 @@ static void app_main(void)
             if (dv >= 2 || (nv == 0u && master_vol != 0u) || (nv == 100u && master_vol != 100u)) master_vol = nv;
         }
 #if !AUDIO_PROBE
+#if PX_OWN_FX
+        audio_poll(now, preset_new | aw_kick);   /* the sound follows the UI (preset, settings, volume), before the screen
+                                                  * redraws; beta 55: a WAH with AUTO OFF comes in at once, not 40 ms late */
+        aw_kick = 0;
+#else
         audio_poll(now, preset_new);     /* the sound follows the UI (preset, settings, volume), before the screen redraws */
+#endif
         preset_new = 0;
         ui_render();                     /* redraws only what changed */
 #endif

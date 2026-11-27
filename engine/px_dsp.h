@@ -415,6 +415,10 @@ void px_exp_dual(int b);
  * guitar's own volume knob), 1 before the first DELAY or REVERB (else the chain's end): the tone kept. The tails ring on in
  * both */
 void px_exp_place(int at);
+/* ettorebox beta 55: the WAH's AUTO OFF (its fifth setting): 1 while the playing preset's WAH is switched on with AUTO OFF set.
+ * The pedal is then the WAH's even while the firmware has it resting (firmware/px_audio.h ui_to_px hands it over off): never
+ * the volume, so the heel does not silence the guitar before the wah comes back in */
+void px_exp_auto(int on);
 #endif
 void px_engine_process(px_engine *e, const float *in, float *out, int n);
 enum { PX_PART_ALL, PX_PART_PRE, PX_PART_NAM, PX_PART_POST };   /* v37: px_engine_part's stages (see px_dsp.c) */

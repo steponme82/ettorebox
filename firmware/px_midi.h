@@ -15,6 +15,21 @@
 #if PX_OWN_FX
 #include <math.h>                                     /* (test build 46: IN-Z's filter, px_inz_coefs) */
 #endif
+/* ettorebox beta 55: the MIDI glue that runs at a message or a main-loop pass, compiled for size and kept out of line in the
+ * Bluetooth image (its flash is full: px_midi_in was inlined twice, the USB ring's and Bluetooth's). The release: as it was */
+#if PX_OWN_FX && defined(__clang__)
+#define PXM_SMALL __attribute__((minsize, noinline))
+#elif PX_OWN_FX
+#define PXM_SMALL __attribute__((noinline))
+#else
+#define PXM_SMALL
+#endif
+/* ettorebox beta 55: one clock for the times MIDI keeps (a message's arrival, the taps, the tempo's beat, AUTO OFF, a switch
+ * held): openpocket.c's pxm_ms, usb.c's fm1_ms, which counts on. Its ms_now wraps every 178.9 s (TIMER4 / 24000), and the USB
+ * ring's stamps were fm1_ms: across the two, a time after the first three minutes came out wrong. The host tests: their own */
+#if PX_OWN_FX && !defined(PXM_MS)
+#define PXM_MS() ms_now()
+#endif
 
 /* ---- settings (one byte in the preset store's header, px_store.h): all-zero = the defaults ---- */
 typedef struct {
@@ -632,6 +647,38 @@ static int px_midi_map_in(uint32_t *cc, uint32_t *val, uint32_t slot, const px_p
         if (e->src == *cc && px_midi_known(e->dst)) return px_midi_map_dst(e->dst, e->mode, 0u, 100u, 0u, 127u, cc, val);
     }
     return 1;
+}
+/* ettorebox beta 55: the WAH's AUTO OFF (its fifth setting, tenths of a second; 0 OFF). Switched on, the WAH is heard only while
+ * the pedal moves: still for that long, it rests, and the next move brings it back. The preset keeps it on as switched (no
+ * EDITED, SAVE as it is): px_audio.h ui_to_px hands the engine the WAH off while it rests, and the engine keeps the pedal the
+ * wah's (px_exp_auto), never the volume. Switched off, the pedal is the volume as before. A move: 3 or more from the pedal's
+ * value last counted (its own value, before the map), so a pot's jitter does not hold the wah on. It waits while a WHAMMY that
+ * is on has the pedal, and while a two-job pedal is another block's */
+static uint8_t aw_live, aw_ref = 0xFFu, aw_kick;      /* heard now; the pedal's value last counted; a move just brought it in */
+static uint32_t aw_t, aw_slot;                         /* that move's time (ms); the preset it was in */
+static PXM_SMALL uint32_t px_aw_ms(uint32_t slot, const px_preset_t *p)   /* how long still before it rests (ms); 0: out */
+{
+    if (!p->on[PX_B_SFX] || p->type[PX_B_SFX] % PX_SFX_COUNT != PX_SFX_WAH) return 0u;
+    const int d = px_midi_pl_dual(slot);               /* (who has the pedal, in the engine's order: a two-job pedal's block, */
+    if (d >= 0 ? d != PX_B_SFX : p->on[PX_B_PITCH] && p->type[PX_B_PITCH] % PX_PIT_COUNT == PX_PIT_WHAMMY) return 0u;   /* else a
+                                                        * WHAMMY that is on) */
+    return p->p[PX_B_SFX][4] * 100u;
+}
+static PXM_SMALL void px_aw_feed(uint32_t cc, uint32_t raw, uint32_t ms, uint32_t slot, const px_preset_t *p)   /* mapped */
+{
+    px_cc_build();
+    if (cc != PXM_CC_EXP && (cc > 127u || px_cc_tab[cc].kind != PXM_PARAM || px_cc_tab[cc].blk != PX_B_SFX || px_cc_tab[cc].k))
+        return;                                        /* (117, or the SFX's first setting: the WAH's PEDAL) */
+    if (raw + 2u - aw_ref <= 4u) return;               /* (within 2 of the last counted: still) */
+    aw_ref = (uint8_t)raw;
+    if (!px_aw_ms(slot, p)) return;
+    aw_t = ms; aw_slot = slot;
+    if (!aw_live) aw_kick = 1;
+    aw_live = 1;
+}
+static PXM_SMALL void px_aw_tick(uint32_t now, uint32_t slot, const px_preset_t *p)   /* every main-loop pass */
+{
+    if (aw_live) { const uint32_t t = px_aw_ms(slot, p); if (!t || slot != aw_slot || now - aw_t >= t) aw_live = 0; }
 }
 #endif
 

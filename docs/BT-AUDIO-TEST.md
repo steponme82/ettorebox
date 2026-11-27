@@ -1738,9 +1738,10 @@ start-up screen says `BETA 54`. The release image is unchanged.
 11. COMP 100 with RANGE at D3: notes above D3 stay without an octave.
 12. A D major triad at the 10th fret with LOWEST: does its octave sound wrong? (the one case that got worse on the computer)
 
-## Test build 55 (ettorebox beta 55): tempo and note values
+## Test build 55 (ettorebox beta 55): tempo and note values, the WAH's AUTO OFF
 
-Beta 54 with one change: the delay, the modulation, LFO WAH and SLICER can play note values against a tempo.
+Beta 54 with two changes: the delay, the modulation, LFO WAH and SLICER can play note values against a tempo; and the WAH's
+AUTO OFF (heard only while the pedal moves).
 
 - **Note values.** TIME (every delay) goes on past its top into `1/16`, `1/8T`, `1/8`, `1/4T`, `1/8.`, `1/4`, `1/4.`, `1/2`;
   RATE (CE CHORUS, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, the three tremolos, VIBRATO, LFO WAH) into the same and `1 BAR`,
@@ -1759,6 +1760,11 @@ Beta 54 with one change: the delay, the modulation, LFO WAH and SLICER can play 
   an effect off is put on the beat at once.
 - **Editor protocol 9** (`INFO` "v42 FX9"): `TEMPO` (34), the tempo after `STATE`'s and `SLOT_GET`'s preset and as `PUT`'s and
   `SLOT_PUT`'s tail, note values in `SET` and in presets; the Sound section's NOTE and TEMPO rows, a Tap tempo learn button.
+- **The WAH's AUTO OFF**, its fifth setting: `OFF`, or `0.1 S` to `10 S`. Switched on with it set, the WAH is heard only while
+  the pedal moves (CC 117, or a pedal learned on its PEDAL, plain or two-job): still for that long, it fades out with the
+  block's own 23 ms fade, and the next move (3 or more of the pedal's value) brings it back at once. The preset keeps the WAH
+  on: no EDITED, SAVE as switched; the engine is handed the WAH off while it rests, and keeps the pedal the wah's (never the
+  volume). Switched off, the pedal is the volume as before. `INFO` says "v42 FX10", so the editor reads the catalogue again.
 
 The room it takes: flash 280 bytes free (beta 54: 4,176), RAM code 240 (296), RAM 864 (928); the engine's new state is static
 (the engine's layout is unchanged). The next feature needs something trimmed first. The start-up screen says `BETA 55`. The
@@ -1785,6 +1791,14 @@ release image is unchanged.
 10. The web editor: DLY's NOTE list and TEMPO field (type 97, or click TAP in time): the pedal follows. The MIDI page's
     Tap tempo button learns a Chocolate switch: it taps.
 11. Heavy presets (a NAM amp, STEREO): no dropouts or glitches with a synced tremolo and delay.
+12. The WAH's AUTO OFF: SFX on WAH, switched on, AUTO OFF on `1.0 S` (ten detents from `OFF`), the expression pedal on
+    CC 117 or learned on PEDAL. Rock the pedal: the wah is there at once. Leave it still: about a second later the sound is
+    dry, with no click. Rock again: the wah is back. The preset never says EDITED.
+13. Leave the pedal alone for a minute (resting on the floor, or under a foot without moving): the wah never flickers in.
+    A very slow sweep keeps it on.
+14. Switch the WAH off (its button, or a Chocolate switch): moving the pedal does nothing to the wah; with a two-job pedal
+    (VOLUME at its step 5) it is the volume. Switch it on again: the wah rests until the next move.
+15. The web editor: the WAH's fifth row, AUTO OFF, and under it a line saying how it plays.
 
 ## Checked on a computer
 
@@ -1871,6 +1885,14 @@ release image is unchanged.
   SELECT, SLOT_GET and SLOT_PUT's tail, PUT's tempo, a file, a power cycle); `tests/test_editor_logic.mjs` (the tops, the
   bytes per protocol, Tap tempo learned in the page). The release image is v42's byte for byte (`d96b2adf`). Not covered:
   the beat by ear, the DSP load on the pedal, a real DAW's clock: only the pedal can tell.
+- Test build 55, the WAH's AUTO OFF: `tests/engine/exp.c` (the WAH resting with AUTO OFF: the pedal at the heel leaves the
+  guitar at unity, where without it the volume silences it; handed over on again it sounds as if it had stayed on, within 2%;
+  the texts OFF, 0.1 S, 1.0 S, 9.9 S, 10 S); `tests/midiio.c` (a move brings it in at once, a jitter of 2 does not hold it,
+  1.0 S still rests it and 999 ms does not; a slow sweep holds it; switched off, on OFF, or with a WHAMMY on, nothing; a pedal
+  learned on PEDAL, plain or two-job, brings it in, a two-job pedal on another block does not; never a change to the preset);
+  `tests/uisim.c` `wah_auto_off` (five rows, OFF in a factory preset, ten detents 1.0 S); `tests/test_editor.mjs` (INFO "v39
+  FX10", the catalogue's AUTO OFF with its texts). In the browser, against the simulated pedal: the editor's fifth row and its
+  note. Not covered: the sound's handover on the pedal (`firmware/px_audio.h` runs only there): only the pedal can tell.
 - Test build 54, the footswitches' three modes: `tests/uisim.c` `feet_modes` (a preset with nothing learned: all three in
   turn, the empty two in amber, stepping the presets there and making no scene, the first footswitch's step taken back; the
   guided learn on ON taking the left footswitch, two rows for it, the preset kept; STOMP switching both blocks together and

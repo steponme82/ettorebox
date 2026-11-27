@@ -314,6 +314,36 @@ int main(void)
            "two jobs: on another block's setting, its block on: the volume at unity; off: the volume; a new block forgets the position");
         px_exp_dual(-1);
     }
+    /* ettorebox beta 55: the WAH's AUTO OFF (px_exp_auto). While the firmware has the WAH resting (handed over off), the pedal
+     * stays the wah's: at the heel the guitar plays on at unity, where without it the heel's volume silences it; handed over on
+     * again, the wah sounds as if it had stayed on. Its fifth setting: OFF, then tenths of a second */
+    {
+        static float wah[N];
+        px_preset_t p, q, r; preset(&p); preset(&r);
+        p.on[PX_B_SFX] = 1; p.type[PX_B_SFX] = PX_SFX_WAH; p.p[PX_B_SFX][4] = 10;
+        q = p; q.on[PX_B_SFX] = 0;                     /* (resting: what firmware/px_audio.h ui_to_px hands over) */
+        sine(440.0f, 0.3f, 0.0f, 4.0f);
+        run(&r, ref, 0, 0, 0, 0.0f, 0);                /* (the guitar alone) */
+        float at[2] = {0.2f, 2.5f}; int pos[2] = {0, 2};
+        run(&p, wah, at, pos, 2, 0.0f, 0);             /* (the WAH on all along) */
+        px_exp_auto(1);
+        run(&q, out, at, pos, 2, 3.0f, &p);            /* (resting with the pedal at the heel, moved at 2.5 s; on again at 3.0 s) */
+        px_exp_auto(0);
+        const float rest = rms(out, 0.5f, 2.95f) / rms(ref, 0.5f, 2.95f), back = rms(out, 3.3f, 3.9f), was = rms(wah, 3.3f, 3.9f);
+        run(&q, out, at, pos, 2, 0.0f, 0);             /* (the same, without AUTO OFF: the heel is the volume's) */
+        const float vol = rms(out, 0.5f, 2.4f);
+        printf("  AUTO OFF: resting at the heel x%.4f (without it %.2g); on again %.4f, on all along %.4f\n", rest, vol, back, was);
+        ok(fabsf(rest - 1.0f) < 1e-3f && vol < 1e-5f,
+           "AUTO OFF: the WAH resting, the pedal at the heel stays the wah's: the guitar at unity (without it, the volume's silence)");
+        ok(was > 0.01f && fabsf(back - was) < 0.02f * was, "AUTO OFF: handed over on again, the wah sounds as if it had stayed on");
+        char t[5][12];
+        const int vs[5] = {0, 1, 10, 99, 100};
+        int good = px_nparams(PX_B_SFX, PX_SFX_WAH) == 5 && strcmp(px_param_name(PX_B_SFX, PX_SFX_WAH, 4), "AUTO OFF") == 0;
+        for (int i = 0; i < 5; i++) good &= px_param_text(PX_B_SFX, PX_SFX_WAH, 4, vs[i], t[i]);
+        printf("  AUTO OFF's texts: %s, %s, %s, %s, %s\n", t[0], t[1], t[2], t[3], t[4]);
+        ok(good && !strcmp(t[0], "OFF") && !strcmp(t[1], "0.1 S") && !strcmp(t[2], "1.0 S") && !strcmp(t[3], "9.9 S") &&
+           !strcmp(t[4], "10 S"), "AUTO OFF: the WAH's fifth setting, OFF then 0.1 S .. 10 S");
+    }
     px_exp_set(-1);
     printf("\n%s\n", failed ? "expression pedal tests FAILED" : "all expression pedal tests passed");
     return failed ? 1 : 0;

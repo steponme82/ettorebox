@@ -17,6 +17,7 @@ static int uis_dual = -2, uis_dual_n, uis_place = -1;
 #define PX_EXP_DUAL(b) (uis_dual = (int)(b), uis_dual_n++)
 #define PX_EXP_PLACE(at) (uis_place = (int)(at))
 #endif
+#define PXM_MS() (ug.now)                                 /* (beta 55: MIDI's clock, the simulated one: ui.h's ug.now) */
 #include "../firmware/px_midi.h"
 #if PX_OWN_FX
 static int a_in_gain_n;                                  /* test build 39: INPUT applied (px_audio.h's, counted here) */
@@ -1205,6 +1206,23 @@ static int tempo_notes(const char *d)
     px_midi_pl_clear(); px_live = 0; ui_home(); load_preset(14); hold(0, 3000);
     return 0;
 }
+/* ettorebox beta 55: the WAH's AUTO OFF, its fifth setting: the page has five rows, OFF to begin with, one tenth of a second a
+ * detent (ten: 1.0 S); the other SFX models keep their own rows */
+static int wah_auto_off(const char *d)
+{
+    ui_home(); load_preset(9); cur_preset = 9; hold(0, 3000);
+    PRESET.type[PX_B_SFX] = PX_SFX_WAH; PRESET.on[PX_B_SFX] = 1;
+    ui_enter_block(PX_B_SFX); hold(0, 10); full(); shot(d, "wah_auto_off_page");
+    CHECK(ui_np() == 5 && PRESET.p[PX_B_SFX][4] == 0, "wah: five settings, AUTO OFF the fifth, OFF in a factory preset");
+    ui_mode = M_EDIT; ui_item = 6; full(); shot(d, "wah_auto_off_edit_off");
+    for (int i = 0; i < 10; i++) ui_turn(1, 0);
+    ui_render(); shot(d, "wah_auto_off_edit_1s");
+    CHECK(PRESET.p[PX_B_SFX][4] == 10 && uc.val[4] == 10, "wah: AUTO OFF up ten detents: 1.0 S, and drawn");
+    PRESET.type[PX_B_SFX] = PX_SFX_AUTOWAH; ui_mode = M_BLOCK; ui_item = 0; full();
+    CHECK(ui_np() == 4, "wah: the ENVELOPE WAH keeps its four");
+    ui_home(); load_preset(9); hold(0, 3000);
+    return 0;
+}
 #endif
 int main(int argc, char **argv)
 {
@@ -1523,7 +1541,7 @@ int main(int argc, char **argv)
     midi_knob(-1); if (mid_cfg.chan != 16) { printf("midi: omni - 1 must wrap to 16\n"); return 1; }
 #if PX_OWN_FX
     return quick_wins(d) || overhaul(d) || pad_gestures(d) || usb_notes(d) || learn_live(d) || live_view(d) || scenes(d) || two_jobs(d) ||
-           gt_input(d) || feet_modes(d) || tempo_notes(d);
+           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d);
 #else
     return quick_wins(d) || overhaul(d);
 #endif

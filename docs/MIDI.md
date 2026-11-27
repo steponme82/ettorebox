@@ -124,7 +124,7 @@ Also in this image:
 | --- | --- |
 | 64 | at 64 and up: a SYN PAD catches the chord (test build 22) |
 | 116 | at 64 and up: a tap of the tempo (test build 24; ettorebox beta 55: the tempo note values follow, no longer the delay's TIME) |
-| 117 | the expression pedal: WHAMMY (the note to SHIFT's interval), else WAH or AUTO WAH, else the volume (test build 25; WAH and the ends 4 values wide: test build 45) |
+| 117 | the expression pedal: WHAMMY (the note to SHIFT's interval), else WAH or AUTO WAH, else the volume (test build 25; WAH and the ends 4 values wide: test build 45; a WAH with AUTO OFF: a move brings it in, ettorebox beta 55) |
 | 118, 119 | at 64 and up: the next, the previous preset, as the footswitches (test build 40) |
 | 65, 66, 67, 68 | any value: SCENE 1, 2, 3, 4 of the preset playing (test build 49; below) |
 
@@ -241,6 +241,11 @@ effect on and off (a Chocolate switch learned on its ON row, a scene, its button
   multi-effect's pedal: **green** the volume, **red** the effect. None in a preset without a two-job pedal.
 - **Scenes**: a scene sets the effect on or off, so the pedal's job follows it (a solo scene with the wah on: red). If the effect
   also has its own switch, SETTINGS' SCENE+SWITCH on SCENE WINS lets the scenes set it too.
+- **A WAH with AUTO OFF** (ettorebox beta 55, its fifth setting): switched on, the wah is heard only while the pedal moves, and
+  rests after that many tenths of a second still; the pedal stays the wah's while it rests (the line red), so a move brings it
+  back. Switched off, the volume as above. It acts on CC 117 and on a pedal learned on the WAH's PEDAL, plain or two-job; it
+  waits while a WHAMMY that is on has the pedal, or a two-job pedal is another block's. A move is 3 or more of the pedal's own
+  value: a jitter of 1 or 2 does not hold it on.
 - **Where the volume acts**: SETTINGS' **VOL PEDAL**, for every preset. **AT INPUT** (the default; right after the input, after
   the gate when it comes first) works as the guitar's own volume knob: a drive or a high-gain amp cleans up as the pedal goes
   back, and the level falls mostly near the heel (through a saturated drive, half way is only 0.3 dB down). **BEFORE DLY**

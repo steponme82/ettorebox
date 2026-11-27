@@ -6,7 +6,7 @@ import { app, $, h, icon, on, emit, blk, blockIndex, typeOf, choices, act, menu,
 import { save, saveAs, revert, exportOne, setCompare, comparing, duplicate, moveTo, restoreFactory } from "./edpresets.js";
 import { knobIndex, indexKnob, KINDS } from "./pxlib.js";
 import { t3kLink } from "./pxt3k.js";
-import { TONES, PICKUPS, GT_TONE_K, gtTone, gtPickup, gtPack, NOTES, syncTop, noteName, usesNotes } from "./pxedit.js";
+import { TONES, PICKUPS, GT_TONE_K, gtTone, gtPickup, gtPack, NOTES, syncTop, noteName, usesNotes, B_SFX } from "./pxedit.js";
 
 let dragging = null;
 
@@ -318,7 +318,8 @@ function renderPage(fromPush) {
         else ctl.append(...opts.map(opt));
       } else {
         ctl = h("input", { type: "range", id, min: 0, max: 100, step: 1 });
-        ctl.oninput = () => { sendParam(b, k, +ctl.value); showVal(k); };   // (beta 55: the value first: a note value left)
+        ctl.oninput = () => { sendParam(b, k, +ctl.value); showVal(k); if (k === 4) renderNote(); };   // (beta 55: the value
+                                                                                       // first: a note value left; a WAH's AUTO OFF note)
         ctl.onpointerdown = () => { ctl.dataset.held = "1"; };
         ctl.onpointerup = ctl.onpointercancel = () => { delete ctl.dataset.held; };
       }
@@ -370,11 +371,20 @@ function showVal(k) {
   }
 }
 // under the settings of a NAM amp or a user IR: where its file comes from, and the way to the Models section
+// (ettorebox beta 55) under a WAH's settings with AUTO OFF set: how it plays (firmware/px_midi.h px_aw_ms)
+function autoOffNote(b, p) {
+  const T = typeOf(p, b), v = p.p[b] ? p.p[b][4] : 0, P = T.params[4];
+  if (b !== B_SFX || T.name !== "WAH" || !(v > 0) || !P) return "";
+  const t = ((P.texts && P.texts[v]) || `${(v / 10).toFixed(1)} S`).toLowerCase();
+  return `AUTO OFF: switched on, this wah is heard only while the pedal moves. With the pedal still for ${t}, it rests until the next move.`;
+}
 function renderNote() {
   const box = $("blocknote"), b = app.focus, p = app.st.preset;
   box.textContent = "";
   const kind = ["nam", "ir"].find((k) => app.refs[k] && app.refs[k].b === b && app.refs[k].t === p.type[b]);
-  box.hidden = !kind;
+  const aw = autoOffNote(b, p);
+  box.hidden = !kind && !aw;
+  if (aw) box.append(h("p", { class: "dim", text: aw }));
   if (!kind) return;
   const ref = app.refs[kind], K = KINDS[kind], slot = knobIndex(p.p[b][0], ref.n) - ref.base;
   const list = kind === "nam" ? app.nam.models.filter((m) => m.user) : app.irs;

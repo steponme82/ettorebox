@@ -7,7 +7,8 @@ version 1: v32 to v36, also without the NAM commands 19..22). The Bluetooth audi
 (`PL`, `SCENE`, and `MAP`'s two settings bytes), since test build 51 version 7 (`PL`'s two-job pedal, `MAP`'s VOL PEDAL), and since
 test build 53 version 8 (`SCENE`'s tones; the GT block's GTR TONE + PICKUP and INPUT in the catalogue, `MAP`'s EQ, `INFO` "v42 FX8"),
 and since ettorebox beta 55 version 9 (`TEMPO`, the tempo after `STATE`'s and `SLOT_GET`'s preset and as `PUT`'s and `SLOT_PUT`'s
-tail, TIME's and RATE's note values past 100 in `SET` and `P`, `INFO` "v42 FX9"). A later version only adds commands: an editor
+tail, TIME's and RATE's note values past 100 in `SET` and `P`, `INFO` "v42 FX9"; then "v42 FX10" for the WAH's fifth setting,
+AUTO OFF, in the catalogue: the version text is the editor's catalogue key). A later version only adds commands: an editor
 written for an earlier one works unchanged (one for version 8 clamps a note value to 100 when it writes a preset back).
 
 ## Framing
