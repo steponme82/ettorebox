@@ -584,7 +584,13 @@ One phone for music (A2DP), the Chocolate (the pedal as its central) and the edi
   editor (up to 8, kept in the pedal, in every preset; **Tap tempo** among them), the preset's own (their heel and toe, and the box **or VOLUME when
   SFX is off**), and these settings: SWITCH, INPUT, TAILS, BT POWER, OUTPUT, USB SEND, USB RETURN, GUITAR, GUITAR TONE,
   PICKUP, PLAY VIEW, the two scene rows, **Volume pedal** and the **general EQ**. CHANNEL, SEND, CLOCK > TEMPO, USB AUDIO and USB PORT
-  are set on the pedal.
+  are set on the pedal. While learning, a switch held down 0.6 s and let go learns its **hold** (6.3), a tap its press.
+- **LIVE, on a phone** (beta 55): the first page of the phone's Sound section, what plays right now: the preset, its scene
+  and tempo, the blocks on and off, what the expression pedal moves (a two-job pedal's job by its block; a WAH with AUTO
+  OFF: heard only while it moves), and the foot controller's four buttons **A** to **D**: what a press does and what a hold
+  does. A button lights when you press it. **Tap a tile to change its job** on the spot (a block on or off, a scene, the next
+  or previous preset, TAP; for the pedal, a block's setting, with VOLUME as its other job), **only in this preset** or **in
+  every preset**. **Name A to D** once by pressing each button. A hold needs the buttons momentary (the Chocolate's CC mode).
 
 Keys: `/` searches the presets, `[` and `]` step to the previous and next one, Ctrl or ⌘ + S saves, F2 renames the preset
 chosen in the list. The connection's details (click the pill at the top right) name the firmware: `ettorebox (OpenPocket
