@@ -1851,7 +1851,9 @@ switches (MANUAL.md, 5 and 6.3).
 The room it takes: flash 74,372 bytes free (beta 55: 708; the factory models and presets, the fonts and the learned
 controls gone), main RAM 3,136 free (832), the RAM code window 4,104 free, the low RAM 540 of 24,576 free (path B's
 queue is there, 2 KB). The start-up screen says `BETA 56`. The release image is unchanged (`d96b2adf`). The package:
-`build/bt/BlackBox_942.fwsc`, SHA-256 `6c797b00…`.
+`build/bt/BlackBox_942.fwsc`, SHA-256 `9e456711…`. The first one, `6c797b00…`, stopped at every start in ENGINE INIT: the
+compiler kept a register across a call it took for the empty default of `px_nam_user`, which the firmware's own replaces
+(fixed in `d9d1474`: no such default in the Bluetooth image; the ROM rescue, RESCUE.md, brought beta 55 back meanwhile).
 
 ### What to check
 
@@ -1894,7 +1896,46 @@ queue is there, 2 KB). The start-up screen says `BETA 56`. The release image is 
     The `snd` line: the last gap, the longest, the engine's set and the capture's loading, in ms. Please send it.
 15. A heavy preset (a NAM amp, path B, STEREO, the delay at 1 s, a synced tremolo): no dropouts, the DSP figure under 90 %.
 
+## Test build 57 (ettorebox beta 57): the AMP is NAM only
+
+Beta 56 without the eight fitted amps (TWIN, AC15 TB, JCM900, JCM2000, MARK IV, SHIRLEY, PRO MOD, 5150): the AMP plays your
+NAM profiles, nothing else (MANUAL.md, "Empty slots").
+
+- **Your presets and scenes:** one saved with a fitted amp plays the NAM amp on your first place, `U01`, with the same GAIN,
+  BASS, MID and TREBLE (PRESENCE has no NAM row); with `U01` empty the amp plays the guitar dry. A scene is turned as its
+  preset loads, so it is not EDITED. Until you SAVE, the flash keeps the fitted amp (beta 56 plays it again).
+- **The AMP's MODEL** says NAM: its row, and PUSH held with the knob on PLAY, stay there. A switch's A/B leaves the AMP out.
+- **Editor:** `INFO` "v42 FX12", so the catalogue is read again: the fitted amps have empty names and the editor lists none. A
+  preset file, or an older editor (the site's, until the new one is published), that sends a fitted amp gets the NAM amp.
+
+The room it gives: flash 80,516 bytes free (beta 56: 74,372), the RAM code window 6,568 free (4,104), main RAM
+3,136 free (3,136), the low RAM 540 of 24,576 free (540). The start-up screen says `BETA 57`. The release image is
+unchanged (`d96b2adf`). The package: `build/bt/BlackBox_942.fwsc`, SHA-256 `8727694a…`.
+
+### What to check
+
+1. The start-up screen says `BETA 57`.
+2. A preset that had a fitted amp: its AMP says NAM and plays `U01`'s profile, its gain and EQ as before. Choose another
+   profile on MODEL if you like, SAVE. A preset that had NAM plays as it did.
+3. On the AMP's page turn MODEL both ways: it stays NAM. On PLAY select the AMP, hold PUSH and turn the knob: NAM.
+4. A preset whose scenes had different fitted amps: each scene plays NAM with its own gain and EQ, and the preset does not
+   say EDITED until you change something.
+5. The DSP figure on a heavy preset (a NAM amp, path B, the delay at 1 s): as with beta 56.
+6. The log once, to see it start clean:
+
+    ```bash
+    node tools/op.mjs log --count 1
+    ```
+
 ## Checked on a computer
+
+- Beta 57 (`-DPX_AMP_FIT=0`, as `firmware/build.sh` builds the image; the release and the host defaults keep the fitted
+  amps): `tests/engine/nam_keep.c` (the eight amps hidden, one becomes a NAM amp with its knobs, twice the same, the engine
+  plays it); `tests/uisim.c` built a third time (every page; the AMP's MODEL row and PUSH held with the knob stay on NAM; the
+  switches' lists skip the AMP's A/B); `tests/test_store.c` (an old store's amps as NAM ones; a scene kept with a fitted amp
+  loads as NAM and is not EDITED); `tests/test_editor.mjs` against the image as built (`INFO` FX12, NAM the AMP's only
+  named model, `PUT` and `SCENE` 7 with a fitted amp, a preset file's, an AMP type that does not exist still refused). Not
+  covered: how your presets sound on `U01`'s profile.
 
 - Beta 56 (the host tests in `tests/run_tests.sh`): `tests/engine/paths.c` (path B: without it, or empty at level 0, the
   chain bit for bit; a DELAY on B beside a REVERB on A, the two alone added; either level 0, the other path alone; a shape

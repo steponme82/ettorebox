@@ -8,7 +8,11 @@ version 1: v32 to v36, also without the NAM commands 19..22). The Bluetooth audi
 test build 53 version 8 (`SCENE`'s tones; the GT block's GTR TONE + PICKUP and INPUT in the catalogue, `MAP`'s EQ, `INFO` "v42 FX8"),
 and since ettorebox beta 55 version 9 (`TEMPO`, the tempo after `STATE`'s and `SLOT_GET`'s preset and as `PUT`'s and `SLOT_PUT`'s
 tail, TIME's and RATE's note values past 100 in `SET` and `P`, `INFO` "v42 FX9"; then "v42 FX10" for the WAH's fifth setting,
-AUTO OFF, in the catalogue: the version text is the editor's catalogue key). A later version only adds commands: an editor
+AUTO OFF, in the catalogue: the version text is the editor's catalogue key), since ettorebox beta 56 version 10 (`SCENE`'s
+sounds and switches, `GLOBALS`, `PATH`, the boost in `STATE`, `INFO` "v42 FX11"). Beta 57 leaves the eight fitted amps out of
+the Bluetooth image and says "v42 FX12": their `CAT_TYPE` names are empty (an editor lists none), a `SET` to one of them keeps
+the NAM amp, and a fitted amp a preset or a scene brings (`PUT`, `SLOT_PUT`, `SCENE` 7, or one stored before 57) becomes the
+NAM amp on the first user place with its GAIN, BASS, MID and TREBLE. A later version only adds commands: an editor
 written for an earlier one works unchanged (one for version 8 clamps a note value to 100 when it writes a preset back).
 
 ## Framing
@@ -40,10 +44,10 @@ The 12 blocks, by index: 0 GATE, 1 COMP, 2 PITCH, 3 SFX, 4 DRIVE, 5 AMP, 6 CAB, 
 | --- | --- | --- |
 | 1 INFO | — | protocol (1), firmware string ("v32"), identity string ("PocketX_932"), blocks (12), parameters per block (5), slots (52), name length (13) |
 | 2 CAT_BLOCK | block | block, label string ("AMP"), name string ("AMPLIFIER"), types, color |
-| 3 CAT_TYPE | block, type | block, type, name string, parameters n, text mask (bit k: parameter k has its own value texts, see `TEXTS`), then n parameter-name strings |
+| 3 CAT_TYPE | block, type | block, type, name string, parameters n, text mask (bit k: parameter k has its own value texts, see `TEXTS`), then n parameter-name strings. An empty name (ettorebox beta 57: the fitted amps): a model this firmware leaves out, not to be listed |
 | 4 TEXTS | block, type, k | block, type, k, then 101 strings: the text the pedal shows for values 0..100 ("" = the number itself) |
 | 5 STATE | — | slot (0..51), flags (bit 0: the sound differs from the slot's, bit 1: the slot holds a saved preset), focused block, `P` (the current sound); protocol 9: then the tempo playing and the slot's own, as `TEMPO`'s reply; protocol 10 (ettorebox beta 56): then the boost (0 off, 1 on) and this preset's amount in dB (0..12) |
-| 6 SET | block, what, k, v | block, what, k, v (after clamping). what 0: parameter k = v (0..100; protocol 9: TIME and a RATE that takes them up to their last note value, 108 or 111, SLICER 106); 1: on = v (0/1); 2: type = v |
+| 6 SET | block, what, k, v | block, what, k, v (after clamping). what 0: parameter k = v (0..100; protocol 9: TIME and a RATE that takes them up to their last note value, 108 or 111, SLICER 106); 1: on = v (0/1); 2: type = v (a type with an empty name: refused, the reply's v the type kept) |
 | 7 ORDER | 12 bytes | rc (0 ok, 1 not a permutation) |
 | 8 NAME | string | the name as stored (13 characters at most, other characters become "?") |
 | 9 PUT | `P`, [tempo] | rc (0 ok, 1 invalid). Replaces the current sound (not saved). Protocol 9: a tempo after `P` (BPM x 10, 2 bytes; 0 none) plays |

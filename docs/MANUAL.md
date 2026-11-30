@@ -1,14 +1,16 @@
 # ettorebox manual
 
 ettorebox is guitar firmware for the M-VAVE BlackBox, built on [OpenPocket](https://github.com/isod89/openpocket). This
-manual covers beta 55: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
+manual covers beta 57: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
 Bluetooth, USB, the web editor, and what is inside. Up to beta 51 the pedal showed OpenPocket's name (start-up screen,
 Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-input-the-gt-page)), with an input check that
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
 ([The footswitches' three modes](#the-footswitches-three-modes)) and steadied LOW OCTAVE's high notes; beta 55 lets the delay,
 the modulation, LFO WAH and SLICER play note values against a tempo you tap ([Tempo and note values](#tempo-and-note-values)),
 gives the WAH an AUTO OFF: heard only while the pedal moves ([The WAH's AUTO OFF](#the-wahs-auto-off)), and lets a
-Chocolate's button do a second job when held, its scene ([6.3](#63-each-scenes-switches)).
+Chocolate's button do a second job when held, its scene ([6.3](#63-each-scenes-switches)). Beta 56 made each scene a whole
+sound with its own switches, added the boost and path B, and draws the chain as Helix does; beta 57 leaves out the eight
+fitted amps: the AMP plays your NAM profiles ([Empty slots](#empty-slots)).
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -224,7 +226,7 @@ no clicks.
 | SFX | ENVELOPE WAH, AUTO WAH, RING MOD, BITCRUSHER, SLICER, LO-FI RADIO, SQUARE SYNTH, **WAH** (a wah pedal, on the expression pedal or its PEDAL row; its AUTO OFF: heard only while the pedal moves) |
 | SYN | Synths, keyboards and other guitars from your guitar, with no MIDI pickup: ORGAN, CHURCH ORGAN, STRINGS, CHOIR, MONO SYNTH, PWM SYNTH, BASS SYNTH, 12-STRING, ACOUSTIC, SITAR, BARITONE, **PAD** (SYN PAD: a chord caught on the left footswitch), **TAPE FLUTE** |
 | DRV | TS9, KLON, M77 OD, SWEDE HM-2 (fitted to captures of the pedals), **TREBLE BOOST** (a germanium treble booster) |
-| AMP | Eight fitted amps (TWIN, AC15 TB, JCM900, JCM2000, MARK IV, SHIRLEY, PRO MOD, 5150) and NAM, neural amp models: TWIN, AC15, JCM900, MARK IV, plus 16 slots for your own captures |
+| AMP | NAM, neural amp models: 16 places for your own profiles. Since beta 57 there are no fitted amps: a preset or a scene saved with one plays your first place's profile with the same GAIN, BASS, MID and TREBLE ([Empty slots](#empty-slots)) |
 | USB | The computer's send and return where the block sits ([8](#8-usb)): USB LOOP, USB SEND, USB RETURN. Since beta 56 there is no cabinet and no IR: the room went to the scenes, the delay and the switches. Play full-rig NAM profiles (their cabinet is in them) |
 | EQ | 5 BAND, GRAPHIC 5, PARAMETRIC |
 | MOD | CE CHORUS, DIMENSION, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, OPTO TREMOLO, BIAS TREMOLO, HARMONIC TREM, ROTARY, VIBRATO |
@@ -367,6 +369,12 @@ editor has the same rows.
 Since beta 56 there are no factory presets and no factory NAM models: the room went to the scenes, the boost and the
 switches. A slot never saved is `USER 01` to `USER 52`, a plain starting sound. Load your own NAM profiles into the 16
 places (the web editor's models page) and build from there; the web editor keeps your starting points.
+
+Since beta 57 the AMP is NAM only. A preset or a scene saved with one of the eight fitted amps (TWIN, AC15 TB, JCM900,
+JCM2000, MARK IV, SHIRLEY, PRO MOD, 5150) plays the NAM amp on your first place, `U01`, with the same GAIN, BASS, MID and
+TREBLE (PRESENCE has no NAM row). If `U01` is empty the amp plays the guitar dry: choose a profile on MODEL and SAVE. A
+preset you do not save again keeps its fitted amp in the flash, so back on beta 56 it plays it again. A preset file or an
+older web editor that sends a fitted amp gets the same NAM amp.
 
 ### The boost
 
@@ -751,10 +759,10 @@ For the curious, and for anyone who wants to help. Each topic links the document
   through simulated power cuts, the installer and the editor against simulated pedals. [BUILDING.md](BUILDING.md).
 - **The simulator:** `make sim` runs the pedal's own screen, editor and preset code on your computer, with a front panel
   you can click, and the sound through bundled guitar loops. [SIMULATOR.md](SIMULATOR.md).
-- **The room left** in beta 55: 708 bytes of the app's 644,928 in the flash (beta 54: 4,176; the screen's biggest functions
-  and the MIDI handling are now compiled for size to make room), 832 bytes of main RAM and 176 bytes of the RAM code window,
-  and 4 bytes of the preset store (the tempo took each slot's last byte, which nothing used). Every new feature has to pay
-  for itself: the next one needs something trimmed first.
+- **The room left** in beta 57: 80,516 bytes of the app's 644,928 in the flash (beta 55: 708; beta 56 took out the factory
+  models and presets, the learned controls and the fonts' size, beta 57 the fitted amps), 3,136 bytes of main RAM and 6,568
+  of the RAM code window, where the audio code runs (beta 57 freed 2,464 there). The tight one now is the low RAM below the
+  main RAM: 540 bytes of 24,576 free (path B's queue is there). Every new feature has to pay for itself.
 
 ## 13. What it leaves out
 
@@ -763,6 +771,7 @@ To fit the Bluetooth stack, compared with OpenPocket:
 - the factory NAM models and the factory presets (beta 56): the 16 places for your own NAM profiles are all there, and
   every slot starts as `USER nn`;
 - the cabinets and the user IRs (beta 56): their place is the USB block. Play full-rig NAM profiles;
+- the eight fitted amps (beta 57): the AMP plays your NAM profiles;
 - the controls learned on the pedal and in the web editor (beta 56): each scene's switches instead;
 - delay times over 1 s (REVERSE stops at 500 ms);
 - lowercase letters on the screen (it draws them as capitals, at four levels of grey).

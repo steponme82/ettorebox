@@ -17,7 +17,7 @@ node tools/op.mjs sim --update FLASH.bin # the update flow, for the installer (s
 | `--flash FILE` | the pedal's flash, kept between runs (default `build/sim/flash.bin`) |
 | `--reset` | delete the flash file first: factory presets only |
 | `--update FILE` | run the update flow on this 1 MiB flash image (it is never written), see "The installer" |
-| `--fx` | the Bluetooth test image's pedal (`-DPX_OWN_FX=1`, `build/sim/edsim_fx`): editor protocol 5, the controls learned on the pedal (test build 39); `POST cc/N/V` plays a footswitch |
+| `--fx` | the Bluetooth test image's pedal (`-DPX_OWN_FX=1 -DPX_AMP_FIT=0`, `build/sim/edsim_fx`): editor protocol 5, the controls learned on the pedal (test build 39); since ettorebox beta 57 without the fitted amps, the AMP NAM alone; `POST cc/N/V` plays a footswitch |
 
 ## What runs
 
