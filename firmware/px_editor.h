@@ -337,7 +337,8 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                  * mode bit 6, px_midi.h PXM_PL_DUAL; MAP's last byte bit 4, VOL PEDAL); "v42 FX8" since test build 53 (the GT
                  * page's GTR TONE + PICKUP and INPUT, engine/px_dsp.c PN_GATE) */
 #if !PX_AMP_FIT
-        ed_b(ED_PROTO); ed_str(OP_VERSION " FX12", 15);   /* (ettorebox beta 57: the catalogue without the fitted amps) */
+        ed_b(ED_PROTO); ed_str(OP_VERSION " FX13", 15);   /* (ettorebox beta 57: "FX12", the catalogue without the fitted amps;
+                                                        * beta 58: "FX13", SYN's RHODES) */
 #else
         ed_b(ED_PROTO); ed_str(OP_VERSION " FX11", 15);
 #endif

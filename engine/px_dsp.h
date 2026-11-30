@@ -87,7 +87,8 @@ enum { PX_CAB_112JN, PX_CAB_212BLUE, PX_CAB_412GB, PX_CAB_412T75, PX_CAB_412V30,
 #define PX_IR_LEN 1024
 #if PX_OWN_FX
 enum { PX_SYN_ORGAN, PX_SYN_CHURCH, PX_SYN_STRINGS, PX_SYN_CHOIR, PX_SYN_MONO, PX_SYN_PWM, PX_SYN_BASS,
-       PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_PAD, PX_SYN_FLUTE, PX_SYN_COUNT };   /* (test build 44: FLUTE) */
+       PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_PAD, PX_SYN_FLUTE, PX_SYN_RHODES, PX_SYN_COUNT };   /* (test
+                                                         * build 44: FLUTE; ettorebox beta 58: RHODES) */
 #else
 enum { PX_SYN_ORGAN, PX_SYN_CHURCH, PX_SYN_STRINGS, PX_SYN_CHOIR, PX_SYN_MONO, PX_SYN_PWM, PX_SYN_BASS,
        PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_COUNT };
@@ -169,6 +170,32 @@ int         px_ir_name(int slot, char *buf12);          /* 1 = the slot holds an
 typedef struct { float b0, b1, b2, a1, a2, z1, z2; } px_bq;
 typedef struct { float b0, b1, a1, z; } px_op;      /* first-order section (RC) */
 typedef struct { float x[6], y[6]; } px_hb;           /* v38: a half-band filter's all-pass sections (x2 up or down) */
+#if PX_OWN_FX
+/* ettorebox beta 58: RHODES (SYN), an electric piano played by the guitar's chords (engine/px_dsp.c syn_rhodes). What it hears
+ * lies over the SYN block's shifter buffer (syn_buf), its voices over the ensemble buffer (syn_cb): one SYN model at a time */
+#define PX_RH_NB   65                                  /* the semitone bands, C2 to E7 (MIDI 36 to 100) */
+#define PX_RH_LO   36
+#define PX_RH_NV   8                                   /* the voices */
+#define PX_RH_HIST 8                                   /* the bands' last blocks, for the rise since just before a pick */
+#define PX_RH_DEC  4                                   /* the bands run at a quarter of the rate (11 kHz: to 2.6 kHz) */
+typedef struct {
+    float c0[PX_RH_NB], c1[PX_RH_NB], c2[PX_RH_NB];    /* each band's band-pass (b0, a1, a2), twice in a row */
+    float s[PX_RH_NB][4];
+    float acc[PX_RH_NB], e[PX_RH_NB], pk[PX_RH_NB], before[PX_RH_NB];
+    float hist[PX_RH_HIST][PX_RH_NB];                  /* (log2 of the energies) */
+    px_bq aa;                                          /* the low-pass before the bands' quarter rate */
+    float ref, kref, flm, fx0, fx1, fx2, trem, tinc, lp, lpk, td0, bark, nl, bell, tdep;
+    float katt, k1, ki1, ki2, kt, krel;                /* (the voices' shared decays, per sample) */
+    int16_t sb[PX_RH_NB];                              /* the block each band's note was struck in */
+    int8_t vo[PX_RH_NB];                               /* the voice that plays each band's note, -1 none */
+    int8_t got1[6], ng1;                               /* the notes the first look struck (the second adds to them) */
+    int n4, nb, blk, pick, look, look2, strikes;
+} px_rh_t;
+typedef struct {
+    float inc, ph, pt, tinc, att, d1, d2, k2, i1, i2, tamp, rel, va, vb, vc, g;
+    int8_t m, on, live;
+} px_rh_voice_t;
+#endif
 
 #define PX_PS_N 2048                   /* pitch shifter buffer (46 ms) */
 #if PX_OWN_FX
@@ -243,9 +270,9 @@ typedef struct {
     uint8_t ord[PX_NBLK];
     /* synth / instrument block (v29) */
 #if PX_OWN_FX
-    union { float syn_buf[PX_PS_N]; int16_t syn_pad[2 * PX_PS_N]; };   /* shifter source (organ, strings...); */
+    union { float syn_buf[PX_PS_N]; int16_t syn_pad[2 * PX_PS_N]; px_rh_t syn_rh; };   /* shifter source (organ, strings...); RHODES */
     int syn_w;                                        /* sitar: string combs; PAD: two of its three slices */
-    union { float syn_cb[PX_SYN_CB]; int16_t syn_pad2[2 * PX_SYN_CB]; };   /* PAD: its third slice */
+    union { float syn_cb[PX_SYN_CB]; int16_t syn_pad2[2 * PX_SYN_CB]; px_rh_voice_t syn_rhv[PX_RH_NV]; };   /* PAD: its third slice; RHODES */
     int syn_cw;
 #else
     float syn_buf[PX_PS_N]; int syn_w;                 /* shifter source (organ, strings...); sitar: string combs */

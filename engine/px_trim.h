@@ -25,7 +25,9 @@ static const float DLY_DB[PX_DLY_COUNT] = {-0.66f, -0.52f, -0.78f, -0.61f, -0.34
 static const float REV_DB[PX_REV_COUNT] = {1.74f, 1.97f, 1.83f, 1.51f, 1.63f, 2.00f, 1.81f, 1.56f};
 #if PX_OWN_FX   /* test build 44: STRINGS and SITAR rebuilt, MONO SYNTH and BARITONE changed, TAPE FLUTE new (PAD as before): each at
                  * noon as loud as TWIN + 1x12 alone, measured the same way (BS.1770 over the five loops) */
-static const float SYN_DB[PX_SYN_COUNT] = {-13.42f, -12.18f, -2.88f, -5.81f, -10.56f, -8.72f, -6.96f, -1.30f, -3.73f, -2.85f, 3.28f, 0.0f, -7.51f};
+static const float SYN_DB[PX_SYN_COUNT] = {-13.42f, -12.18f, -2.88f, -5.81f, -10.56f, -8.72f, -6.96f, -1.30f, -3.73f, -2.85f, 3.28f, 0.0f, -7.51f,
+                                           -8.80f};   /* (ettorebox beta 58: RHODES, at noon as loud as STRINGS and TAPE FLUTE
+                                                       * before TWIN, between the two: BS.1770 over the five loops) */
 #else
 static const float SYN_DB[PX_SYN_COUNT] = {-13.42f, -12.18f, -13.41f, -5.81f, -14.03f, -8.72f, -6.96f, -1.30f, -3.73f, -0.98f, 3.74f};
 #endif

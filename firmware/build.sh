@@ -140,6 +140,9 @@ RAM_DSP="px_engine_process px_engine_part px_wet_run px_wet_swap dly_block rv_bl
 # SHIMMER, BARITONE and STRINGS, ox_voice, every sample. Its search, ox_align, MONO's tracker, mono_est, and STRINGS' and TAPE
 # FLUTE's samples, syn_strings and syn_flute, stay in the flash: the window is full)
 [ -n "$OP_BT" ] && RAM_DSP="$RAM_DSP px_rt_mix ox_voice"
+# ettorebox beta 58: RHODES' sample, syn_rhodes (its bands at a quarter of the rate, its voices), in the room beta 57 made; its
+# block (rh_block: the bands' energies, a pick) and its look at the notes (rh_look) stay in the flash
+[ -n "$OP_BT" ] && RAM_DSP="$RAM_DSP syn_rhodes"
 # v40.2: the layer split's path (pxn_lp_*, lp_job, dsp_lp_run) in RAM; out of it, to make the room: the frame split's serving
 # (now the fallback when the layer split cannot run), the vector unit's paths (never chosen: slower) and the C versions
 # of the hand routines (used only if a hand one fails its start-up check: the network is then too slow anyway)

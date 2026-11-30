@@ -43,7 +43,7 @@ static int ntypes_old(int b)                           /* the models both builds
     int n = px_ntypes(b);
     while (n > 0 && (!strcmp(px_type_name(b, n - 1), "LOW OCTAVE") || !strcmp(px_type_name(b, n - 1), "PAD") ||
                      !strcmp(px_type_name(b, n - 1), "TREBLE BOOST") || !strcmp(px_type_name(b, n - 1), "TAPE FLUTE") ||
-                     !strcmp(px_type_name(b, n - 1), "WAH"))) n--;
+                     !strcmp(px_type_name(b, n - 1), "WAH") || !strcmp(px_type_name(b, n - 1), "RHODES"))) n--;   /* (beta 58: RHODES) */
     return n;
 }
 /* test build 44: the Bluetooth image changes these on purpose (engine/px_dsp.c; tests/engine/synfix.c): SHIMMER's octave voice

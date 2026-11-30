@@ -487,6 +487,13 @@ static int pad_gestures(const char *d)
     }
     /* their pages, drawn whole: the model, the settings in plain values */
     pad_start(1); ui_blk = PX_B_SYN; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_syn_pad");
+    {   /* ettorebox beta 58: RHODES' page, its five rows (DECAY in seconds) */
+        const uint8_t t0 = PRESET.type[PX_B_SYN];
+        PRESET.type[PX_B_SYN] = PX_SYN_RHODES; { static const uint8_t K[5] = {50, 50, 50, 50, 0}; memcpy(PRESET.p[PX_B_SYN], K, 5); }
+        ui_blk = PX_B_SYN; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_syn_rhodes");
+        CHECK(ui_nitems() == 7 && !strcmp(px_type_name(PX_B_SYN, PX_SYN_RHODES), "RHODES"), "RHODES: its page has MODEL, ON and five settings");
+        PRESET.type[PX_B_SYN] = t0;
+    }
     load_preset(9); PRESET.on[PX_B_PITCH] = 1; PRESET.type[PX_B_PITCH] = PX_PIT_LOWOCT;
     { static const uint8_t K[5] = {40, 70, 100, 33, 50}; memcpy(PRESET.p[PX_B_PITCH], K, 5); }
     ui_blk = PX_B_PITCH; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_pitch_low_octave");

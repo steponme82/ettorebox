@@ -467,12 +467,14 @@ static const char *const PN_BAR[] = {"TUNE", "TONE", "MIX"};
 #if PX_OWN_FX
 static const char *const PN_PAD[] = {"ATTACK", "RELEASE", "TONE", "MOTION", "MIX"};
 static const char *const PN_FLU[] = {"ATTACK", "BREATH", "WOW", "TONE", "DRY"};   /* test build 44: TAPE FLUTE */
+static const char *const PN_RHO[] = {"DECAY", "BARK", "BELL", "TREMOLO", "DRY"};   /* ettorebox beta 58: RHODES */
 #endif
 static const tdef T_SYN[PX_SYN_COUNT] = {
     {"ORGAN", 5, PN_ORG}, {"CHURCH ORGAN", 5, PN_CHU}, {"STRINGS", 5, PN_STR}, {"CHOIR", 5, PN_CHO},
     {"MONO SYNTH", 5, PN_MONO}, {"PWM SYNTH", 5, PN_PWM}, {"BASS SYNTH", 5, PN_BSY}, {"12-STRING", 3, PN_12S},
 #if PX_OWN_FX
-    {"ACOUSTIC", 4, PN_ACO}, {"SITAR", 4, PN_SIT}, {"BARITONE", 3, PN_BAR}, {"PAD", 5, PN_PAD}, {"TAPE FLUTE", 5, PN_FLU}};
+    {"ACOUSTIC", 4, PN_ACO}, {"SITAR", 4, PN_SIT}, {"BARITONE", 3, PN_BAR}, {"PAD", 5, PN_PAD}, {"TAPE FLUTE", 5, PN_FLU},
+    {"RHODES", 5, PN_RHO}};
 #else
     {"ACOUSTIC", 4, PN_ACO}, {"SITAR", 4, PN_SIT}, {"BARITONE", 3, PN_BAR}};
 #endif
@@ -1035,6 +1037,14 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
 #if PX_OWN_FX
         if (t == PX_SYN_PAD) { pad_text(buf, k, v); return 1; }
         if (t == PX_SYN_FLUTE && k == 0) { put_int(buf, (int)(flute_att_ms(x) + 0.5f), 0); return 1; }
+        if (t == PX_SYN_RHODES && k == 0) {            /* (beta 58: an A3's ring, "2.8 S" at noon) */
+            const int c10 = (int)(28.28f * powf(2.0f, 3.0f * x - 1.5f) + 0.5f);
+            int i = 0;
+            put_int(buf, c10 / 10, 0);
+            while (buf[i]) i++;
+            buf[i] = '.'; buf[i + 1] = (char)('0' + c10 % 10); buf[i + 2] = ' '; buf[i + 3] = 'S'; buf[i + 4] = 0;
+            return 1;
+        }
 #endif
         break;
     case PX_B_DELAY:
@@ -2088,7 +2098,12 @@ PX_HOT __attribute__((noinline)) static void ir_run(float *xb)
 }
 #endif
 /* the slots: the firmware's (firmware/px_irs.h), or none */
-#ifndef PX_IR_USER_GIVEN                               /* (a test that includes this file gives its own) */
+#if !defined(PX_IR_USER_GIVEN) && !(defined(__PI32V2__) && PX_OWN_FX)   /* (a test that includes this file gives its own.
+                                                        * ettorebox beta 58: none in the Bluetooth image on the pedal, whose
+                                                        * firmware has its own (px_irs.h): with this empty one in sight the
+                                                        * compiler kept px_ir_name's registers across the call, as it did
+                                                        * px_nam_user's caller in beta 56's crash; px_ir_name has no caller
+                                                        * there, but the trap is gone) */
 __attribute__((weak)) int px_ir_user(int slot, char *name12, float *h) { (void)slot; (void)name12; (void)h; return 0; }
 #endif
 int px_ir_slot(int v) { if (v < 0) v = 0; if (v > 100) v = 100; return v * PX_IR_N / 101; }
@@ -2485,6 +2500,9 @@ static void rc_syn(px_engine *e)
     const uint8_t *q = p->p[PX_B_SYN];
     int t = p->type[PX_B_SYN] % PX_SYN_COUNT;
     float a = f01(q[0]), b = f01(q[1]), c = f01(q[2]), d = f01(q[3]), f = f01(q[4]);
+#if PX_OWN_FX
+    const int fresh = t != e->syn_type;                /* (beta 58: RHODES starts its state) */
+#endif
     if (t != e->syn_type) {                            /* new instrument: start from a quiet state */
         e->syn_type = t; e->syn_kg = 0.0f; e->syn_key = 0; e->syn_ff = 1.0f; e->syn_ff2 = 1.0f; e->syn_sq = 0.0f;
         for (int i = 0; i < 4; i++) e->syn_lad[i] = 0.0f;
@@ -2571,6 +2589,32 @@ static void rc_syn(px_engine *e)
         e->syn_linc[0] = 0.55f / sr; e->syn_linc[1] = 7.3f / sr;
         e->syn_fdk = expf(-1.0f / (0.06f * sr));
         e->syn_dry = f; e->syn_out = 0.3f;
+    } break;
+    case PX_SYN_RHODES: {
+        /* ettorebox beta 58: an electric piano played by the guitar (syn_rhodes). DECAY: an A3's ring 0.9 to 8 s (2.8 at
+         * noon), longer low; BARK: the FM index and the pickup's drive (mellow to barking); BELL: the tine's ping; TREMOLO:
+         * the suitcase's, 4.6 Hz (to 18 dB deep); DRY: the guitar beside it. The bands' filters at a quarter of the rate */
+        px_rh_t *const r = &e->syn_rh;
+        const float fs = sr / (float)PX_RH_DEC;
+        for (int m = 0; m < PX_RH_NB; m++) {
+            const float hz = 440.0f * powf(2.0f, (float)(PX_RH_LO + m - 69) * (1.0f / 12.0f)), w = 2.0f * PI_F * hz / fs;
+            const float al = sinf(w) * (1.0f / 24.0f), a0 = 1.0f + al;   /* (Q 12) */
+            r->c0[m] = al / a0; r->c1[m] = -2.0f * cosf(w) / a0; r->c2[m] = (1.0f - al) / a0;
+        }
+        bq_lowpass(&r->aa, sr, 4000.0f, 0.7f);
+        r->td0 = powf(2.0f, 3.0f * a - 1.5f);
+        r->bark = 0.25f + 1.5f * b; r->nl = 1.0f + 0.6f * b;
+        r->bell = 0.56f * c; r->tdep = 0.44f * d;      /* (TREMOLO at noon: 5 dB; at 100, 18) */
+        r->tinc = 4.6f / sr; r->lpk = 1.0f - expf(-2.0f * PI_F * 6000.0f / sr);
+        r->katt = expf(-1.0f / (0.0012f * sr)); r->k1 = expf(-1.0f / (0.18f * sr));
+        r->ki1 = expf(-1.0f / (0.25f * sr)); r->ki2 = expf(-1.0f / (0.035f * sr));
+        r->kt = expf(-1.0f / (0.05f * sr)); r->krel = expf(-1.0f / (0.09f * sr));
+        r->kref = expf(-1.0f / (5.0f * sr / 64.0f));
+        if (fresh) {                                   /* (the buffers were cleared: no voice, no pick yet) */
+            for (int m = 0; m < PX_RH_NB; m++) r->vo[m] = -1;
+            r->pick = -1000; r->look = r->look2 = -1; r->ref = 1e-7f;
+        }
+        e->syn_dry = f; e->syn_out = 0.5f;
     } break;
     case PX_SYN_CHOIR: {                               /* (as before) */
 #else
@@ -4334,6 +4378,196 @@ static __attribute__((noinline)) float syn_flute(px_engine *e, float x)   /* tes
         y = bq_run(&e->syn_f[5], bq_run(&e->syn_f[4], y));
         return y * e->syn_out + x * e->syn_dry + e->dn;
     }
+/* ---- ettorebox beta 58: RHODES, an electric piano played by the guitar, chords included ----
+ * What was played is judged at each pick, never in between (no flicker): a pick is the bands' sum of rises in dB over 4 ms
+ * peaking past three times its recent mean and 25 dB (45 ms apart at least); 34 blocks (50 ms) on, each semitone band's rise
+ * since just before the pick is a spectrum of what was just played, and 30 blocks later again for the strings a strum reaches
+ * later (their notes added to the first ones; at the first look a band still rising 2 dB in 6 ms waits for it, but for
+ * the loudest note). Its notes: the band whose harmonics (1 to 6) add up to most,
+ * then its harmonics and its neighbours taken out, and so on while one adds up to a quarter of the first, six at most; each a
+ * peak of its own (its fundamental really there), one note under A2 (the low E string), two under D3, never two semitones
+ * side by side. Those are struck, their energy the velocity against the loud picks of the last seconds; a note still sounding
+ * but not played again and fallen 12 dB is let go (the fingers moved), and any 30 dB under its peak (the string stopped).
+ * The bands: two band-passes a semitone in a row (Q 12), A 440 as the tuner's, C2 to E7, at a quarter of the rate after a
+ * 4 kHz low-pass. A voice: two-operator FM at 1:1 (the index falling from the hit's bark to a mellow sustain, BARK), the tine's
+ * bell at 7.1 f over 50 ms (BELL), two decays (0.18 s, then DECAY's, longer low), the pickup's even harmonic, a 6 kHz top,
+ * then the suitcase's tremolo at 4.6 Hz (TREMOLO, mono: 5 dB at noon, 18 at 100). Prototyped on the bundled loops */
+static inline float rh_log2(float x)                   /* log2 of a positive float, 1e-4 */
+{
+    union { float f; uint32_t i; } u = {x};
+    const float ex = (float)((int)(u.i >> 23 & 255u) - 127);
+    u.i = (u.i & 0x7FFFFFu) | 0x3F800000u;
+    const float m = u.f;
+    return ex + (-1.7417939f + (2.8212026f + (-1.4699568f + (0.44717955f - 0.056570851f * m) * m) * m) * m);
+}
+static const uint8_t RH_HO[6] = {0, 12, 19, 24, 28, 31};   /* (a note's harmonics 1 to 6, in semitones) */
+static float rh_sal(const float *q, int m)              /* how much band m's harmonics add up to */
+{
+    static const float HW[6] = {1.0f, 0.9f, 0.75f, 0.6f, 0.45f, 0.35f};
+    float s = 0.0f;
+    for (int h = 0; h < 6; h++) if (m + RH_HO[h] < PX_RH_NB) s += HW[h] * q[m + RH_HO[h]];
+    return s;
+}
+static void rh_out(float *D, float *q, int m)          /* a note's harmonics explained, and their leak into the next bands */
+{
+    for (int h = 0; h < 6; h++)
+        for (int dd = -2; dd <= 2; dd++) {
+            const int i = m + RH_HO[h] + dd;
+            if (i < 0 || i >= PX_RH_NB) continue;
+            D[i] *= dd == 0 ? 0.05f : (dd == 1 || dd == -1) ? 0.04f : 0.3f;
+            q[i] = sqrtf(D[i]);
+        }
+}
+static __attribute__((noinline)) void rh_look(px_engine *e, int late)   /* 50 ms after a pick (late: 94): the notes, struck */
+{
+    px_rh_t *const r = &e->syn_rh;
+    float D[PX_RH_NB], D0[PX_RH_NB], q[PX_RH_NB], dmax = 0.0f;
+    for (int m = 0; m < PX_RH_NB; m++) {
+        float d = r->e[m] - r->before[m];
+        if (d < 0.0f) d = 0.0f;
+        D[m] = D0[m] = d; q[m] = sqrtf(d);
+        if (d > dmax) dmax = d;
+    }
+    if (dmax < r->ref * 0.002f || dmax < 1e-5f) return;   /* (nothing tonal after it: a mute, a scratch; or a hum's start) */
+    int got[6], ng = 0, old = 0; float s0 = 0.0f;
+    if (late) {                                        /* (the first look's notes stay: theirs out first) */
+        for (int j = 0; j < r->ng1; j++) { const int m = r->got1[j]; const float s = rh_sal(q, m); if (s > s0) s0 = s; got[ng++] = m; }
+        for (int j = 0; j < ng; j++) rh_out(D, q, got[j]);
+        old = ng;
+    }
+    for (int it = ng; it < 6; it++) {
+        int low1 = 0, low2 = 0, best = -1; float bs = 0.0f;
+        for (int j = 0; j < ng; j++) { if (PX_RH_LO + got[j] < 45) low1++; if (PX_RH_LO + got[j] < 50) low2++; }
+        for (int m = 4; m < PX_RH_NB - 12; m++) {      /* (E2 to E6 as fundamentals) */
+            if (D[m] < 0.04f * dmax || D0[m] < D0[m - 1] || D0[m] < D0[m + 1]) continue;   /* (a peak as heard: not the edge
+                                                        * of a note's harmonics taken out) */
+            if ((PX_RH_LO + m < 45 && low1) || (PX_RH_LO + m < 50 && low2 >= 2)) continue;
+            int near = 0;
+            for (int j = 0; j < ng; j++) if (got[j] - m <= 1 && m - got[j] <= 1) near = 1;
+            if (near) continue;
+            if (!late && it && r->hist[r->blk % PX_RH_HIST][m] - r->hist[(r->blk - 4) % PX_RH_HIST][m] > 0.66f) continue;   /* (still
+                                                        * rising 2 dB in 6 ms: a string the strum reached later, or its leak
+                                                        * into a neighbour; the second look decides) */
+            const float s = rh_sal(q, m);
+            if (s > bs) { bs = s; best = m; }
+        }
+        if (best < 0 || (it && bs < 0.25f * s0)) break;
+        if (!it) s0 = bs;
+        got[ng++] = best;
+        rh_out(D, q, best);
+    }
+    if (!late) { for (int j = 0; j < ng; j++) r->got1[j] = (int8_t)got[j]; r->ng1 = (int8_t)ng; }
+    for (int j = old; j < ng; j++) {                   /* strike them */
+        const int m = got[j];
+        px_rh_voice_t *u;
+        if (r->vo[m] >= 0) e->syn_rhv[r->vo[m]].on = 0;
+        int k = -1; float lo = 1e9f;
+        for (int i = 0; i < PX_RH_NV; i++) if (!e->syn_rhv[i].live) { k = i; break; }
+        if (k < 0) for (int i = 0; i < PX_RH_NV; i++) {   /* (all sounding: the quietest, a let-go one first) */
+            const px_rh_voice_t *w = &e->syn_rhv[i];
+            const float l = (w->d1 + w->d2) * w->rel * w->g * (w->on ? 1.0f : 0.2f);
+            if (l < lo) { lo = l; k = i; }
+        }
+        for (int i = 0; i < PX_RH_NB; i++) if (r->vo[i] == k) r->vo[i] = -1;
+        u = &e->syn_rhv[k];
+        const float f = 440.0f * powf(2.0f, (float)(PX_RH_LO + m - 69) * (1.0f / 12.0f));
+        float db = 10.0f * 0.30103f * rh_log2((r->e[m] + 1e-12f) / r->ref), v = 0.45f + 0.55f * (db + 24.0f) * (1.0f / 24.0f);
+        if (v < 0.25f) v = 0.25f;
+        if (v > 1.0f) v = 1.0f;
+        float td = 4.0f * sqrtf(110.0f / f);
+        if (td < 0.8f) td = 0.8f;
+        if (td > 7.0f) td = 7.0f;
+        u->inc = f / e->sr; u->ph = 0.0f; u->pt = 0.0f;
+        u->tinc = 7.1f * f < 9000.0f ? 7.1f * f / e->sr : 0.0f;
+        u->tamp = u->tinc > 0.0f ? r->bell * v : 0.0f;
+        u->att = 1.0f; u->d1 = 0.5f; u->d2 = 0.5f; u->k2 = expf(-1.0f / (td * r->td0 * e->sr));
+        u->i1 = 1.0f; u->i2 = 1.0f; u->rel = 1.0f;
+        u->va = r->bark * v * 1.6f * (1.0f / 6.2831853f); u->vb = r->bark * v * 0.35f * (1.0f / 6.2831853f);
+        u->vc = r->bark * v * v * 0.8f * (1.0f / 6.2831853f);
+        u->g = 0.3f + 0.7f * v; u->m = (int8_t)m; u->on = 1; u->live = 1;
+        r->vo[m] = (int8_t)k; r->pk[m] = r->e[m]; r->sb[m] = (int16_t)r->blk; r->strikes++;
+    }
+    for (int m = 0; m < PX_RH_NB && !late; m++) {      /* the fingers moved: what sounds but was not played again, let go */
+        if (r->vo[m] < 0) continue;
+        int in = 0;
+        for (int j = 0; j < ng; j++) if (got[j] == m) in = 1;
+        if (!in && r->e[m] < r->pk[m] * 0.063f) { e->syn_rhv[r->vo[m]].on = 0; r->vo[m] = -1; }
+    }
+}
+static __attribute__((noinline)) void rh_block(px_engine *e)   /* every 64 samples: the bands' energies, a pick, a look */
+{
+    px_rh_t *const r = &e->syn_rh;
+    const int hb = r->blk % PX_RH_HIST;
+    float emax = 0.0f, flux = 0.0f;
+    const float fl = r->ref * 1e-4f;
+    for (int m = 0; m < PX_RH_NB; m++) {
+        r->e[m] += (r->acc[m] * (1.0f / (64.0f / PX_RH_DEC)) - r->e[m]) * 0.3f; r->acc[m] = 0.0f;
+        const float l = rh_log2(r->e[m] + fl);
+        if (r->blk >= 3) { const float d = l - r->hist[(r->blk - 3) % PX_RH_HIST][m]; if (d > 0.0f) flux += d; }
+        r->hist[hb][m] = l;
+        if (r->e[m] > emax) emax = r->e[m];
+    }
+    flux *= 3.0103f;                                   /* (dB) */
+    r->ref *= r->kref;                                 /* the loud picks' level: their peak, let go over 5 s */
+    if (emax > r->ref) r->ref = emax;
+    if (r->ref < 1e-7f) r->ref = 1e-7f;
+    r->fx2 = r->fx1; r->fx1 = r->fx0; r->fx0 = flux;
+    if (r->fx1 > 3.0f * r->flm + 25.0f && r->fx1 >= r->fx2 && r->fx1 >= r->fx0 && r->blk - 1 - r->pick > 30) {   /* a pick */
+        r->pick = r->blk - 1;
+        if (r->blk >= 5) {
+            const float *hp = r->hist[(r->blk - 5) % PX_RH_HIST];
+            for (int m = 0; m < PX_RH_NB; m++) { const float b = expf(hp[m] * 0.6931472f) - fl; r->before[m] = b > 0.0f ? b : 0.0f; }
+        } else for (int m = 0; m < PX_RH_NB; m++) r->before[m] = 0.0f;
+        r->look = r->pick + 34; r->look2 = r->pick + 64; r->ng1 = 0;
+    }
+    r->flm += (flux - r->flm) * 0.01f;
+    if (r->blk == r->look) rh_look(e, 0);
+    else if (r->blk == r->look2) rh_look(e, 1);
+    for (int m = 0; m < PX_RH_NB; m++) {               /* a string stopped: 30 dB under its peak */
+        if (r->vo[m] < 0) continue;
+        if (r->e[m] > r->pk[m]) r->pk[m] = r->e[m];
+        if (r->e[m] < r->pk[m] * 0.001f && (int16_t)(r->blk - r->sb[m]) > 70) { e->syn_rhv[r->vo[m]].on = 0; r->vo[m] = -1; }
+    }
+    r->blk++;
+}
+static __attribute__((noinline)) float syn_rhodes(px_engine *e, float x)   /* a sample (the RAM code: firmware/build.sh) */
+{
+    px_rh_t *const r = &e->syn_rh;
+    const float xd = bq_run(&r->aa, x);
+    if (++r->n4 >= PX_RH_DEC) {                        /* the bands, at a quarter of the rate */
+        r->n4 = 0;
+        for (int m = 0; m < PX_RH_NB; m++) {
+            const float c0 = r->c0[m], a1 = r->c1[m], a2 = r->c2[m];
+            float *const s = r->s[m];
+            float u = c0 * xd, y = u + s[0];
+            s[0] = s[1] - a1 * y; s[1] = -u - a2 * y;
+            u = c0 * y; y = u + s[2];
+            s[2] = s[3] - a1 * y; s[3] = -u - a2 * y;
+            r->acc[m] += y * y;
+        }
+    }
+    if (++r->nb >= 64) { r->nb = 0; rh_block(e); }
+    float s = 0.0f;
+    for (int i = 0; i < PX_RH_NV; i++) {
+        px_rh_voice_t *const u = &e->syn_rhv[i];
+        if (!u->live) continue;
+        float w = u->ph + (u->va * u->i1 + u->vb + u->vc * u->i2) * sin_hq(u->ph);   /* (1:1: the modulator is the carrier's phase) */
+        if (w < 0.0f) w += 1.0f; else if (w >= 1.0f) w -= 1.0f;
+        float y = sin_hq(w);
+        if (u->tamp > 1e-4f) { y += lfo_sin(u->pt) * u->tamp; u->pt += u->tinc; if (u->pt >= 1.0f) u->pt -= 1.0f; u->tamp *= r->kt; }
+        s += y * (1.0f - u->att) * (u->d1 + u->d2) * u->rel * u->g;
+        u->ph += u->inc; if (u->ph >= 1.0f) u->ph -= 1.0f;
+        u->att *= r->katt; u->d1 *= r->k1; u->d2 *= u->k2; u->i1 *= r->ki1; u->i2 *= r->ki2;
+        if (!u->on) u->rel *= r->krel;
+        if ((!u->on && u->rel < 1e-4f) || u->d1 + u->d2 < 1e-5f) u->live = 0;
+    }
+    s *= 0.25f;
+    const float z = px_tanh(r->nl * s + 0.3f * s * s) * (1.0f / r->nl);   /* the pickup: an even harmonic, more on a hard hit */
+    r->lp += (z - r->lp) * r->lpk;
+    r->trem += r->tinc; if (r->trem >= 1.0f) r->trem -= 1.0f;
+    const float y = r->lp * (1.0f - r->tdep + r->tdep * lfo_sin(r->trem));
+    return y * e->syn_out + x * e->syn_dry + e->dn;
+}
 #endif
 PX_INL static inline float syn_run(px_engine *e, int t, float x)
 {
@@ -4371,6 +4605,7 @@ PX_INL static inline float syn_run(px_engine *e, int t, float x)
 #if PX_OWN_FX
     case PX_SYN_STRINGS: return syn_strings(e, x);     /* (test build 44) */
     case PX_SYN_FLUTE: return syn_flute(e, x);
+    case PX_SYN_RHODES: return syn_rhodes(e, x);       /* (ettorebox beta 58) */
     case PX_SYN_CHOIR: {
 #else
     case PX_SYN_STRINGS: case PX_SYN_CHOIR: {
