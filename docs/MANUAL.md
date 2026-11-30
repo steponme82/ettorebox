@@ -578,6 +578,13 @@ One phone for music (A2DP), the Chocolate (the pedal as its central) and the edi
   **Level** (PRESET LVL), **Compare**, **Revert**, **Save**, **Save as…**. Under TIME and a RATE that takes them, **NOTE**
   (Free, or a note value) and the **TEMPO** (type it, or click **TAP** on the beat; it says the preset's own). Under a WAH
   with AUTO OFF set, a line says how it plays.
+- **Sound on a phone** (a screen under 600 points wide, held upright: an iPhone in MIDIWeb): one block a page, in the
+  chain's order. **Swipe sideways** for the next block, or tap it in the row of blocks; the pedal shows the same block. Its
+  settings are faders that never jump: **drag up or down** (slowly for one step at a time), **−** and **+** step them (held,
+  they repeat), and two quick taps on a value bring back the saved one (the line on each fader). The **scenes** are on top
+  (a tap plays one; the pencil names one and sets its tone, input and blocks), each block says which scenes it is on in, and
+  the preset's **Level** is at the bottom of every page. **Save as…** is in the **⋯** menu. Turned sideways, and on a tablet
+  or a computer, the Sound section is the one above.
 - **Models and cabinets:** the 16 NAM capture slots and the 8 IR slots: amp captures from TONE3000 or your files, cabinet
   IRs from your WAV files, which presets use a slot, rename, move, remove.
 - **MIDI:** what is connected and what it sends, the pedal's map named for the current preset, the controls learned in the

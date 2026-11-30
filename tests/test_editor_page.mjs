@@ -699,8 +699,31 @@ for (const v of ["presets", "sound", "models", "midi"]) {
   await shot(`editor_10_phone_${v}.png`);
 }
 await go("sound");
-const tw = await page.locator("#tiles .tile .pw").first().boundingBox();
-ok(tw.width >= 44 && tw.height >= 24, `phone: a block's switch is ${Math.round(tw.width)} x ${Math.round(tw.height)} px`);
+// on a phone the Sound section is LIVE, then one block a page (docs/edphone.js, edlive.js): the page shown (the block in
+// focus), its switch, a step and a fader
+const ph = await page.evaluate(() => {
+  const pg = document.querySelector(".ph-pager"), p = pg && pg.children[Math.round(pg.scrollLeft / pg.clientWidth)];
+  const box = (q) => { const r = p.querySelector(q).getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
+  return p ? { pages: pg.children.length, live: pg.children[0].classList.contains("ph-live"), classic: getComputedStyle(document.querySelector(".chain-wrap")).display,
+    sw: box(".switch"), step: box(".ph-step"), fader: box(".ph-track") } : null;
+});
+ok(ph && ph.pages === 13 && ph.live && ph.classic === "none", `phone: the Sound section LIVE, then one block a page (${ph && ph.pages} pages), the chain's tiles hidden`);
+ok(ph && ph.sw[0] >= 44 && ph.sw[1] >= 38 && ph.step[0] >= 44 && ph.step[1] >= 36 && ph.fader[1] >= 96,
+  `phone: a block's switch ${ph && ph.sw.join(" x ")}, a step ${ph && ph.step.join(" x ")}, a fader ${ph && ph.fader.join(" x ")} px`);
+// LIVE: the blocks as they play. This pedal (protocol 4) learns no controls: no foot controller, no expression pedal, a note
+await page.click(".ph-chip.live");
+await sleep(700);
+const lv = await page.evaluate(() => {
+  const pg = document.querySelector(".ph-pager"), live = document.querySelector(".ph-live");
+  return { shown: Math.round(pg.scrollLeft / pg.clientWidth), tiles: live.querySelectorAll(".lv-b").length, on: live.querySelectorAll(".lv-b.on").length,
+    ctl: !live.querySelector(".lv-feet").hidden || !live.querySelector(".lv-exp").hidden, say: live.querySelector(".lv-say").textContent,
+    sw: document.documentElement.scrollWidth };
+});
+ok(lv.shown === 0 && lv.tiles === 12 && !lv.ctl && /learns no controls/.test(lv.say) && lv.sw <= 390,
+  `phone: LIVE shows the blocks (${lv.tiles}, ${lv.on} on), no foot controller with a pedal that learns none`);
+await shot("editor_10_phone_live.png");
+await page.click(".ph-chip[data-b]");                                    // (back to a block's page)
+await sleep(700);
 
 // ---- TONE3000 with no second window (MIDIWeb on an iPhone, at phone width): TONE3000 in the editor's own tab, t3k.html
 // checking the answer and getting the capture, back to the editor with it in the library; the page loads anew, so the
