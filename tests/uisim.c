@@ -1209,6 +1209,48 @@ static int tempo_notes(const char *d)
 }
 /* ettorebox beta 55: the WAH's AUTO OFF, its fifth setting: the page has five rows, OFF to begin with, one tenth of a second a
  * detent (ten: 1.0 S); the other SFX models keep their own rows */
+/* ettorebox beta 56: the boost. BOOST SWITCH on FOOT L: its press on PLAY switches the boost on, the background turns dark
+ * red and "BOOST +6" takes VOL's place, the engine gets the preset's level 6 dB up (px_boost_apply, px_audio.h's ui_to_px); the other footswitch soon after takes it
+ * back (both: the tuner or the mode); a second press, off. BOOST STAYS off: a preset loaded starts without it; on: it stays.
+ * In SETTINGS the left footswitch still moves the row */
+static int boost(const char *d)
+{
+    px_preset_t pp;
+    load_preset(9); cur_preset = 9; ui_mode = M_CHAIN; ui_item = 0; px_live = 0; hold(0, 10); full();
+    const uint32_t lv = PRESET.p[PX_B_GATE][PX_PATCH_LEVEL];
+    px_g6 = PX_G6_DEF; px_g6.boost_sw = 1u; px_boost = 0;
+    tap(UB_FSDN); hold(0, 300); ui_render(); shot(d, "boost_on");
+    pp = PRESET; px_boost_apply(&pp, cur_preset);
+    CHECK(px_boost && cur_preset == 9u && ui_bg_now == UI_BOOST_BG && count_col(0, S_H, 240, P_NUM_Y - S_H, UI_BOOST_BG) == 240 * (P_NUM_Y - S_H) &&
+          pp.p[PX_B_GATE][PX_PATCH_LEVEL] == px_boost_level(lv, 6u) && px_boost_level(50u, 6u) == 70u,
+          "boost: FOOT L its switch: on, no preset step, the background dark red, the level 6 dB up (20 steps)");
+    CHECK(count_col(0, 3, 66, 15, UI_BOOST_BG) > 300, "boost: BOOST +6 on dark red in VOL's place");
+    tap(UB_FSDN); hold(0, 300); ui_render(); shot(d, "boost_off");
+    pp = PRESET; px_boost_apply(&pp, cur_preset);
+    CHECK(!px_boost && ui_bg_now == UI_BG0 && count_col(0, S_H, 240, P_NUM_Y - S_H, UI_BG0) == 240 * (P_NUM_Y - S_H) && pp.p[PX_B_GATE][PX_PATCH_LEVEL] == lv,
+          "boost: a second press, off: the background and the level as they were");
+    feet_both(UB_FSDN, 60); hold(0, 10);
+    CHECK(!px_boost, "boost: both footswitches: the boost switched by the first is taken back");
+    hold(0, 2600); px_live = 0; ui_mode = M_CHAIN; full();
+    tap(UB_FSDN); hold(0, 300);
+    CHECK(px_boost, "boost: on again");
+    ui_goto(10); hold(0, 10); ui_render();
+    CHECK(!px_boost && ui_bg_now == UI_BG0, "boost: BOOST STAYS off: the next preset starts without it");
+    px_g6.flags |= PX_G6_KEEP;
+    tap(UB_FSDN); hold(0, 300); ui_goto(11); hold(0, 10); ui_render();
+    CHECK(px_boost && ui_bg_now == UI_BOOST_BG, "boost: BOOST STAYS on: it stays on in the next preset");
+    px_g6.boost[11] = 1u + 12u;
+    pp = PRESET; px_boost_apply(&pp, cur_preset);
+    CHECK(pp.p[PX_B_GATE][PX_PATCH_LEVEL] == px_boost_level(PRESET.p[PX_B_GATE][PX_PATCH_LEVEL], 12u) &&
+          px_boost_level(90u, 12u) == 127u && px_boost_level(10u, 6u) == 13u && px_boost_level(0u, 6u) == 0u,
+          "boost: each preset its own amount (12 dB here); the level capped at +23 dB, the low steps 2 dB each, silence stays");
+    midi_open(); midi_draw();
+    tap(UB_FSDN); hold(0, 10);
+    CHECK(px_boost && mi_row != 0u, "boost: in SETTINGS the left footswitch moves the row, the boost stays");
+    midi_close();
+    px_boost = 0; px_g6 = PX_G6_DEF; hold(0, 10); full();
+    return 0;
+}
 static int wah_auto_off(const char *d)
 {
     ui_home(); load_preset(9); cur_preset = 9; hold(0, 3000);
@@ -1314,6 +1356,32 @@ int main(int argc, char **argv)
         midi_knob(1);
         if (px_vol_at || uis_place != 0) { printf("midi: VOL PEDAL must turn back to AT INPUT\n"); return 1; }
         if (ft_width(&FT_SM, "BEFORE DLY") > 92u || ft_width(&FT_SM, "VOL PEDAL") > 140u) { printf("midi: VOL PEDAL's texts must fit\n"); return 1; }
+        /* ettorebox beta 56: the boost's rows: its switch (NONE at first), whether it stays across presets (OFF), this preset's
+         * amount (+6 DB by default, 0 to 12) */
+        midi_push();
+        if (mi_row != MI_BSW || px_g6.boost_sw) { printf("midi: BOOST SWITCH must follow VOL PEDAL, NONE at first\n"); return 1; }
+        midi_knob(1); midi_draw(); shot(d, "midi_boost_switch");
+        if (px_g6.boost_sw != 1u) { printf("midi: BOOST SWITCH must turn to FOOT L\n"); return 1; }
+        midi_knob(-1); midi_knob(-1);
+        if (px_g6.boost_sw != 6u) { printf("midi: BOOST SWITCH must turn round to CHOC D\n"); return 1; }
+        midi_knob(1);
+        midi_push();
+        if (mi_row != MI_BKEEP || (px_g6.flags & PX_G6_KEEP)) { printf("midi: BOOST STAYS must follow, OFF at first\n"); return 1; }
+        midi_knob(1);
+        if (!(px_g6.flags & PX_G6_KEEP)) { printf("midi: BOOST STAYS must turn ON\n"); return 1; }
+        midi_knob(1);
+        midi_push();
+        if (mi_row != MI_BDB || px_boost_db(cur_preset) != 6u) { printf("midi: BOOST HERE must follow, +6 DB by default\n"); return 1; }
+        midi_knob(1); midi_draw(); shot(d, "midi_boost_here_7");
+        if (px_boost_db(cur_preset) != 7u) { printf("midi: BOOST HERE must step by 1 dB\n"); return 1; }
+        for (int i = 0; i < 20; i++) midi_knob(1);
+        const uint32_t top = px_boost_db(cur_preset);
+        for (int i = 0; i < 20; i++) midi_knob(-1);
+        if (top != 12u || px_boost_db(cur_preset) != 0u) { printf("midi: BOOST HERE must stop at +12 DB and at +0 DB\n"); return 1; }
+        px_g6.boost[cur_preset] = 0;
+        if (ft_width(&FT_SM, "BOOST SWITCH") > 140u || ft_width(&FT_SM, "CHOC D") > 92u || ft_width(&FT_SM, "+12 DB") > 92u) {
+            printf("midi: the boost rows' texts must fit\n"); return 1;
+        }
     }
     {   /* INPUT: -10..+10 dB, applied at once (each knob step), saved on leaving with the rest */
         const int n0 = a_in_gain_n;
@@ -1551,7 +1619,7 @@ int main(int argc, char **argv)
     midi_knob(-1); if (mid_cfg.chan != 16) { printf("midi: omni - 1 must wrap to 16\n"); return 1; }
 #if PX_OWN_FX
     return quick_wins(d) || overhaul(d) || pad_gestures(d) || usb_notes(d) || learn_live(d) || live_view(d) || scenes(d) || two_jobs(d) ||
-           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d);
+           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d) || boost(d);
 #else
     return quick_wins(d) || overhaul(d);
 #endif

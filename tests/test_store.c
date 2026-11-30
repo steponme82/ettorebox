@@ -741,7 +741,8 @@ int main(void)
             reboot();
             CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6) && px_g6.choc[3] == 4u && px_g6.exp_cc == 117u,
                   "globals: a copy without them (the builds before): A-D on CC 1-4, the pedal on CC 117, no boost switch");
-            const px_g6_t g = { {20u, 21u, 22u, 23u}, 11u, 5u, 120u, 4u, PX_G6_KEEP, {0u, 13u, 0xFFu, 0xFFu} };
+            px_g6_t g = { {20u, 21u, 22u, 23u}, 11u, 5u, 120u, 4u, PX_G6_KEEP, {0u, 13u, 0xFFu, 0xFFu}, {0} };
+            g.boost[0] = 1u; g.boost[51] = 13u;        /* (preset 1's boost 0 dB, preset 52's 12 dB) */
             px_g6 = g;
             CHECK(st_commit() == 0, "globals: a commit");
             px_g6 = PX_G6_DEF;
@@ -774,38 +775,38 @@ int main(void)
             int none = 1;
             for (uint32_t i = 0; i < SR_NIDX; i++) if (sr_sec[i] != 0xFFu) none = 0;
             sr_read(3, &r);
-            CHECK(none && r.slot == 3u && r.flags == 0u && r.boost == 0xFFu && r.snap[2][5][0] == 0xFFu,
+            CHECK(none && r.slot == 3u && r.flags == 0u && r.res[0] == 0xFFu && r.snap[2][5][0] == 0xFFu,
                   "scene records: none among the stock firmware's leftovers, a slot's blank");
             px_preset_factory(&q3, 3); px_preset_factory(&q12, 12);
-            sr_blank(&px_sr, 3); px_sr.flags = 0x11u; px_sr.boost = 9u; px_sr.snap[1][5][0] = 7u; px_sr.snap[3][11][5] = 44u;
+            sr_blank(&px_sr, 3); px_sr.flags = 0x11u; px_sr.res[0] = 9u; px_sr.snap[1][5][0] = 7u; px_sr.snap[3][11][5] = 44u;
             px_sr.sw[2][3] = 0x42u;
             want3 = px_sr;
             CHECK(st_save(3, &q3) == 0, "scene records: preset 4 saved with its record");
-            sr_blank(&px_sr, 12); px_sr.flags = 0x80u; px_sr.boost = 0u; px_sr.sw[3][23] = 0x5Au;
+            sr_blank(&px_sr, 12); px_sr.flags = 0x80u; px_sr.res[0] = 0u; px_sr.sw[3][23] = 0x5Au;
             want12 = px_sr;
             CHECK(st_save(12, &q12) == 0, "scene records: preset 13 saved with its (another index)");
             reboot();
             sr_read(3, &r);
-            int ok3 = r.flags == want3.flags && r.boost == 9u && !memcmp(r.snap, want3.snap, sizeof r.snap) && !memcmp(r.sw, want3.sw, sizeof r.sw);
+            int ok3 = r.flags == want3.flags && r.res[0] == 9u && !memcmp(r.snap, want3.snap, sizeof r.snap) && !memcmp(r.sw, want3.sw, sizeof r.sw);
             sr_read(12, &r);
-            int ok12 = r.flags == want12.flags && r.boost == 0u && !memcmp(r.sw, want12.sw, sizeof r.sw);
+            int ok12 = r.flags == want12.flags && r.res[0] == 0u && !memcmp(r.sw, want12.sw, sizeof r.sw);
             sr_read(4, &r);
-            CHECK(ok3 && ok12 && r.flags == 0u && r.boost == 0xFFu, "scene records: both kept through a power cycle, a neighbour blank");
+            CHECK(ok3 && ok12 && r.flags == 0u && r.res[0] == 0xFFu, "scene records: both kept through a power cycle, a neighbour blank");
             px_sr_load(3);
-            CHECK(px_sr.boost == 9u && px_sr.snap[1][5][0] == 7u, "scene records: PX_SC_LOAD's px_sr_load reads the playing preset's");
+            CHECK(px_sr.res[0] == 9u && px_sr.snap[1][5][0] == 7u, "scene records: PX_SC_LOAD's px_sr_load reads the playing preset's");
             old3 = want3;
-            px_sr = want3; px_sr.boost = 3u; px_sr.snap[0][0][0] = 1u;
+            px_sr = want3; px_sr.res[0] = 3u; px_sr.snap[0][0][0] = 1u;
             want3 = px_sr;
             const uint32_t s_old = sr_sec[0];
             CHECK(st_save(3, &q3) == 0 && sr_sec[0] != s_old, "scene records: saved again, into another sector");
             reboot();
             sr_read(3, &r);
-            CHECK(r.boost == 3u && r.snap[0][0][0] == 1u, "scene records: the newest sector of the index wins over the old one");
+            CHECK(r.res[0] == 3u && r.snap[0][0][0] == 1u, "scene records: the newest sector of the index wins over the old one");
             {   /* a power cut at every step of a save (the store's copy and the scene record in one commit) */
                 static uint8_t area[0x9000], store[0x4000];
                 memcpy(area, nor + 0xE5000u, sizeof area); memcpy(store, nor + 0xF0000u, sizeof store);
                 const uint32_t seq0 = st_seq, cur0 = st_cur;
-                px_sr_t neu = want3; neu.boost = 11u; neu.snap[2][2][2] = 22u;
+                px_sr_t neu = want3; neu.res[0] = 11u; neu.snap[2][2][2] = 22u;
                 int olds = 0, news = 0, bad = 0;
                 for (int cut = 0; cut < 16000; cut += 13) {
                     memcpy(nor + 0xE5000u, area, sizeof area); memcpy(nor + 0xF0000u, store, sizeof store);
@@ -817,8 +818,8 @@ int main(void)
                     cut_at = -1; dead = 0;
                     reboot();
                     sr_read(3, &r);
-                    if (r.boost == 11u && r.snap[2][2][2] == 22u) news++;
-                    else if (r.boost == 3u && r.snap[0][0][0] == 1u) olds++;
+                    if (r.res[0] == 11u && r.snap[2][2][2] == 22u) news++;
+                    else if (r.res[0] == 3u && r.snap[0][0][0] == 1u) olds++;
                     else bad++;
                     sr_read(12, &r);
                     if (r.sw[3][23] != 0x5Au) bad++;  /* (another index's record intact) */
@@ -832,13 +833,13 @@ int main(void)
             CHECK(st_commit() == 0, "scene records: a copy from preset 4 to 21");
             reboot();
             sr_read(20, &r);
-            CHECK(r.slot == 20u && r.boost == 3u && r.snap[1][5][0] == 7u, "scene records: the copy is preset 4's, under its own slot");
+            CHECK(r.slot == 20u && r.res[0] == 3u && r.snap[1][5][0] == 7u, "scene records: the copy is preset 4's, under its own slot");
             CHECK(st_reset(3) == 0, "scene records: preset 4 back to its factory sound");
             reboot();
             sr_read(3, &r);
-            int blank = r.flags == 0u && r.boost == 0xFFu;
+            int blank = r.flags == 0u && r.res[0] == 0xFFu;
             sr_read(20, &r);
-            CHECK(blank && r.boost == 3u, "scene records: its reset leaves it blank, the copy stays");
+            CHECK(blank && r.res[0] == 3u, "scene records: its reset leaves it blank, the copy stays");
             (void)old3;
             int window = 1;
             for (uint32_t sct = 0; sct < SR_NSEC; sct++) {

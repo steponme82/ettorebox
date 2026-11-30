@@ -215,11 +215,24 @@ static void draw_status(int force)
         if (force) { lcd_rect(0, 0, 240, 3, C_ALERT); ft_box(0, 3, 240, "OVERLOAD: SOUND BYPASSED", &FT_SM, WHT, C_ALERT, 1); lcd_rect(0, 18, 240, S_H - 18u, C_ALERT); }
         return;
     }
+#if PX_OWN_FX
+    {   /* ettorebox beta 56: the boost on, "BOOST +6" on dark red in VOL's place */
+        const uint32_t v = px_boost ? 1000u + px_boost_db(cur_preset) : master_vol;
+        if (force || uc.vol != v) {
+            char b[10] = "VOL ";
+            if (px_boost) { memcpy(b, "BOOST +", 7); num3(b + 7, v - 1000u); }
+            else num3(b + 4, master_vol);
+            ft_box(0, 3, 66, b, &FT_SM, px_boost ? UI_TXT : UI_DIM, px_boost ? UI_BOOST_BG : UI_PANEL, 1);
+            uc.vol = v;
+        }
+    }
+#else
     if (force || uc.vol != master_vol) {
         char b[10] = "VOL "; num3(b + 4, master_vol);
         ft_box(0, 3, 66, b, &FT_SM, UI_DIM, UI_PANEL, 1);     /* (v36: 66 px; v35's 48 px cut "VOL 100" to "VOL 10") */
         uc.vol = master_vol;
     }
+#endif
     lcd_rect(66, 0, 18, S_H, UI_PANEL); lcd_rect(158, 0, ST_X - 158u, S_H, UI_PANEL);
     draw_battery(force);
 }
@@ -1293,6 +1306,11 @@ static UI_SMALL void ui_render(void)   /* (beta 55: for size, as the pages it dr
 #endif
     int scr = UI_PAGE ? 1 : 0;
 #if PX_OWN_FX
+    {   /* ettorebox beta 56: the boost on, the background dark red: PLAY and the block pages drawn anew (a page of its own takes
+         * it when it next opens) */
+        const uint16_t bg = px_boost ? UI_BOOST_BG : UI_BG0;
+        if (bg != ui_bg_now) { ui_bg_now = bg; uc.full = 1; }
+    }
     {   /* (test build 47: PLAY VIEW SWITCHES on or off for this preset: PLAY drawn anew) */
         static int was_live = -1;
         const int lv = scr == 0 && ui_live() ? (int)px_live : 0;
@@ -1502,7 +1520,9 @@ static void save_confirm(void)
  * scrolls with the selected one, a bar at the right edge saying where. USB RETURN's knob moves the return along this preset's
  * chain: INPUT, before each block after the first, OUTPUT */
 #if PX_OWN_FX
-enum { MI_CHAN, MI_SEND, MI_CLOCK, MI_EACH, MI_LIVE, MI_SCRULE, MI_SCFEET, MI_VOLAT, MI_INPUT, MI_INZ, MI_PICKUP,
+enum { MI_CHAN, MI_SEND, MI_CLOCK, MI_EACH, MI_LIVE, MI_SCRULE, MI_SCFEET, MI_VOLAT,
+       MI_BSW, MI_BKEEP, MI_BDB,                 /* (ettorebox beta 56: the boost's switch, whether it stays, this preset's) */
+       MI_INPUT, MI_INZ, MI_PICKUP,
        MI_EQB, MI_EQM, MI_EQF, MI_EQW, MI_EQT,   /* (ettorebox beta 53: the EQ, px_midi.h px_eq's order) */
        MI_TAILS, MI_BTPWR, MI_OUT, MI_USB,
 #if OP_UAUDIO
@@ -1532,6 +1552,14 @@ static uint8_t mi_orig, mi_ua;
 #if PX_OWN_FX
 static uint8_t mi_set_orig, mi_out_orig, mi_route_orig, mi_inz_orig, mi_live_orig;
 static uint32_t mi_eq_orig;                     /* (ettorebox beta 53: the EQ as SETTINGS found it) */
+static uint32_t mi_g6_sum(void)                 /* (beta 56: the globals' bytes, hashed) */
+{
+    const uint8_t *b = (const uint8_t *)&px_g6;
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < sizeof px_g6; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+static uint32_t mi_g6_orig;                     /* (ettorebox beta 56: the boost's rows as SETTINGS found them) */
 #endif
 #if PX_OWN_FX && OP_UAUDIO
 static uint32_t ed_ua_stat(uint32_t k);         /* px_uaudio.h: the streams' state (the USB line) */
@@ -1558,6 +1586,7 @@ static void midi_open(void)
     mi_set_orig = px_set_pack(); mi_out_orig = px_out_mode; mi_route_orig = px_ua_route; mi_inz_orig = px_inz_pack();
     mi_live_orig = (uint8_t)(px_live | px_sc_rule << 2 | px_sc_feet << 3 | px_vol_at << 4);   /* (51: VOL PEDAL) */
     mi_eq_orig = px_eq_pack();
+    mi_g6_orig = mi_g6_sum();
 #endif
     lcd_rect(0, 0, 240, 240, UI_BG);
     lcd_rect(0, 0, 240, 4, UI_ACC); lcd_rect(0, 27, 240, 3, UI_ACC); lcd_rect(0, 4, 8, 23, UI_ACC);
@@ -1581,6 +1610,7 @@ static UI_SMALL void midi_draw(void)
     h ^= (uint32_t)px_out_mode * 0x165667B1u;        /* (test build 42: OUTPUT) */
     h ^= (uint32_t)px_ua_route * 0xD3A2646Cu;        /* (test build 43: USB SEND, USB RETURN, GUITAR) */
     h ^= px_eq_pack() * 0x7FEB352Du;                 /* (ettorebox beta 53: the EQ) */
+    h ^= (mi_g6_sum() ^ (uint32_t)cur_preset << 24) * 0x6C8E9CF5u;   /* (ettorebox beta 56: the boost's rows) */
     h ^= ((uint32_t)px_inz_pack() | (uint32_t)px_live << 8 | (uint32_t)px_sc_rule << 10 | (uint32_t)px_sc_feet << 11 |
           (uint32_t)px_vol_at << 12) * 0x2545F491u;   /* (test build 47: GUITAR TONE and PICKUP, which 46
                                                                                    * never redrew; PLAY VIEW) */
@@ -1599,7 +1629,8 @@ static UI_SMALL void midi_draw(void)
     mi_shown_hash = h;
 #if PX_OWN_FX   /* (beta 55: the clock sets the tempo, which the note values follow) */
     static const char *const NAME[MI_ROWS] = {"CHANNEL", "SEND", "CLOCK > TEMPO",
-                                              "SWITCH", "PLAY VIEW", "SCENE+SWITCH", "SCENE FOOTSW", "VOL PEDAL", "INPUT", "GUITAR TONE",
+                                              "SWITCH", "PLAY VIEW", "SCENE+SWITCH", "SCENE FOOTSW", "VOL PEDAL",
+                                              "BOOST SWITCH", "BOOST STAYS", "BOOST HERE", "INPUT", "GUITAR TONE",
                                               "PICKUP", "EQ BASS", "EQ MID", "EQ MID FREQ", "EQ MID WIDTH", "EQ TREBLE",
                                               "TAILS", "BT POWER", "OUTPUT", "USB PORT",
 #if OP_UAUDIO
@@ -1646,6 +1677,13 @@ static UI_SMALL void midi_draw(void)
         b_str(v[MI_SCFEET], px_sc_feet ? "PRESETS" : "SCENES");
         v[MI_VOLAT][0] = 0;
         b_str(v[MI_VOLAT], px_vol_at ? "BEFORE DLY" : "AT INPUT");   /* (test build 51: the expression pedal's volume) */
+    }
+    {   /* ettorebox beta 56: the boost's switch, whether it stays from one preset to the next, this preset's amount */
+        static const char *const BSW[7] = {"NONE", "FOOT L", "FOOT R", "CHOC A", "CHOC B", "CHOC C", "CHOC D"};
+        v[MI_BSW][0] = v[MI_BKEEP][0] = v[MI_BDB][0] = 0;
+        b_str(v[MI_BSW], BSW[px_g6.boost_sw <= 6u ? px_g6.boost_sw : 0u]);
+        b_str(v[MI_BKEEP], (px_g6.flags & PX_G6_KEEP) ? "ON" : "OFF");   /* (ON: across presets) */
+        b_str(v[MI_BDB], "+"); b_num(v[MI_BDB], px_boost_db(cur_preset)); b_str(v[MI_BDB], " DB");
     }
     v[MI_TAILS][0] = 0;
     b_str(v[MI_TAILS], px_tails ? "ON" : "OFF");
@@ -1769,7 +1807,7 @@ static void midi_close(void)
 #if PX_OWN_FX
     if (px_midi_cfg_pack(&mid_cfg) != mi_orig || mi_ua != px_ua_on || px_set_pack() != mi_set_orig || px_out_mode != mi_out_orig ||
         px_ua_route != mi_route_orig || px_inz_pack() != mi_inz_orig || (px_live | px_sc_rule << 2 | px_sc_feet << 3 | px_vol_at << 4) != mi_live_orig ||
-        px_eq_pack() != mi_eq_orig) {
+        px_eq_pack() != mi_eq_orig || mi_g6_sum() != mi_g6_orig) {
         px_ua_on = mi_ua; midi_persist();
     }
 #else
@@ -1793,6 +1831,12 @@ static void midi_knob(int dd)
     else if (mi_row == MI_SCRULE) px_sc_rule ^= 1u;   /* (test build 49) */
     else if (mi_row == MI_SCFEET) px_sc_feet ^= 1u;
     else if (mi_row == MI_VOLAT) { px_vol_at ^= 1u; PX_EXP_PLACE(px_vol_at); }   /* (test build 51: heard at once, saved on leaving) */
+    else if (mi_row == MI_BSW) px_g6.boost_sw = (uint8_t)((px_g6.boost_sw + (dd > 0 ? 1u : 6u)) % 7u);   /* (beta 56: saved on leaving) */
+    else if (mi_row == MI_BKEEP) px_g6.flags ^= PX_G6_KEEP;
+    else if (mi_row == MI_BDB && cur_preset < 52u) {   /* (this preset's boost, heard at once if it is on) */
+        const int db = (int)px_boost_db(cur_preset) + (dd > 0 ? 1 : -1);
+        px_g6.boost[cur_preset] = (uint8_t)(1 + (db < 0 ? 0 : db > (int)PX_BOOST_MAX ? (int)PX_BOOST_MAX : db));
+    }
     else if (mi_row == MI_PICKUP) { px_pickup = (uint8_t)((px_pickup + (dd > 0 ? 1u : 2u)) % 3u); a_inz_apply(); }
     else if (mi_row >= MI_EQB && mi_row <= MI_EQT) px_eq_step(mi_row - MI_EQB, dd);   /* (ettorebox beta 53: heard at once, the
                                                        * main loop's a_eq_sync; saved on leaving) */
@@ -2304,6 +2348,7 @@ static struct {
     uint8_t fs_sc;                     /* (test build 49: 1 + the scene it left, in SCENES' view: the other one takes it back) */
     uint8_t fs_tog, feet, sc_back;     /* (beta 54: it switched its STOMP blocks, fs_on as they were; both down, the mode or the
                                         * tuner to come; the scene a footswitch's scene goes back to) */
+    uint8_t fs_bst;                    /* (beta 56: it is the boost's switch and switched the boost) */
     uint16_t fs_on;
 #endif
 } ug = {.fs = -1};
@@ -2473,6 +2518,7 @@ static void ui_press(int b, uint32_t now)   /* a button's plain press: at its pr
                 for (int k = 0; k < PX_NBLK; k++) PRESET.on[k] = (uint8_t)(ug.fs_on >> k & 1u);
             }
             else if (ug.fs_sc) { ui_scene_recall(ug.fs_sc - 1u); sc_sel = px_sc.cur; }   /* (49) */
+            else if (ug.fs_bst) px_boost ^= 1u;        /* (beta 56: the boost as it was) */
             else return;
             ug.feet = 1;
 #else
@@ -2482,7 +2528,11 @@ static void ui_press(int b, uint32_t now)   /* a button's plain press: at its pr
         }
         ug.fs = (int8_t)b; ug.fs_t = now; ui_stepped = 0;
 #if PX_OWN_FX
-        ug.fs_pad = 0; ug.fs_sc = 0; ug.fs_tog = 0;
+        ug.fs_pad = 0; ug.fs_sc = 0; ug.fs_tog = 0; ug.fs_bst = 0;
+        if (px_g6.boost_sw == (b == UB_FSDN ? 1u : 2u) && (ui_mode == M_CHAIN || ui_mode == M_BLOCK || ui_mode == M_EDIT)) {
+            px_boost ^= 1u; ug.fs_bst = 1; ug.fs_dir = 0;   /* (beta 56: the boost's switch, on PLAY and the block pages) */
+            return;
+        }
 #endif
         ui_action(b);
         ug.fs_dir = (int8_t)ui_stepped;

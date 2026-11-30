@@ -126,6 +126,10 @@ static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *to
 #else
     if (!mh_pass) { mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2; mid_in_n++; }   /* (the controller's own number:
                                                         * the MIDI page and the editor show it; beta 55: once, not a replay) */
+    if (m.type == PXM_CC && !mh_pass && px_g6.boost_sw >= 3u && m.d1 == px_g6.choc[px_g6.boost_sw - 3u]) {
+        if (m.d2 >= 64u) px_boost ^= 1u;               /* (beta 56: the boost's button of the Chocolate, at its press) */
+        return;
+    }
     if (m.type == PXM_CC && mh_pass < 2u) {            /* test build 39: a control learned on the pedal, as the pedal's own */
         uint32_t c = m.d1, v = m.d2;
         if (c >= PXM_CC_FSL) return;                   /* (beta 54: 126 and 127 are the pedal's own footswitches, px_midi.h) */
@@ -158,6 +162,8 @@ static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *to
         if (m.d2 >= 64u && ui_pad_on()) PX_PAD_PRESS();
     } else if (m.d1 == PXM_CC_TAP) {                   /* CC 116 at 64 and up: a tap of the tempo (test build 24; beta 55) */
         if (m.d2 >= 64u && free_ui) px_midi_tap(ms);
+    } else if (m.d1 == PXM_CC_BOOST) {                 /* CC 69 (beta 56): the boost, on at 64 and up, off below */
+        px_boost = (uint8_t)(m.d2 >= 64u);
     } else if (m.d1 == PXM_CC_EXP) {                   /* CC 117: the expression pedal's position (test build 25). Not a
                                                         * preset change: nothing to save, nothing redrawn, on every page */
         PX_EXP_SET(m.d2);

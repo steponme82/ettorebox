@@ -831,6 +831,34 @@ int main(void)
         ok(pop_out() == pc(0, 12) && pop_out() == 0, "COMPUTER again: a preset change on the pedal is sent, as before");
         px_midi_map_clear();
     }
+    {   /* ettorebox beta 56: the boost from MIDI: CC 69 on at 64 and up, off below, on every page; the Chocolate's button that is
+         * the boost's switch (SETTINGS' BOOST SWITCH on CHOC A: CC 1) switches it at its press, its release nothing, and it is
+         * no learned control's any more; another button is not it */
+        reset();
+        px_boost = 0; px_g6 = PX_G6_DEF;
+        midi_enqueue(cc(0, PXM_CC_BOOST, 127), 1); px_midi_service();
+        const int on = px_boost;
+        ui_mode = M_MIDI;
+        midi_enqueue(cc(0, PXM_CC_BOOST, 0), 2); px_midi_service();
+        ok(on && !px_boost, "boost: CC 69 at 127 on, at 0 off (also on the SETTINGS page)");
+        ui_mode = M_CHAIN;
+        px_g6.boost_sw = 3u;                              /* (CHOC A, on CC 1) */
+        mid_map[0] = (px_map_t){ 1, 8 + PX_B_EQ, PXM_MAP_PRESS };
+        const uint8_t eq = PRESET.on[PX_B_EQ];
+        midi_enqueue(cc(0, 1, 127), 3); px_midi_service();
+        const int pressed = px_boost;
+        midi_enqueue(cc(0, 1, 0), 4); px_midi_service();
+        ok(pressed && px_boost && PRESET.on[PX_B_EQ] == eq, "boost: CHOC A its switch: on at the press, the release nothing, the learned EQ not flipped");
+        midi_enqueue(cc(0, 1, 127), 5); midi_enqueue(cc(0, 1, 0), 6); px_midi_service();
+        ok(!px_boost, "boost: a second press, off");
+        midi_enqueue(cc(0, 2, 127), 7); midi_enqueue(cc(0, 2, 0), 8); px_midi_service();
+        ok(!px_boost, "boost: CHOC B (CC 2) is not its switch");
+        px_boost = 1; px_g6.flags = 0; PX_BOOST_KEEP();
+        const int gone = !px_boost;
+        px_boost = 1; px_g6.flags = PX_G6_KEEP; PX_BOOST_KEEP();
+        ok(gone && px_boost, "boost: a preset loaded switches it off, unless BOOST STAYS is on");
+        px_boost = 0; px_g6 = PX_G6_DEF; px_midi_map_clear();
+    }
 #endif
     printf("\n%s\n", failed ? "MIDI glue tests FAILED" : "all MIDI glue tests passed");
     return failed ? 1 : 0;

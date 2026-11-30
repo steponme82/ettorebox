@@ -1068,6 +1068,7 @@ static PXM_SMALL void ui_to_px(px_preset_t *pp)        /* ettorebox beta 55: a W
     const int aw = px_aw_ms(cur_preset, &PRESET) != 0u;
     if (aw && (!aw_live || aw_slot != cur_preset)) pp->on[PX_B_SFX] = 0;
     px_exp_auto(aw);
+    px_boost_apply(pp, cur_preset);                    /* (beta 56: the boost, the preset's level pushed up) */
 }
 #else
 static void ui_to_px(px_preset_t *pp) { *pp = PRESET; }
@@ -1079,6 +1080,7 @@ static uint32_t ui_hash(void)                          /* hash of the whole pres
     for (uint32_t i = 0; i < sizeof(PRESET); i++) h = (h ^ b[i]) * 16777619u;
 #if PX_OWN_FX
     h = (h ^ aw_live) * 16777619u;                     /* (beta 55: the WAH's AUTO OFF, heard or resting) */
+    h = (h ^ (px_boost ? 1u + px_boost_db(cur_preset) : 0u)) * 16777619u;   /* (beta 56: the boost and its amount) */
 #endif
     return h;
 }

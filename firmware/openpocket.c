@@ -235,6 +235,13 @@ static void lcd_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t rg
 /* palette (RGB565) matching the simulator: dark background + orange accent */
 enum { UI_BG=0x0841, UI_PANEL=0x18E3, UI_SEL=0xFB00, UI_ACC=0xFD20,
        UI_TXT=0xEF7D, UI_DIM=0x8410, UI_OK=0x4E6B, UI_OFF=0x2124 };
+#if PX_OWN_FX
+/* ettorebox beta 56: the background as a variable, dark red while the boost is on (ui.h ui_render), at a glance */
+#define UI_BG0 0x0841u
+#define UI_BOOST_BG 0x5800u
+static uint16_t ui_bg_now = UI_BG0;
+#define UI_BG ui_bg_now
+#endif
 
 /* write window + pixel stream (CS stays low between pixels) */
 static void lcd_win(uint32_t x, uint32_t y, uint32_t w, uint32_t h)

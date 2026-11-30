@@ -320,24 +320,47 @@ static char px_scn[PX_SC_N][PX_SCN_LEN], px_scn_saved[PX_SC_N][PX_SCN_LEN];
 static void px_scn_load(uint32_t slot);                /* (px_store.h: the slot's, from the copy in use) */
 /* ettorebox beta 56: the playing preset's scene record (px_scstore.h keeps one a preset, in a flash area of its own): each
  * scene's whole sound, the 12 blocks' models and settings (their on and off stay in px_sc's masks), each scene's switches'
- * jobs (PX_SR_SW bytes, ui.h), the preset's boost (0..12 dB, 0xFF: the default). flags: bit s, scene s's sound stored; bit
+ * jobs (PX_SR_SW bytes, ui.h). flags: bit s, scene s's sound stored; bit
  * 4 + s, scene s's switches set. Read at each preset load, written by SAVE (px_store.h st_commit) */
 /* ettorebox beta 56: the globals of the switches' page and the boost (px_store.h "OPG6", in each store copy's last 128 bytes):
  * the Chocolate's buttons A-D and the expression pedal by their Control Change numbers, the expression pedal's own travel
  * (heel, toe: 0..127), the boost's switch (0 none, 1 FOOT L, 2 FOOT R, 3..6 A..D), flags, the web editor's starting points
- * (4 slots, 0xFF none) */
-typedef struct { uint8_t choc[4], exp_cc, exp_lo, exp_hi, boost_sw, flags, start[4]; } px_g6_t;
+ * (4 slots, 0xFF none), and each preset's boost (dB + 1, 0..13: 0 is the default, PX_BOOST_DEF) */
+typedef struct { uint8_t choc[4], exp_cc, exp_lo, exp_hi, boost_sw, flags, start[4], boost[52]; } px_g6_t;
 #define PX_G6_KEEP 0x01u                               /* flags: the boost stays as it is from one preset to the next */
-static const px_g6_t PX_G6_DEF = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu} };
-static px_g6_t px_g6 = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu} };
+static const px_g6_t PX_G6_DEF = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu}, {0} };
+static px_g6_t px_g6 = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu}, {0} };
 static int px_g6_valid(const px_g6_t *g)
 {
     for (uint32_t i = 0; i < 4u; i++) if (g->choc[i] > 127u || (g->start[i] >= 52u && g->start[i] != 0xFFu)) return 0;
+    for (uint32_t i = 0; i < 52u; i++) if (g->boost[i] > 13u) return 0;
     return g->exp_cc <= 127u && g->exp_lo < g->exp_hi && g->exp_hi <= 127u && g->boost_sw <= 6u;
+}
+/* ettorebox beta 56: the boost, the preset's last fader pushed up: on or off for every preset (PX_G6_KEEP: it stays as it is
+ * from one preset to the next, else a preset loaded starts without it); its amount the preset's own, 0..12 dB (6 by default).
+ * The engine gets the GT's PRESET LVL raised by it (px_audio.h ui_to_px): the level the chain's very end already has (engine
+ * px_dsp.c patch_g, before the soft limiter), which glides (23 ms): no click */
+#define PX_BOOST_DEF 6u
+#define PX_BOOST_MAX 12u
+static uint8_t px_boost;
+static uint32_t px_boost_db(uint32_t slot) { const uint32_t b = slot < 52u ? px_g6.boost[slot] : 0u; return b ? b - 1u : PX_BOOST_DEF; }
+static PXM_SMALL uint32_t px_boost_level(uint32_t v, uint32_t db)   /* GT's PRESET LVL v (1..127) raised db dB, as patch_gain
+                                                        * steps: 1..19 2 dB a step from -47 dB, 20 and up 0.3 dB a step (50 = 0 dB) */
+{
+    if (!v || !db) return v;
+    int t = v < 20u ? -90 - (int)(20u - v) * 20 : ((int)v - 50) * 3;   /* (the level in tenths of a dB) */
+    t += (int)db * 10;
+    const int w = t >= -90 ? 50 + (t >= 0 ? (t + 1) / 3 : -((-t + 1) / 3)) : 20 - (-90 - t + 10) / 20;
+    return w > 127 ? 127u : w < 1 ? 1u : (uint32_t)w;
+}
+#define PX_BOOST_KEEP() ((px_g6.flags & PX_G6_KEEP) ? (void)0 : (void)(px_boost = 0))   /* (a preset loaded: PX_SC_LOAD) */
+static void px_boost_apply(px_preset_t *pp, uint32_t slot)   /* (px_audio.h ui_to_px: the engine's copy of slot's preset) */
+{
+    if (px_boost) pp->p[PX_B_GATE][PX_PATCH_LEVEL] = (uint8_t)px_boost_level(pp->p[PX_B_GATE][PX_PATCH_LEVEL], px_boost_db(slot));
 }
 #define PX_SR_SW 24u
 typedef struct {
-    uint8_t slot, flags, boost, spare;
+    uint8_t slot, flags, res[2];                        /* (res: 0xFF) */
     uint8_t snap[PX_SC_N][PX_NBLK][1u + PX_NPAR];       /* (each block: its model, then its settings) */
     uint8_t sw[PX_SC_N][PX_SR_SW];
     uint8_t crc[2];
@@ -345,8 +368,9 @@ typedef struct {
 static px_sr_t px_sr;
 static void px_sr_load(uint32_t slot);                 /* (px_scstore.h: the slot's, from the flash) */
 #define PX_SC_LOAD(i) (px_sc = px_sc_tab[(i) < 52u ? (i) : 0u], px_si = (uint16_t)px_si_get(i), px_scn_load(i), \
-                      px_midi_dual_sync(i), pxt_slot(st_tempo(i)), px_sr_load(i))   /* (51: its pedal; 53: its scenes' INPUT
-                                                   * steps; beta 55: its own tempo, if it has one; beta 56: its scene record) */
+                      px_midi_dual_sync(i), pxt_slot(st_tempo(i)), px_sr_load(i), PX_BOOST_KEEP())   /* (51: its pedal; 53:
+                                                   * its scenes' INPUT steps; beta 55: its own tempo, if it has one; beta 56: its
+                                                   * scene record, and the boost off unless it stays from one preset to the next) */
 static void px_scene_label(char *t, uint32_t n, int narrow)   /* scene n's name, else "SCENE 2" ("SC 2" where narrow) */
 {
     uint32_t i = 0;
@@ -453,6 +477,7 @@ static uint32_t mid_in_n;                              /* the musical messages r
 #define PXM_CC_NEXT 118u                               /* 117 is the expression pedal) 118 / 119 at 64 and up: the next / */
 #define PXM_CC_PREV 119u                               /* the previous preset, as the footswitches */
 #define PXM_CC_EXP 117u   /* test build 25: the expression pedal, 0..127 (engine/px_dsp.c px_exp: WHAMMY, AUTO WAH or volume) */
+#define PXM_CC_BOOST 69u  /* ettorebox beta 56: the boost, on at 64 and up (a number no setting uses: docs/MIDI.md) */
 static void px_midi_map_clear(void) { memset(mid_map, 0xFF, sizeof mid_map); }
 /* a number the pedal reads: its map, or one of the image's own (64, 116, 117, 118, 119) */
 static int px_midi_known(uint32_t cc)
