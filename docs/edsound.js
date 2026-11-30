@@ -231,8 +231,17 @@ function renderPath() {
 }
 
 // ---- the chain ----
+// Protocol 10 (ettorebox beta 56): drawn as the pedal's PLAY draws it, as Helix does. Two rows of six, the preset's order, a line
+// through them: from IN along the first row, down at its end, back along under it, down to the second row and along it to
+// OUT. Path B is a third row under its half, its blocks there and an empty piece of line in their place on path A, with a dot
+// where it splits off the line and a dot where it merges back (each opens path B's settings). Before protocol 10: one row
+let hxLast = null;                                  // (the last Helix layout drawn: its lines are drawn again on a resize)
 function renderTiles() {
   const box = $("tiles"), p = app.st.preset, had = box.contains(document.activeElement);
+  const hx = ten(), sec = hx && pth && pth.split !== null ? pth : null, half = sec ? Math.floor(sec.split / 6) : -1;
+  const rowA = [1, half === 0 ? 3 : 2], rowB = half === 0 ? 2 : half === 1 ? 3 : 0;   // (the grid rows: path A's halves, path B)
+  box.classList.toggle("helix", hx);
+  box.parentElement.classList.toggle("helix", hx);
   box.textContent = "";
   p.order.forEach((b, i) => {
     const B = blk(b), is = !!p.on[b], sel = b === app.focus;
@@ -254,14 +263,57 @@ function renderTiles() {
       else if (e.key === "Enter") { e.preventDefault(); $("type").focus(); }
     };
     tsel.onclick = (e) => { if (e.detail === 0) setFocus(b); };      // (a pointer's click is the end of startDrag)
+    t.dataset.i = String(i);
+    if (hx) {                                       // (its place on the grid; a block on path B leaves the line empty on path A)
+      const r = onB ? rowB : rowA[Math.floor(i / 6)];
+      t.style.gridArea = `${r} / ${i % 6 + 1}`; t.dataset.r = String(r); t.dataset.c = String(i % 6);
+      if (onB) box.append(h("i", { class: "hx-wire", "aria-hidden": "true", style: `grid-area:${rowA[Math.floor(i / 6)]} / ${i % 6 + 1}`, "data-r": String(rowA[Math.floor(i / 6)]), "data-c": String(i % 6) }));
+    }
     box.append(t);
   });
+  hxLast = hx ? { sec, half, rowA, rowB } : null;
+  if (hx) {
+    box.append(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+    box.lastChild.setAttribute("class", "hx-lines"); box.lastChild.setAttribute("aria-hidden", "true");
+    if (sec) for (const k of [0, 1]) box.append(h("button", { type: "button", class: "hx-dot", "data-k": String(k),
+      "aria-label": k ? "Path B's merge: its settings" : "Path B's split: its settings", title: k ? "Path B merges here" : "Path B splits here",
+      onclick: () => { const f = document.querySelector(`#pathb select[aria-label="${k ? "Path B merges after" : "Path B splits before"}"]`); if (f) { f.scrollIntoView({ block: "nearest" }); f.focus(); } } }));
+    requestAnimationFrame(drawLines);
+  }
   if (had) box.querySelector(".tile.sel .tsel")?.focus();
   renderShares();
 }
+// the Helix layout's lines, measured from the grid as laid out (an SVG under the tiles), and path B's two dots on them
+function drawLines() {
+  const box = $("tiles"), svg = box.querySelector("svg.hx-lines"), L = hxLast;
+  if (!svg || !L) return;
+  const R = box.getBoundingClientRect(), W = R.width, H = R.height;
+  if (!W || !H) return;
+  const rel = (el) => { const r = el.getBoundingClientRect(); return { l: r.left - R.left, r: r.right - R.left, t: r.top - R.top, b: r.bottom - R.top }; };
+  const at = (r, c) => box.querySelector(`[data-r="${r}"]${c === undefined ? "" : `[data-c="${c}"]`}`);
+  const rowY = (r) => { const e = at(r); if (!e) return 0; const q = rel(e); return (q.t + q.b) / 2; };
+  const colEdge = (c, right) => { const e = at(L.rowA[0], c) || at(L.rowA[1], c); if (!e) return 0; const q = rel(e); return right ? q.r : q.l; };
+  const ya0 = rowY(L.rowA[0]), ya1 = rowY(L.rowA[1]);
+  const above = at(L.rowA[1] - 1), top1 = at(L.rowA[1]) ? rel(at(L.rowA[1])).t : ya1;
+  const yr = above ? (rel(above).b + top1) / 2 : (ya0 + ya1) / 2;   // (the line back, between the second row and what is above it)
+  const xl = 1, xr = W - 1;
+  let d = `M${xl} ${ya0}H${xr}V${yr}H${xl}V${ya1}H${xr}`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", String(W)); svg.setAttribute("height", String(H));
+  svg.textContent = "";
+  const path = (dd, cls) => { const e = document.createElementNS("http://www.w3.org/2000/svg", "path"); e.setAttribute("d", dd); if (cls) e.setAttribute("class", cls); svg.append(e); };
+  if (L.sec) {
+    const sp = L.sec.split, mg = L.sec.merge, ya = L.half ? ya1 : ya0, yb = rowY(L.rowB);
+    const sx = sp % 6 ? (colEdge(sp % 6 - 1, true) + colEdge(sp % 6, false)) / 2 : xl + 1;
+    const mx = (mg - 1) % 6 === 5 ? xr - 1 : (colEdge((mg - 1) % 6, true) + colEdge(mg % 6, false)) / 2;
+    path(`M${sx} ${ya}V${yb}H${mx}V${ya}`, "b");
+    for (const dot of box.querySelectorAll(".hx-dot")) { const x = +dot.dataset.k ? mx : sx; dot.style.left = `${x}px`; dot.style.top = `${ya}px`; }
+  }
+  path(d);
+}
+new ResizeObserver(() => { if (hxLast) drawLines(); }).observe(document.getElementById("tiles") || document.body);
 function renderShares() {
   const prof = app.ping && app.ping.prof;
-  for (const t of $("tiles").children) {
+  for (const t of $("tiles").querySelectorAll(".tile")) {
     const v = prof ? prof[+t.dataset.b] || 0 : 0;
     t.querySelector(".share").style.width = `${Math.min(100, v * 2)}%`;
     t.title = prof && v ? `${blk(+t.dataset.b).name}: ${v} % of the processor` : "";
@@ -289,7 +341,7 @@ function startDrag(e, el, b) {
     place(ev);
     // the tile under the pointer: the dragged block takes its place
     let best = -1, bd = 1e9;
-    [...$("tiles").children].forEach((t, i) => { const r = t.getBoundingClientRect(); const d = Math.hypot(ev.clientX - (r.left + r.width / 2), ev.clientY - (r.top + r.height / 2)); if (d < bd) { bd = d; best = i; } });
+    $("tiles").querySelectorAll(".tile").forEach((t) => { const r = t.getBoundingClientRect(); const d = Math.hypot(ev.clientX - (r.left + r.width / 2), ev.clientY - (r.top + r.height / 2)); if (d < bd) { bd = d; best = +t.dataset.i; } });
     const cur = order.indexOf(b);
     if (best >= 0 && best !== cur) { order.splice(cur, 1); order.splice(best, 0, b); app.st.preset.order = [...order]; renderTiles(); }
   };
@@ -541,7 +593,7 @@ export function initSound() {
       { label: "Move to…", run: () => moveTo(s) },
       { label: "Export", run: () => exportOne(s) },
       "-",
-      { label: "Back to factory", run: () => restoreFactory(s), danger: true, disabled: !app.slots[s].saved, why: "This is already the factory preset." },
+      { label: ten() ? "Clear" : "Back to factory", run: () => restoreFactory(s), danger: true, disabled: !app.slots[s].saved, why: ten() ? "This place is already free." : "This is already the factory preset." },
     ]);
   };
   // a block lifted with a finger: the page stays still under it

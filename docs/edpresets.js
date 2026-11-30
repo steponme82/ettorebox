@@ -124,10 +124,13 @@ export function revert() {
 }
 
 // the 52 slots as a list to pick from; `what(slot)` says what happens to the one picked
-const slotItems = (skip) => app.slots.map((s) => ({ value: s.slot, n: slotName(s.slot), name: s.name, tag: s.saved ? "Yours" : "Factory", disabled: s.slot === skip, why: "This is the preset itself." }));
+// (ettorebox beta 56, protocol 10: no factory presets; a place never saved is free, USER nn, a plain starting sound)
+const freeWord = () => (app.ed && app.ed.hasScenes10 ? "Free" : "Factory");
+const slotItems = (skip) => app.slots.map((s) => ({ value: s.slot, n: slotName(s.slot), name: s.name, tag: s.saved ? "Yours" : freeWord(), disabled: s.slot === skip, why: "This is the preset itself." }));
 function replaces(slot, verb) {
   const s = app.slots[slot];
   if (s.saved) return { text: `${slotName(slot)} holds your preset ${s.name}. It is replaced; Undo brings it back.`, confirm: `Replace ${slotName(slot)} ${s.name}`, danger: true };
+  if (app.ed && app.ed.hasScenes10) return { text: `${slotName(slot)} is free (${s.name}, a plain starting sound).`, confirm: `${verb} ${slotName(slot)}` };
   return { text: `${slotName(slot)} holds the factory preset ${s.name}. "Back to factory" brings that one back at any time.`, confirm: `${verb} ${slotName(slot)}` };
 }
 export async function saveAs() {
@@ -237,7 +240,7 @@ async function newFrom() {
   if (!free) { say("No free place: every preset is one of yours.", "err"); return; }
   const from = await pickDialog({ title: "New preset from…", intro: `It is copied into ${slotName(free.slot)}, the first free place, with its scenes, and loaded.`,
     items: st.map((x) => ({ value: x, n: slotName(x), name: app.slots[x].name, tag: "Start" })), initial: st[0], searchable: false,
-    consequence: () => ({ text: `${slotName(free.slot)} holds the factory preset ${free.name}: it is replaced.`, confirm: `New in ${slotName(free.slot)}` }) });
+    consequence: () => ({ text: `${slotName(free.slot)} is free (${free.name}): the new preset takes it.`, confirm: `New in ${slotName(free.slot)}` }) });
   if (from !== null) await copy10(from, free.slot, true);
 }
 
@@ -293,12 +296,15 @@ export async function rename(slot) {
   });
 }
 export async function restoreFactory(slot) {
-  const s = app.slots[slot];
-  if (!(await confirmDialog({ title: `Put ${slotName(slot)} back to its factory preset?`, body: `Your preset ${s.name} leaves preset ${slotName(slot)}. Undo brings it back.`, confirm: "Back to factory", danger: true }))) return;
-  await task("Restoring", async () => {
+  const s = app.slots[slot], ten10 = !!(app.ed && app.ed.hasScenes10);   // (protocol 10: no factory preset, the place is freed)
+  if (!(await confirmDialog({ title: ten10 ? `Clear ${slotName(slot)}?` : `Put ${slotName(slot)} back to its factory preset?`,
+    body: `Your preset ${s.name} leaves preset ${slotName(slot)}${ten10 ? `, with its scenes: the place is free again (USER ${slotName(slot)}, a plain starting sound)` : ""}. Undo brings it back${ten10 ? ", without its scenes" : ""}.`,
+    confirm: ten10 ? "Clear it" : "Back to factory", danger: true }))) return;
+  await task(ten10 ? "Clearing" : "Restoring", async () => {
     await setCompare(false);
     const restore = await writeSlots([{ slot, preset: null }], "reload");
-    return { text: `Preset ${slotName(slot)} is the factory ${app.slots[slot].name} again.`, action: undo("the factory restore", restore) };
+    return { text: ten10 ? `Preset ${slotName(slot)} is free again.` : `Preset ${slotName(slot)} is the factory ${app.slots[slot].name} again.`,
+      action: undo(ten10 ? "the clearing" : "the factory restore", restore) };
   });
 }
 
@@ -393,7 +399,7 @@ function rowMenu(slot, anchor) {
     { label: "Export", run: () => exportOne(slot) },
     ten() && globalsNow() && { label: isStart(slot) ? "Not a starting point" : "Starting point", run: () => toggleStart(slot) },
     "-",
-    { label: "Back to factory", run: () => restoreFactory(slot), danger: true, disabled: !s.saved, why: "This is already the factory preset." },
+    { label: ten() ? "Clear" : "Back to factory", run: () => restoreFactory(slot), danger: true, disabled: !s.saved, why: ten() ? "This place is already free." : "This is already the factory preset." },
   ]);
 }
 
@@ -421,7 +427,7 @@ export function renderList() {
   for (const b of $("pfilter").children) {
     b.setAttribute("aria-pressed", b.dataset.f === filter ? "true" : "false");
     if (b.dataset.f === "user") b.textContent = `Yours ${mine}`;
-    if (b.dataset.f === "factory") b.textContent = `Factory ${app.slots.length - mine}`;
+    if (b.dataset.f === "factory") b.textContent = `${freeWord()} ${app.slots.length - mine}`;
   }
 }
 const reveal = (slot) => { const r = $(`ps${slot}`); if (r) r.scrollIntoView({ block: "nearest" }); };
