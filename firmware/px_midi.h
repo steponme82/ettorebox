@@ -771,7 +771,7 @@ static void px_path_get(px_path_t *pt)                 /* (the engine's, px_audi
     pt->sp = px_sr.path[0]; pt->mg = px_sr.path[1]; pt->bm = (uint16_t)px_path_bm();
     pt->ga = px_path_gain(px_path_lvl(0)); pt->gb = px_path_gain(px_path_lvl(1));
 }
-static void px_path_clear(void) { px_sr.path[0] = px_sr.path[1] = 0xFFu; px_sr.path[2] = px_sr.path[3] = 0; px_sr.path[4] = px_sr.path[5] = (uint8_t)PX_PL_DEF; }
+static void px_path_clear(void) { memset(px_sr.path, 0xFF, sizeof px_sr.path); }   /* (as a blank record: none, the levels 0 dB) */
 /* ettorebox beta 56: each scene's switches, in place of the controls learned (px_sr.sw[scene], PX_SR_SW bytes; px_sr.flags bit
  * 4 + s: scene s has its own). Six switches, 3 bytes each: the pedal's FOOT L and FOOT R (in PLAY's SWITCHES view) and the
  * Chocolate's A-D (px_g6.choc; a tap: held 0.6 s, A-D recall scenes 1-4 in every preset, px_midi_io.h). Byte 0: the job (its

@@ -129,7 +129,7 @@ let s = sim(["--dump", flash1]);
 await s.ready;
 let ed = new Editor(s.access);
 const info = await ed.connect();
-ok(info && info.proto === (FX ? 9 : 4) && info.version === (FX ? "v39 FX10" : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
+ok(info && info.proto === (FX ? 10 : 4) && info.version === (FX ? "v39 FX11" : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
 ok(info && info.nblk === 12 && info.npar === 5 && info.nslot === 52 && info.nameMax === 13, "INFO: 12 blocks, 5 parameters, 52 slots, names of 13");
 const t0 = Date.now();
 const cat = await ed.catalog();
@@ -458,8 +458,8 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const eq = cat.blocks.findIndex((b) => b.label === "EQ"), dly = cat.blocks.findIndex((b) => b.label === "DLY");
-  ok(inf.proto === 9 && ed.hasPresetLearn && ed.hasScenes && ed.hasInputPerPreset,
-     "protocol 6 (7 since test build 51, 8 since 53, 9 since beta 55): a preset's own controls, scenes, MAP's settings bytes, the preset's input");
+  ok(inf.proto === 10 && !ed.hasPresetLearn && ed.hasScenes && ed.hasScenes10 && ed.hasInputPerPreset,
+     "protocol 10 (ettorebox beta 56): scenes with their sounds and switches, MAP's settings bytes, the preset's input; nothing learned (6 to 9: a preset's own controls)");
   // MAP: GUITAR TONE and PICKUP, PLAY VIEW, SCENE+SWITCH, SCENE FOOTSW
   let m = await ed.pedalMap();
   ok(m.rc === 0 && m.more && m.more.tone === 0 && m.more.pickup === 0 && m.more.view === 0 && !m.more.sceneWins && !m.more.feetPresets,
@@ -511,6 +511,60 @@ if (FX) {
   ok(pl.rc === 0 && pl.slot === slot && pl.used === 0 && !pl.entries.length, "PL (beta 56): none in a preset, nothing learned");
   pl = await ed.presetPut(slot, { ...presetEntry(30, { kind: "param", b: eq, k: 0 }, MAP_PRESS), lo: 20, hi: 80 });
   ok(pl.rc === 1 && pl.used === 0 && !pl.entries.length, "PL (beta 56): a control sent is refused, none kept");
+  // ---- protocol 10 (ettorebox beta 56): the boost in STATE, GLOBALS, PATH, each scene's sound and switches ----
+  {
+    let st0 = await ed.state();
+    ok(st0.boost && st0.boost.on === false && st0.boost.db === 6, "STATE (protocol 10): the boost off, this preset's +6 dB");
+    let g = await ed.globals();
+    ok(g.rc === 0 && g.choc.join() === "1,2,3,4" && g.expCc === 117 && g.expHeel === 0 && g.expToe === 127 && g.boostSw === 0 && !g.boostStays &&
+       g.start.every((x) => x === null) && g.boostDb.every((d) => d === 6) && !g.boostOn,
+       "GLOBALS: the Chocolate on CC 1-4, the pedal on CC 117 from 0 to 127, no boost switch, the boost +6 dB everywhere and off");
+    const bd = [...g.boostDb]; bd[slot] = 9;
+    g = await ed.setGlobals({ ...g, choc: [20, null, 3, 4], boostSw: 3, boostStays: true, boostDb: bd, boostRaw: null, boostOn: true, start: [slot, null, null, null] });
+    st0 = await ed.state();
+    ok(g.rc === 0 && g.choc[0] === 20 && g.choc[1] === null && g.boostSw === 3 && g.boostStays && g.boostDb[slot] === 9 && g.boostOn && g.start[0] === slot &&
+       st0.boost.on && st0.boost.db === 9, "GLOBALS: A on CC 20, B off, the boost on A, it stays, this preset +9 dB, on; a starting point; STATE says so");
+    const bad = await ed.setGlobals({ ...g, expHeel: 50, expToe: 50 });
+    ok(bad.rc === 1 && bad.expToe === 127, "GLOBALS: the heel and the toe the same: refused, the ones set kept");
+    g = await ed.setGlobals({ ...g, choc: [1, 2, 3, 4], boostOn: false });
+    // PATH: the parallel section
+    let pt = await ed.path();
+    ok(pt.rc === 0 && pt.split === null, "PATH: none to begin with");
+    const ord = st0.preset.order, cd = ord.indexOf(dly);
+    const half = Math.floor(cd / 6) * 6, mg = Math.min(cd + 2, half + 6);
+    pt = await ed.setPath({ split: cd, merge: mg, blocksB: 1 << dly, levelA: 28, levelB: 31 });
+    ok(pt.rc === 0 && pt.split === cd && pt.merge === mg && pt.blocksB === 1 << dly && pt.levelA === 28 && pt.levelB === 31 && (await ed.state()).dirty,
+       "PATH: the delay on path B, path A -3 dB: set, a change until SAVE");
+    const across = await ed.setPath({ split: 5, merge: 7, blocksB: 0, levelA: 31, levelB: 31 });
+    ok(across.rc === 1 && across.split === cd, "PATH: a section across the two halves is refused, the one set kept");
+    const amp = cat.blocks.findIndex((b) => b.label === "AMP");
+    pt = await ed.setPath({ split: cd, merge: mg, blocksB: 1 << dly | 1 << amp, levelA: 28, levelB: 31 });
+    ok(pt.blocksB === 1 << dly, "PATH: never the AMP on path B");
+    // SCENE: the scenes' sounds and switches
+    let s10 = await ed.scenes();
+    ok(s10.rc === 0 && Array.isArray(s10.sounds) && s10.sounds.length === 4 && s10.sounds[s10.cur] && s10.sounds[s10.cur].length === 12 &&
+       Array.isArray(s10.switches), "SCENE (protocol 10): the scenes' sounds (the one playing as it plays) and their switches");
+    const rev = cat.blocks.findIndex((b) => b.label === "REV"), here = s10.cur, other = (here + 1) % 4;
+    const snd = s10.sounds[here].map((x) => ({ type: x.type, p: [...x.p] }));
+    snd[rev].type = (snd[rev].type + 1) % cat.blocks[rev].types.length;
+    s10 = await ed.sceneSound(other, snd);
+    ok(s10.rc === 0 && s10.sounds[other] && s10.sounds[other][rev].type === snd[rev].type && (s10.set >> other & 1),
+       "SCENE 7: another scene's sound set (another REVERB model), the scene stored");
+    const sw = { sw: [{ job: 1, block: dly, a: 0, b: 0 }, { job: 2, block: rev, a: 0, b: 1 }, { job: 3, block: 0, a: here, b: 0 }, { job: 4, block: 0, a: 0, b: 0 },
+      { job: 0, block: 0, a: 0, b: 0 }, { job: 6, block: 0, a: 0, b: 0 }], exp: { job: 2, block: dly, k: 2, dual: true, heel: 20, toe: 80 } };
+    s10 = await ed.sceneSwitches(other, sw);
+    const back = s10.switches[other];
+    ok(s10.rc === 0 && back && back.sw[0].job === 1 && back.sw[0].block === dly && back.sw[1].job === 2 && back.sw[1].b === 1 && back.sw[2].a === here &&
+       back.sw[3].job === 4 && back.sw[5].job === 6 && back.exp.job === 2 && back.exp.k === 2 && back.exp.dual && back.exp.heel === 20 && back.exp.toe === 80,
+       "SCENE 8: another scene's switches set: FOOT L on DELAY, FOOT R REVERB's two models, A to a scene, B TAP, D PREV, the pedal on DELAY's third setting, two jobs");
+    s10 = await ed.sceneRecall(other);
+    const st1 = await ed.state();
+    ok(s10.cur === other && st1.preset.type[rev] === snd[rev].type, "SCENE: recalled, its own sound plays (its REVERB model)");
+    s10 = await ed.sceneRecall(here);
+    ok((await ed.state()).preset.type[rev] !== snd[rev].type, "SCENE: back to the first, its sound back");
+    for (const n of [other, here]) await ed.sceneForget(n);   // (as the scenes' tests below begin: none stored)
+    await ed.setPath({ split: null });
+  }
   // SCENE
   const onNow = async () => (await ed.state()).preset.on;
   const maskNow = async () => (await onNow()).reduce((a, v, b) => a | (v ? 1 << b : 0), 0);
@@ -614,7 +668,7 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const B_DLY = 9, B_MOD = 8;
-  ok(inf.proto === 9 && ed.hasTempo && inf.version === "v39 FX10", "protocol 9 (beta 55): note values and the tempo, INFO v39 FX10 (the WAH's AUTO OFF)");
+  ok(inf.proto === 10 && ed.hasTempo && inf.version === "v39 FX11", "protocol 9 (beta 55): note values and the tempo, INFO v39 FX11 (beta 56)");
   let st = await ed.state();
   ok(st.tempo === 120 && st.own === 0 && st.preset.tempo === 0, "STATE: 120 BPM playing, the preset has none of its own");
   ok(await ed.setParam(B_DLY, 0, 105) === 105 && await ed.setParam(B_DLY, 0, 111) === 108, "SET: TIME 1/8. (105); past 1/2 (111), 1/2 (108)");

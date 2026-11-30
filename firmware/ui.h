@@ -847,6 +847,13 @@ static void sc_snap_put(uint32_t n)
     px_snap_of(&PRESET, &px_sr.snap[n][0][0]);
     px_sr.flags |= (uint8_t)(1u << n);
 }
+static void sc_snap_put_from(uint32_t n, const uint8_t *q)   /* (protocol 10: a scene's sound from the editor, as px_snap_of keeps it) */
+{
+    uint8_t *const d = &px_sr.snap[n][0][0];
+    memcpy(d, q, PX_SNAP_LEN);
+    d[PX_B_GATE * (1u + PX_NPAR) + 1u + PX_GT_TONE] = 0; d[PX_B_GATE * (1u + PX_NPAR) + 1u + PX_GT_INPUT] = 0;
+    px_sr.flags |= (uint8_t)(1u << n);
+}
 static void sc_snap_get(uint32_t n)
 {
     const uint8_t *s = &px_sr.snap[n][0][0];
