@@ -6,6 +6,7 @@ import { app, $, h, icon, on, emit, slotName, say, task, act, busy, confirmDialo
   fileSafe, blk, typeOf, blockIndex, plural, dropTarget } from "./edcore.js";
 import { presetToJSON, presetFromJSON, filePresets, parsePresetFile, clonePreset, cleanName } from "./pxedit.js";
 import { knobIndex } from "./pxlib.js";
+import { globalsNow, loadGlobals } from "./edmidi.js";
 
 // ---- reading the pedal ----
 export async function refreshState() { app.st = await app.ed.state(); emit("state", {}); }
@@ -137,7 +138,110 @@ export async function saveAs() {
   });
   if (to !== null) await save(to);
 }
+// ---- ettorebox beta 56 (editor protocol 10): a preset copied or moved with all it keeps ----
+// Beside a preset the pedal keeps its scenes (their sounds, switches, names, tones and INPUT steps), path B and its boost's
+// amount. A copy is the pedal's own: the preset loaded, then saved into the other place (SAVE takes all of it along). A move
+// shifts the presets between by one place the same way, the moved one held here meanwhile (pxedit.js wholeOf / putWhole). The
+// starting points (GLOBALS) follow a move. These load presets on the pedal: the one playing is saved first, or its changes
+// dropped, as loading another one asks.
+const ten = () => !!(app.ed && app.ed.hasScenes10);
+async function settle(what) {
+  await setCompare(false);
+  if (!app.st.dirty) return true;
+  const r = await confirmDialog({ title: `Save the changes to ${app.st.preset.name}?`,
+    body: `${label(app.st.slot)} has changes that are not saved. ${what} loads presets on the pedal, which drops them.`,
+    confirm: "Save first", other: { label: "Drop the changes", value: "drop" } });
+  if (r === false) return false;
+  if (r === true && !(await save())) return false;
+  return true;
+}
+async function afterSlots(slots) { await refreshSlots(); await refreshBank(slots); await refreshState(); }
+// GLOBALS changed by fn (a copy: the boost's amounts, the starting points), the boost as it is now
+async function globalsWith(fn) {
+  const g = await app.ed.globals(), n = fn({ ...g, boostDb: [...g.boostDb], start: [...g.start] });
+  const r = await app.ed.setGlobals({ ...n, boostRaw: null, boostOn: app.st && app.st.boost ? app.st.boost.on : g.boostOn });
+  if (r.rc) throw new Error("the pedal could not write its settings");
+  await loadGlobals();
+}
+// all a slot keeps, read by loading it (null: its factory preset)
+async function wholeAt(slot) {
+  if (!app.slots[slot].saved) return null;
+  const back = app.st.slot;
+  await app.ed.select(slot);
+  const w = await app.ed.wholeOf();
+  await app.ed.select(back);
+  return w;
+}
+async function putWholeAt(slot, w) {
+  const back = app.st.slot;
+  if (!w) { await writeSlots([{ slot, preset: null }], "keep"); return; }
+  await app.ed.select(slot);
+  await app.ed.putWhole(w);
+  if (await app.ed.save(slot)) throw new Error("the pedal could not write its memory");
+  await globalsWith((g) => { g.boostDb[slot] = w.boostDb; return g; });
+  await app.ed.select(back);
+  await afterSlots([slot]);
+}
+async function copy10(from, to, go = false) {
+  if (!(await settle("Copying"))) return false;
+  const back = app.st.slot, name = app.slots[from].name;
+  const held = await wholeAt(to);
+  return task("Copying", async () => {
+    await app.ed.select(from);
+    if (await app.ed.save(to)) throw new Error("the pedal could not write its memory");
+    if (!go) await app.ed.select(back);
+    await afterSlots([to]);
+    return { text: `${name} is also preset ${slotName(to)} now, with its scenes.`,
+      action: { label: "Undo", run: () => task(`Undoing the copy to ${slotName(to)}`, async () => { await putWholeAt(to, held); return `Undone: the copy to ${slotName(to)}.`; }) } };
+  });
+}
+const movedTo = (x, from, to) => (x === from ? to : from < to ? (x > from && x <= to ? x - 1 : x) : (x >= to && x < from ? x + 1 : x));
+function move10(from, to) {
+  return task("Moving", async () => {
+    const back = app.st.slot, step = from < to ? 1 : -1, lo = Math.min(from, to), hi = Math.max(from, to);
+    await app.ed.select(from);
+    const held = await app.ed.wholeOf();
+    for (let s = from; s !== to; s += step) {      // each one between takes the next place over (its scenes, its boost along)
+      await app.ed.select(s + step);
+      if (await app.ed.save(s)) throw new Error("the pedal could not write its memory");
+    }
+    await app.ed.select(to);
+    await app.ed.putWhole(held);
+    if (await app.ed.save(to)) throw new Error("the pedal could not write its memory");
+    await globalsWith((g) => { g.boostDb[to] = held.boostDb; g.start = g.start.map((x) => (x === null ? null : movedTo(x, from, to))); return g; });
+    await app.ed.select(movedTo(back, from, to));   // (the preset playing stays the one playing, in its new place)
+    await afterSlots(Array.from({ length: hi - lo + 1 }, (_, i) => lo + i));
+    return { text: `${held.preset.name} is preset ${slotName(to)} now, with its scenes.`, action: { label: "Undo", run: () => movePreset(to, from) } };
+  });
+}
+// the starting points: up to 4 presets marked as a base, kept by the pedal (GLOBALS); "New…" copies one into the first free place
+const starts = () => { const g = globalsNow(); return g ? g.start.filter((x) => x !== null) : []; };
+export const isStart = (slot) => starts().includes(slot);
+async function toggleStart(slot) {
+  const was = isStart(slot);
+  if (!was && starts().length >= 4) { say("The pedal keeps 4 starting points: take one off first.", "err"); return; }
+  await act(async () => {
+    await globalsWith((g) => { if (was) g.start = g.start.map((x) => (x === slot ? null : x)); else g.start[g.start.indexOf(null)] = slot; return g; });
+    renderList();
+    say(was ? `${label(slot)} is no longer a starting point.` : `${label(slot)} is a starting point: New… starts from it.`, "ok");
+  });
+}
+async function newFrom() {
+  const st = starts(), free = app.slots.find((s) => !s.saved);
+  if (!st.length) { say("No starting point yet: in a preset's menu, choose Starting point.", "err"); return; }
+  if (!free) { say("No free place: every preset is one of yours.", "err"); return; }
+  const from = await pickDialog({ title: "New preset from…", intro: `It is copied into ${slotName(free.slot)}, the first free place, with its scenes, and loaded.`,
+    items: st.map((x) => ({ value: x, n: slotName(x), name: app.slots[x].name, tag: "Start" })), initial: st[0], searchable: false,
+    consequence: () => ({ text: `${slotName(free.slot)} holds the factory preset ${free.name}: it is replaced.`, confirm: `New in ${slotName(free.slot)}` }) });
+  if (from !== null) await copy10(from, free.slot, true);
+}
+
 export async function duplicate(from) {
+  if (ten()) {
+    const to = await pickDialog({ title: `Copy ${label(from)} to…`, intro: "The copy, with its scenes, takes the place of the preset you choose.", items: slotItems(from), initial: null, consequence: (it) => replaces(it.value, "Copy to") });
+    if (to !== null) await copy10(from, to);
+    return;
+  }
   const src = await entry(from);
   const to = await pickDialog({ title: `Copy ${label(from)} to…`, intro: "The copy takes the place of the preset you choose.", items: slotItems(from), initial: null, consequence: (it) => replaces(it.value, "Copy to") });
   if (to === null) return;
@@ -149,6 +253,7 @@ export async function duplicate(from) {
 // the preset of `from` takes place `to`; the ones between move one place, as in any list
 export function movePreset(from, to) {
   if (from === to || to < 0 || to >= app.slots.length) return undefined;
+  if (ten()) return settle("Moving").then((ok) => (ok ? move10(from, to) : false));
   return task("Moving", async () => {
     await setCompare(false);
     const lo = Math.min(from, to), hi = Math.max(from, to), step = from < to ? 1 : -1;
@@ -281,6 +386,7 @@ function rowMenu(slot, anchor) {
     { label: "Move up", run: () => movePreset(slot, slot - 1), disabled: slot === 0 },
     { label: "Move down", run: () => movePreset(slot, slot + 1), disabled: slot === app.slots.length - 1 },
     { label: "Export", run: () => exportOne(slot) },
+    ten() && globalsNow() && { label: isStart(slot) ? "Not a starting point" : "Starting point", run: () => toggleStart(slot) },
     "-",
     { label: "Back to factory", run: () => restoreFactory(slot), danger: true, disabled: !s.saved, why: "This is already the factory preset." },
   ]);
@@ -296,7 +402,7 @@ export function renderList() {
       h("span", { class: "n", text: slotName(s.slot) }),
       h("span", { class: "nm", text: cur ? app.st.preset.name : s.name }),
       h("span", { class: "sum", text: cur && app.st.dirty ? "Edited, not saved" : e ? summary(cur ? { preset: app.st.preset } : e) : "" }),
-      s.saved && h("span", { class: "tag", text: "Yours" }),
+      (s.saved || isStart(s.slot)) && h("span", { class: "tag", text: s.saved && isStart(s.slot) ? "Yours · start" : s.saved ? "Yours" : "Start" }),
       h("button", { type: "button", class: "more", tabIndex: -1, "aria-label": `Actions for ${slotName(s.slot)} ${s.name}`, "aria-haspopup": "menu",
         onclick: (ev) => { ev.stopPropagation(); rowMenu(s.slot, ev.currentTarget); } }, icon("more")));
     row.onclick = () => { active = s.slot; selectPreset(s.slot); };
@@ -343,6 +449,9 @@ export function initPresets() {
   };
   $("list").onfocus = () => { if (active < 0 && app.st) { active = app.st.slot; renderList(); } };
   $("expall").onclick = exportAll;
+  $("pnew").onclick = () => newFrom();
+  on("conn", () => { $("pnew").hidden = !(app.conn === "ready" && ten()); });
+  on("globals", renderList);                    // (the starting points' tags)
   // (Import is the file input's label, editor.html: a tap opens the picker itself; the keyboard opens it from here)
   $("imp").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
   $("file").onchange = () => {

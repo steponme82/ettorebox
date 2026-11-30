@@ -527,6 +527,16 @@ if (FX) {
     const bad = await ed.setGlobals({ ...g, expHeel: 50, expToe: 50 });
     ok(bad.rc === 1 && bad.expToe === 127, "GLOBALS: the heel and the toe the same: refused, the ones set kept");
     g = await ed.setGlobals({ ...g, choc: [1, 2, 3, 4], boostOn: false });
+    g = await ed.boost(true);
+    ok(g.rc === 0 && g.boostOn && g.choc.join() === "1,2,3,4" && (await ed.state()).boost.on, "GLOBALS, one byte: the boost on alone (the LIVE page's BOOST)");
+    {
+      let pushed = null;
+      ok(await ed.watch(true) > 0, "WATCH: on");
+      ed.onState = (x) => { pushed = x; };
+      s.cc(69, 0); await sleep(150);
+      ok(pushed && pushed.boost && !pushed.boost.on, "CC 69 from a controller: the boost off, the change pushed (protocol 10)");
+      ed.onState = null;
+    }
     // PATH: the parallel section
     let pt = await ed.path();
     ok(pt.rc === 0 && pt.split === null, "PATH: none to begin with");
@@ -562,8 +572,40 @@ if (FX) {
     ok(s10.cur === other && st1.preset.type[rev] === snd[rev].type, "SCENE: recalled, its own sound plays (its REVERB model)");
     s10 = await ed.sceneRecall(here);
     ok((await ed.state()).preset.type[rev] !== snd[rev].type, "SCENE: back to the first, its sound back");
+    // a scene not stored yet given its own switches: recalled, it keeps them (else it takes the switches of the one left)
+    const third = (here + 2) % 4, tap = { sw: [{ job: 4, block: 0, a: 0, b: 0 }], exp: { job: 1, block: 0, k: 0, dual: false, heel: 0, toe: 100 } };
+    s10 = await ed.sceneSwitches(third, tap);
+    ok(s10.rc === 0 && !(s10.set >> third & 1) && s10.switches[third] && s10.switches[third].sw[0].job === 4, "SCENE 8: a scene not stored given its own switches (FOOT L TAP)");
+    s10 = await ed.sceneRecall(third);
+    ok(s10.cur === third && s10.switches[third] && s10.switches[third].sw[0].job === 4 && s10.switches[third].exp.job === 1,
+       "SCENE: that scene recalled keeps its own switches, not the ones of the scene left");
+    s10 = await ed.sceneRecall(here);
+    s10 = await ed.sceneForget(third);
+    ok(!(s10.set >> third & 1) && s10.switches[third] === null && s10.sounds[third] === null, "SCENE: forgotten, its sound and its switches go too");
     for (const n of [other, here]) await ed.sceneForget(n);   // (as the scenes' tests below begin: none stored)
     await ed.setPath({ split: null });
+    // wholeOf / putWhole (moving a preset, docs/edpresets.js): a preset with scenes of its own, path B and switches, read whole,
+    // put on another preset playing and saved there, reads back the same
+    {
+      const home = (await ed.state()).slot, a0 = (home + 5) % 52, b0 = (home + 3) % 52;
+      await ed.select(a0);
+      await ed.sceneName(1, "JZ");
+      await ed.sceneSound(1, snd);
+      await ed.sceneSwitches(1, sw);
+      await ed.sceneTone(2, 3);
+      await ed.setPath({ split: cd, merge: mg, blocksB: 1 << dly, levelA: 28, levelB: 33 });
+      ok(await ed.save(a0) === 0, "SAVE: a preset with two scenes of their own, a name, switches and path B");
+      const w = await ed.wholeOf();
+      ok(await ed.select(b0) !== undefined && (await ed.state()).slot === b0, "SELECT another preset");
+      await ed.putWhole(w);
+      ok(await ed.save(b0) === 0, "putWhole on it, then SAVE");
+      await ed.select(a0); await ed.select(b0);
+      const v = await ed.wholeOf(), key = (x) => JSON.stringify([x.preset, x.sc.cur, x.sc.set, x.sc.masks, x.sc.names, x.sc.tones, x.sc.steps, x.sc.flags, x.sc.sounds, x.sc.switches,
+        x.path.split, x.path.merge, x.path.blocksB, x.path.levelA, x.path.levelB]);
+      ok(key(v) === key(w), "wholeOf after putWhole and SAVE into another slot: the same sound, scenes, names, tones, sounds, switches and path B");
+      await ed.select(home);
+      await ed.slotPut(b0, null, false); await ed.slotPut(a0, null, true);   // (both back to their factory presets)
+    }
   }
   // SCENE
   const onNow = async () => (await ed.state()).preset.on;

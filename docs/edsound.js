@@ -2,11 +2,12 @@
 // OpenPocket web editor: the current sound. Its name and what can be done with it, the signal chain (the order, what is
 // on), and the block editor (type, settings). Every change plays at once on the pedal; a change made on the pedal shows here.
 
-import { app, $, h, icon, on, emit, blk, blockIndex, typeOf, choices, act, menu, slotName } from "./edcore.js";
+import { app, $, h, icon, on, emit, blk, blockIndex, typeOf, choices, act, menu, slotName, fill, say } from "./edcore.js";
 import { save, saveAs, revert, exportOne, setCompare, comparing, duplicate, moveTo, restoreFactory } from "./edpresets.js";
 import { knobIndex, indexKnob, KINDS } from "./pxlib.js";
 import { t3kLink } from "./pxt3k.js";
 import { TONES, PICKUPS, GT_TONE_K, gtTone, gtPickup, gtPack, NOTES, syncTop, noteName, usesNotes, B_SFX } from "./pxedit.js";
+import { globalsNow, loadGlobals, saveGlobals } from "./edmidi.js";
 
 let dragging = null;
 
@@ -84,6 +85,7 @@ function renderHeader() {
   }
   $("plevel").inert = cmp;
   $("plevel").classList.toggle("dim", cmp);
+  showBoost();
   $("hint").textContent = cmp ? "This is the preset as it is saved. Press “Back to my changes” to go on editing."
     : matchMedia("(pointer: coarse)").matches ? "Hold a block, then drag it to move it. The arrows in the panel below move it too."
     : "Drag a block to move it. Arrow keys choose a block, Space switches it, Alt + arrows move it.";
@@ -131,6 +133,98 @@ function buildLevel() {
   showLevel();
 }
 
+// ---- ettorebox beta 56 (editor protocol 10): the boost, beside the level; path B, under the chain ----
+// The boost: the preset's last fader pushed up, on or off for every preset (the pedal's boost switch, CC 69, here), its amount
+// this preset's own, written to the pedal at once (SETTINGS' BOOST HERE). Path B: one parallel section in a row of six of the
+// chain, as the pedal draws it (two rows of six): from the split to the merge the blocks marked B play beside the others, the
+// two paths added at the merge at their levels. A change until SAVE, as the order.
+const ten = () => !!(app.ed && app.ed.hasScenes10);
+function buildBoost() {
+  const box = $("plevel");
+  if (!box || $("pboost")) return;
+  const sel = h("select", { id: "pbdb", "aria-label": "This preset's boost", title: "How much the boost raises this preset (SETTINGS, BOOST HERE): written to the pedal at once",
+    onchange: () => setBoostDb(+sel.value) }, Array.from({ length: 13 }, (_, i) => h("option", { value: String(i), text: `+${i} dB` })));
+  const btn = h("button", { type: "button", id: "pbst", class: "btn small pbst", "aria-pressed": "false", title: "The boost, on or off in every preset: the chain's last fader pushed up",
+    onclick: () => toggleBoost() }, "Boost");
+  box.append(h("span", { class: "pboost", id: "pboost", hidden: true }, btn, sel));
+}
+function showBoost() {
+  const w = $("pboost");
+  if (!w) return;
+  w.hidden = !ten() || !app.st || !app.st.boost;
+  if (w.hidden) return;
+  const on1 = !!app.st.boost.on;
+  $("pbst").setAttribute("aria-pressed", on1 ? "true" : "false");
+  $("pbst").classList.toggle("on", on1);
+  if (document.activeElement !== $("pbdb")) $("pbdb").value = String(app.st.boost.db);
+}
+async function toggleBoost() {
+  try { await app.ed.boost(!(app.st.boost && app.st.boost.on)); await sync(); } catch (e) { say(`Not changed: ${e.message}`, "err"); }
+}
+async function setBoostDb(db) {
+  const g = globalsNow() || await loadGlobals();
+  if (!g) return;
+  const d = [...g.boostDb]; d[app.st.slot] = db;
+  await saveGlobals({ boostDb: d, boostRaw: null });
+  await sync();
+}
+let pth = null, pthSlot = -1;
+async function loadPath() {
+  pth = null; pthSlot = app.st ? app.st.slot : -1;
+  if (app.conn === "ready" && ten()) { try { pth = await app.ed.path(); } catch (_) { pth = null; } }
+  renderPath(); if (app.st) renderTiles();
+}
+async function putPath(p) {
+  try {
+    const r = await app.ed.setPath(p);
+    if (r.rc === 0) pth = r; else say("The pedal refused it: path B stays in one row of six, and the AMP stays on path A.", "err");
+    await sync();
+  } catch (e) { say(`Not changed: ${e.message}`, "err"); }
+  renderPath(); renderTiles();
+}
+const rowEnd = (c) => Math.floor(c / 6) * 6 + 6;
+const lvText = (v) => (!v ? "off" : v === 31 ? "0 dB" : `${v > 31 ? "+" : "−"}${Math.abs(v - 31)} dB`);
+// the blocks on path B kept within the columns sp..mg-1, never the AMP
+function bOf(order, sp, mg, bm) { let m = 0; for (let c = sp; c < mg; c++) if ((bm >> order[c]) & 1) m |= 1 << order[c]; return m & ~(1 << blockIndex("AMP")); }
+function addPath() {
+  const order = app.st.preset.order, b = app.focus, c = Math.max(0, order.indexOf(b));
+  putPath({ split: c, merge: c + 1, blocksB: b === blockIndex("AMP") ? 0 : 1 << b, levelA: 31, levelB: 31 });
+}
+function renderPath() {
+  const box = $("pathb");
+  if (!box) return;
+  box.hidden = !ten() || !app.st || app.conn !== "ready" || comparing();
+  if (box.hidden) return;
+  const order = app.st.preset.order, amp = blockIndex("AMP");
+  if (!pth || pth.split === null) {
+    fill(box, h("span", { class: "pb-l", text: "Path B" }),
+      h("button", { type: "button", class: "btn small", text: "Add path B", title: "A parallel path, as Helix's: the selected block plays beside the others, then the two paths add",
+        onclick: () => addPath() }),
+      h("span", { class: "dim small", text: "Two paths side by side in a row of six: a delay beside a reverb, a drive blended with the clean sound." }));
+    return;
+  }
+  const sp = pth.split, mg = pth.merge;
+  const sel = (label, v, opts, pick) => { const s = h("select", { "aria-label": label, onchange: () => pick(+s.value) }, opts); s.value = String(v); return s; };
+  const split = sel("Path B splits before", sp, order.map((b, c) => h("option", { value: String(c), text: `before ${blk(b).label}` })), (c) => {
+    const m = mg > c && mg <= rowEnd(c) ? mg : Math.min(c + 1, rowEnd(c));
+    putPath({ ...pth, split: c, merge: m, blocksB: bOf(order, c, m, pth.blocksB) });
+  });
+  const merges = []; for (let c = sp + 1; c <= rowEnd(sp); c++) merges.push(h("option", { value: String(c), text: `after ${blk(order[c - 1]).label}` }));
+  const merge = sel("Path B merges after", mg, merges, (m) => putPath({ ...pth, merge: m, blocksB: bOf(order, sp, m, pth.blocksB) }));
+  const level = (label, v, k) => sel(label, v, Array.from({ length: 38 }, (_, i) => h("option", { value: String(i), text: lvText(i) })), (x) => putPath({ ...pth, [k]: x }));
+  const onB = order.slice(sp, mg).map((b) => {
+    const box1 = h("input", { type: "checkbox", checked: !!((pth.blocksB >> b) & 1), disabled: b === amp,
+      onchange: () => putPath({ ...pth, blocksB: box1.checked ? pth.blocksB | 1 << b : pth.blocksB & ~(1 << b) }) });
+    return h("label", { class: "tick", style: `--c:${blk(b).color}`, title: b === amp ? "The AMP stays on path A" : `${blk(b).name} on path B` }, box1, ` ${blk(b).label}`);
+  });
+  fill(box, h("span", { class: "pb-l", text: "Path B" }),
+    h("label", { class: "pb-f" }, "Split ", split), h("label", { class: "pb-f" }, "Merge ", merge),
+    h("span", { class: "pb-on", role: "group", "aria-label": "The blocks on path B" }, h("span", { class: "dim", text: "On B:" }), onB),
+    h("label", { class: "pb-f" }, "Level A ", level("Path A's level", pth.levelA, "levelA")),
+    h("label", { class: "pb-f" }, "Level B ", level("Path B's level", pth.levelB, "levelB")),
+    h("button", { type: "button", class: "btn small", text: "Remove path B", onclick: () => putPath({ split: null }) }));
+}
+
 // ---- the chain ----
 function renderTiles() {
   const box = $("tiles"), p = app.st.preset, had = box.contains(document.activeElement);
@@ -142,7 +236,9 @@ function renderTiles() {
       h("span", { class: "tl", text: B.label }), h("span", { class: "tt", text: typeOf(p, b).name }));
     const pw = h("button", { type: "button", class: "pw", tabIndex: -1, role: "switch", "aria-checked": is ? "true" : "false", "aria-label": `${B.name} ${is ? "on" : "off"}` },
       h("i"), h("span", { text: is ? "ON" : "OFF" }));
-    const t = h("div", { class: `tile${is ? " on" : ""}${sel ? " sel" : ""}${dragging && dragging.b === b ? " drag" : ""}`, "data-b": b, style: `--c:${B.color}` }, tsel, pw, h("i", { class: "share" }));
+    const inS = !!pth && pth.split !== null && i >= pth.split && i < pth.merge, onB = inS && !!((pth.blocksB >> b) & 1);   // (protocol 10: path B)
+    const t = h("div", { class: `tile${is ? " on" : ""}${sel ? " sel" : ""}${dragging && dragging.b === b ? " drag" : ""}${inS ? " ps" : ""}${onB ? " pb" : ""}`, "data-b": b, style: `--c:${B.color}`,
+      title: onB ? `${B.name}: on path B` : inS ? `${B.name}: on path A, beside path B` : null }, tsel, pw, h("i", { class: "share" }), onB && h("b", { class: "pbadge", "aria-hidden": "true", text: "B" }));
     pw.onclick = () => toggle(b);
     tsel.onpointerdown = (e) => startDrag(e, t, b);
     tsel.onkeydown = (e) => {
@@ -267,7 +363,9 @@ export function paramChoices(b, t, k, param) {
       return Array.from({ length: ref.n }, (_, i) => {
         const value = indexKnob(i, ref.n), slot = i - ref.base, list = kind === "nam" ? app.nam.models : app.irs;
         const it = kind === "nam" ? list[i] : list[slot];
-        return { label: it ? it.name : param.texts[value], value, index: i, slot, kind, empty: slot >= 0 && it && !it.used, tag: slot >= 0 ? KINDS[kind].tag(slot) : "" };
+        // (gone: a factory place with no model built in, ettorebox beta 56's Bluetooth image: left out of the lists)
+        return { label: it ? it.name : param.texts[value], value, index: i, slot, kind, empty: slot >= 0 && it && !it.used, gone: slot < 0 && kind === "nam" && !!it && !it.used,
+          tag: slot >= 0 ? KINDS[kind].tag(slot) : "" };
       });
     }
   }
@@ -312,8 +410,9 @@ function renderPage(fromPush) {
           h("button", { type: "button", role: "radio", "data-v": o.value, text: o.label, onclick: () => { sendParam(b, k, o.value); showVal(k); } })));
       } else if (opts) {
         ctl = h("select", { id, class: "choice", onchange: () => { sendParam(b, k, +ctl.value); showVal(k); renderNote(); } });
-        const groups = opts[0].index === undefined ? null : [["Factory", opts.filter((o) => o.slot < 0)], [opts[0].kind === "nam" ? "Your captures" : "Your IRs", opts.filter((o) => o.slot >= 0)]];
-        const opt = (o) => h("option", { value: o.value, text: o.tag ? `${o.tag}  ${o.empty ? "empty" : o.label}` : o.label, disabled: !!o.empty });
+        const now = optionOf(opts, p.p[b][k]), keep = (o) => !o.gone || o === now;   // (a place with no model: only while it is the one set)
+        const groups = opts[0].index === undefined ? null : [["Factory", opts.filter((o) => o.slot < 0 && keep(o))], [opts[0].kind === "nam" ? "Your captures" : "Your IRs", opts.filter((o) => o.slot >= 0)]];
+        const opt = (o) => h("option", { value: o.value, text: o.tag ? `${o.tag}  ${o.empty ? "empty" : o.label}` : o.label, disabled: !!o.empty || !!o.gone });
         if (groups) for (const [name, list] of groups) { if (list.length) ctl.append(h("optgroup", { label: name }, list.map(opt))); }
         else ctl.append(...opts.map(opt));
       } else {
@@ -403,8 +502,15 @@ function renderNote() {
 
 export function initSound() {
   buildLevel();
-  on("state", (o) => { if (!app.st) return; renderHeader(); if (!o.own) { renderTiles(); renderPage(o.push); } });
-  on("compare", () => { renderHeader(); renderTiles(); renderPage(); });
+  buildBoost();
+  on("state", (o) => {
+    if (!app.st) return;
+    renderHeader();
+    if (ten() && (pthSlot !== app.st.slot || (o && o.push))) loadPath();   // (protocol 10: another preset, or the pedal's own MOVE)
+    if (!o.own) { renderTiles(); renderPage(o.push); }
+  });
+  on("conn", () => { pth = null; pthSlot = -1; if (app.conn !== "ready") renderPath(); });
+  on("compare", () => { renderHeader(); renderTiles(); renderPage(); renderPath(); });
   on("assets", () => { if (app.st && app.conn === "ready") { $("params").dataset.sig = ""; renderPage(); } });
   on("ping", renderShares);
   $("onoff").onclick = () => toggle(app.focus);

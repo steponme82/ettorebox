@@ -872,10 +872,10 @@ static void ui_scene_recall(uint32_t n)                /* (CC 65 to 68: px_midi_
     sc_snap_put(px_sc.cur);                            /* (beta 56: and its sound) */
     const uint32_t was = px_sc.cur;
     px_sc.cur = (uint8_t)n;
-    if (!(px_sc.set >> n & 1u)) {                      /* (new: as things are; beta 56: the switches of the one left) */
+    if (!(px_sc.set >> n & 1u)) {                      /* (new: as things are; beta 56: the switches of the one left, unless
+                                                        * the editor gave it its own: SCENE 8) */
         px_sc.mask[n] = (uint16_t)sc_now(); px_sc.set |= (uint8_t)(1u << n); sc_snap_put(n);
-        memcpy(px_sr.sw[n], px_sr.sw[was], PX_SR_SW);
-        px_sr.flags = (uint8_t)((px_sr.flags & ~(0x10u << n)) | (px_sw_has(was) ? 0x10u << n : 0u));
+        if (!px_sw_has(n)) { memcpy(px_sr.sw[n], px_sr.sw[was], PX_SR_SW); px_sr.flags |= (uint8_t)(px_sw_has(was) ? 0x10u << n : 0u); }
         return;
     }
     for (int b = 0; b < PX_NBLK; b++) PRESET.on[b] = (uint8_t)(px_sc.mask[n] >> b & 1u);

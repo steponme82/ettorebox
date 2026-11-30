@@ -238,6 +238,9 @@ function usageChip(kind, slot, use) {
 }
 function render(kind) {
   const el = $(kind);
+  // (ettorebox beta 56: no cabinet IRs in the Bluetooth image, its IR list empty: no IR card)
+  el.hidden = kind === "ir" && app.conn === "ready" && !!app.irs && !app.irs.length;
+  if (el.hidden) { el.textContent = ""; return; }
   if (!has(kind)) {
     el.textContent = "";
     if (app.conn === "ready") el.append(h("div", { class: "card-head" }, h("h2", { text: BANKS[kind].title })),
@@ -287,8 +290,8 @@ function render(kind) {
         })),
       slots.some((s) => !s.used && (use.get(s.slot) || []).length) && h("p", { class: "warn small" }, icon("alert"),
         ` ${slots.filter((s) => !s.used && (use.get(s.slot) || []).length).map((s) => `${tag(kind, s.slot)} (${presetNames(use.get(s.slot))})`).join(", ")}: presets point to an empty slot and play without ${K.without}.`)));
-  if (kind === "nam") {
-    const fact = app.nam.models.filter((m) => !m.user);
+  const fact = kind === "nam" ? app.nam.models.filter((m) => !m.user && m.used) : [];   // (beta 56's Bluetooth image: none built in)
+  if (fact.length) {
     el.append(h("details", { class: "factory" }, h("summary", { text: `${fact.length} factory models` }),
       h("div", { class: "fact" }, fact.map((m) => h("span", { text: m.name }))), h("p", { class: "dim", text: "Built into the firmware: they need no slot and cannot be changed." })));
   }

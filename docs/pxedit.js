@@ -545,6 +545,7 @@ export class Editor {
     return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn: !!q.b() };
   }
   async globals() { return this._globals(await this.request(C.GLOBALS)); }
+  async boost(on) { return this._globals(await this.request(C.GLOBALS, [on ? 1 : 0])); }   // (the boost alone, nothing written)
   async setGlobals(g) {
     const v = (x) => (x === null || x === undefined ? 127 : x & 127);
     const raw = g.boostRaw ? [...g.boostRaw] : g.boostDb.map((d) => (d === 6 ? 0 : 1 + d));
@@ -561,6 +562,32 @@ export class Editor {
   async setPath(p) {
     return this._path(await this.request(C.PATH, p.split === null ? [127, 127, 0, 0, 31, 31]
       : [p.split, p.merge, p.blocksB & 127, (p.blocksB >> 7) & 31, p.levelA, p.levelB]));
+  }
+  // protocol 10: all a SAVE keeps of the preset playing, as it plays: its sound, its scenes (each one's blocks, tone, INPUT
+  // step, name, sound and switches; the one playing), path B, its boost's amount. putWhole puts it back on the preset playing
+  // (SAVE then writes it into a slot; the boost's amount is GLOBALS'). Moving a preset uses them (docs/edpresets.js)
+  async wholeOf() {
+    const st = await this.state(), sc = await this.scenes(), path = await this.path();
+    return { preset: st.preset, boostDb: st.boost ? st.boost.db : 6, sc, path };
+  }
+  async putWhole(w) {
+    const sc = w.sc;
+    let now = await this.scenes();
+    if (now.cur !== sc.cur) now = await this.sceneRecall(sc.cur);   // (the scene playing first: a recall stores the one left)
+    for (let n = 0; n < 4; n++) now = await this.sceneForget(n);   // (none stored, no sound or switches of their own)
+    await this.put(w.preset);
+    for (let n = 0; n < 4; n++) {
+      if (sc.names && sc.names[n] !== now.names[n]) await this.sceneName(n, sc.names[n]);
+      if (sc.set >> n & 1) {
+        await this.sceneSet(n, sc.masks[n] & 0xFFF);
+        if (sc.tones && sc.tones[n]) await this.sceneTone(n, sc.tones[n]);
+        if (sc.steps && sc.steps[n]) await this.sceneStep(n, sc.steps[n]);
+        if (sc.sounds && sc.sounds[n] && n !== sc.cur) await this.sceneSound(n, sc.sounds[n]);
+      }
+      if (sc.switches && sc.switches[n]) await this.sceneSwitches(n, sc.switches[n]);
+    }
+    const p = w.path;
+    return this.setPath(p && p.split !== null ? p : { split: null });
   }
   async irTexts() {
     const b = this.cat.blocks.findIndex((x) => x.label === "CAB");

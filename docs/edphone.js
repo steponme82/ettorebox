@@ -168,9 +168,10 @@ function choiceRow(b, k, P) {
     });
   } else {
     ctl = h("select", { class: "choice", "aria-label": P.name, onchange: () => change(b, k, +ctl.value) });
+    const now = optionOf(opts, cur(b, k)), keep = (o) => !o.gone || o === now;   // (beta 56: a place with no model, only while set)
     const groups = opts[0].index === undefined ? null
-      : [["Factory", opts.filter((o) => o.slot < 0)], [opts[0].kind === "nam" ? "Your captures" : "Your IRs", opts.filter((o) => o.slot >= 0)]];
-    const opt = (o) => h("option", { value: o.value, text: o.tag ? `${o.tag}  ${o.empty ? "empty" : o.label}` : o.label, disabled: !!o.empty });
+      : [["Factory", opts.filter((o) => o.slot < 0 && keep(o))], [opts[0].kind === "nam" ? "Your captures" : "Your IRs", opts.filter((o) => o.slot >= 0)]];
+    const opt = (o) => h("option", { value: o.value, text: o.tag ? `${o.tag}  ${o.empty ? "empty" : o.label}` : o.label, disabled: !!o.empty || !!o.gone });
     if (groups) for (const [name, list] of groups) { if (list.length) ctl.append(h("optgroup", { label: name }, list.map(opt))); }
     else ctl.append(...opts.map(opt));
     paints.push(() => { if (document.activeElement !== ctl) ctl.value = String(optionOf(paramChoices(b, t, k, P), cur(b, k)).value); });

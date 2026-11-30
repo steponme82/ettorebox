@@ -181,6 +181,7 @@ static uint32_t ed_state_hash(void)
 #if PX_OWN_FX
     h = (h ^ px_sc.cur ^ (uint32_t)px_sc.set << 8) * 16777619u;   /* (protocol 6: a scene recalled on the pedal is pushed too) */
     h = (h ^ pxt.seq) * 16777619u;                     /* (protocol 9: a tap, the clock: the tempo pushed too) */
+    h = (h ^ px_boost ^ px_sw_hash()) * 16777619u;     /* (protocol 10: the boost, the scenes' switches, path B: pushed too) */
 #endif
     return (h ^ st_gen) * 16777619u;
 }
@@ -667,7 +668,10 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                 const uint32_t tn = (px_sc.set >> sn & 1u) ? px_sc.mask[sn] & ~PX_SC_BLOCKS : 0u;   /* (53: its tone kept) */
                 px_sc.mask[sn] = (uint16_t)(tn | a[2] | (uint32_t)a[3] << 7); px_sc.set |= (uint8_t)(1u << sn);
                 if (sn == px_sc.cur) for (k = 0; k < PX_NBLK; k++) PRESET.on[k] = (uint8_t)(px_sc.mask[sn] >> k & 1u);
-            } else if (a[0] == 3u) px_sc.set &= (uint8_t)~(1u << sn);
+            } else if (a[0] == 3u) {
+                px_sc.set &= (uint8_t)~(1u << sn);
+                px_sr.flags &= (uint8_t)~(0x11u << sn);    /* (protocol 10: its sound and its switches too) */
+            }
             else if ((a[0] == 5u && n >= 3u && a[2] <= PX_INZ_N) || (a[0] == 6u && n >= 3u && a[2] < 8u)) {   /* (test build 53) */
                 if (!(px_sc.set >> sn & 1u)) { px_sc.mask[sn] = (uint16_t)sc_now(); px_sc.set |= (uint8_t)(1u << sn); }
                 if (a[0] == 5u) px_sc.mask[sn] = (uint16_t)((px_sc.mask[sn] & PX_SC_BLOCKS) | (uint32_t)a[2] << PX_SC_TONE_SH);
@@ -708,7 +712,8 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
     case ED_GLOBALS:                                   /* protocol 10 (ettorebox beta 56): SETTINGS' controller and boost, the
                                                         * starting points, every preset's boost (px_midi.h px_g6), the boost on.
                                                         * Nothing (read), or the whole of it (ED_G6_LEN + 1 bytes, as the reply's):
-                                                        * set, and written to the flash */
+                                                        * set, and written to the flash. One byte: the boost on or off alone,
+                                                        * nothing written (the LIVE page's BOOST, as CC 69) */
         rc = 0;
         if (n >= ED_G6_LEN + 1u) {
             px_g6_t g;
@@ -717,7 +722,8 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                 px_g6 = g; px_boost = (uint8_t)(a[ED_G6_LEN] & 1u);
                 rc = st_commit() ? 2 : 0;
             }
-        } else if (n) rc = 1;
+        } else if (n == 1u) px_boost = (uint8_t)(a[0] & 1u);
+        else if (n) rc = 1;
         ed_b((uint32_t)rc); ed_g6_put(&px_g6); ed_b(px_boost);
         break;
     case ED_PATH:                                      /* protocol 10 (ettorebox beta 56): the playing preset's parallel section,
