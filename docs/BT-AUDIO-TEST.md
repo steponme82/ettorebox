@@ -1809,10 +1809,11 @@ release image is unchanged.
 14. Switch the WAH off (its button, or a Chocolate switch): moving the pedal does nothing to the wah; with a two-job pedal
     (VOLUME at its step 5) it is the volume. Switch it on again: the wah rests until the next move.
 15. The web editor: the WAH's fifth row, AUTO OFF, and under it a line saying how it plays.
-16. A switch held: in PLAY's SCENES view select SCENE 1's tile and hold FX (the guided learn), PUSH at SWITCH, then press and
-    **hold** Chocolate button A for about a second and let go: `LEARNED: CC n HELD`. Learn A's short press on SFX's ON row as
-    usual (a quick press). Now a tap of A flips SFX (when let go), and holding A recalls scene 1 at 0.6 s, the release doing
-    nothing more. On a block page hold FX on MODEL: the table shows `CC n  SCENE 1 HOLD` and `CC n  SFX ON/OFF`.
+16. A switch held: in PLAY's SCENES view (hold CAB to turn PLAY's view) select SCENE 1's tile and hold FX: `PRESS THE SWITCH`
+    at once (a scene that has a switch already says `CC n CLEARED`: hold FX again). Press and **hold** Chocolate button A for
+    about a second and let go: `LEARNED: CC n HELD`. Learn A's short press on SFX's ON row as usual (a quick press). Now a tap
+    of A flips SFX (when let go), and holding A recalls scene 1 at 0.6 s, the release doing nothing more. On a block page hold
+    FX on MODEL: the table shows `CC n  SCENE 1 HOLD` and `CC n  SFX ON/OFF`.
 17. The Chocolate in its CC mode with momentary buttons (a message when let go). A button that alternates 127 and 0 can't
     hold: it would read every other press as held.
 18. Taps by USB cable (Chocolate on the H port) after the pedal has been on for more than three minutes: the tremolo still
