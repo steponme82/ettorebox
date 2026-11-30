@@ -223,6 +223,9 @@ static volatile float a_xf = 1.0f;                     /* the change fade's gain
  * long), the sound back (the end of the fade-in, written by the audio side) */
 static volatile uint32_t a_sw0, a_swc, a_swset, a_sw1;
 static volatile uint8_t a_swin;                        /* 1 from a full change until its fade-in ends */
+#if OP_BT_AUDIO
+static uint32_t a_gapmax, a_gapseen;                   /* (ettorebox beta 56: the longest gap since power-on, for the log) */
+#endif
 static float a_gv = 0.64f;                             /* the volume as it glides */
 static volatile uint8_t a_xft = 1;                     /* where the change fade goes: 1 sound, 0 silence */
 static px_preset_t a_kp;
@@ -1443,5 +1446,8 @@ static void audio_poll(uint32_t now, int at_once)
         pending = 0; t_apply = now; audio_apply();
     }
     if (a_ld && !pending && now - t_ld >= 300u && (!a_swin || now - t_ld >= 1000u)) { a_ld = 0; a_ldms = now - t_ld; }
+#if OP_BT_AUDIO
+    if (!a_swin && a_sw1 != a_gapseen) { a_gapseen = a_sw1; if (a_sw1 - a_swc > a_gapmax) a_gapmax = a_sw1 - a_swc; }   /* (beta 56) */
+#endif
     if (master_vol != vol_shown) { vol_shown = master_vol; audio_volume(master_vol); }
 }

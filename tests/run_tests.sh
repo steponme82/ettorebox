@@ -118,7 +118,7 @@ for D in "$FX" "-DPX_OWN_FX=1"; do                     # as the image builds the
 done
 # test build 28: 4 factory NAM models kept (PXN_KEEP 0x93), the others playing a kept one; ettorebox beta 56's Bluetooth
 # image keeps none (firmware/build.sh PXN_KEEP 0): the 12 places empty, the start-up timed on made-up weights
-for K in 0x93u 0u; do
+for K in 0x93u "0u -DPX_FACTORY=0"; do                # (beta 56: the image's own, no factory model and no factory preset)
   $CC -O2 $FX -DPXN_KEEP=$K -Iengine tests/engine/nam_keep.c engine/px_dsp.c firmware/px_math.c -lm -o build/nam_keep_bt
   build/nam_keep_bt > build/nam_keep_bt.log || { cat build/nam_keep_bt.log; exit 1; }; tail -1 build/nam_keep_bt.log
 done

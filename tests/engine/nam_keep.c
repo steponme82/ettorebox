@@ -104,6 +104,14 @@ int main(void)
     }
     ok(PXN_NROWS == (unsigned)PX_NAM_NFACT && own, "no PXN_KEEP: all 12 models built in, each with its own name");
 #endif
+#if defined(PX_FACTORY) && !PX_FACTORY
+    {   /* ettorebox beta 56, the Bluetooth image (firmware/build.sh PX_FACTORY 0): a slot never saved is USER nn, the first of the
+         * player's own NAM places (a full-rig profile there; empty: the guitar dry), a little room, no cabinet (the USB block, off) */
+        px_preset_t q; px_preset_factory(&q, 4);
+        ok(!strcmp(q.name, "USER 05") && q.on[PX_B_AMP] && q.type[PX_B_AMP] == PX_AMP_NAM && px_nam_model(q.p[PX_B_AMP][0]) == PX_NAM_NFACT &&
+           !q.on[PX_B_CAB] && q.on[PX_B_REVERB], "PX_FACTORY 0: USER 05, the first user NAM place, a room, no cabinet");
+    }
+#endif
     printf("\n%s\n", failed ? "NAM keep tests FAILED" : "all NAM keep tests passed");
     return failed ? 1 : 0;
 }

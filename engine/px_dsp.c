@@ -1096,13 +1096,14 @@ PX_SMALL void px_preset_factory(px_preset_t *p, int idx)
     if (idx < 0 || idx >= NPRESETS) idx = 0;
     p->on[PX_B_AMP] = p->on[PX_B_CAB] = 1;
 #if !PX_FACTORY
-    /* ettorebox beta 56: no factory presets (and no factory NAM model): a slot never saved is USER nn, the fitted TWIN into
-     * the 1x12 and a little room, as the USER slots were but without NAM; the web editor keeps the player's own starting points */
+    /* ettorebox beta 56: no factory presets (and no factory NAM model): a slot never saved is USER nn, the first of the player's
+     * own NAM profiles (its first user place: a full-rig profile has its cabinet in it; an empty place plays the guitar dry)
+     * and a little room; no cabinet any more. The web editor keeps the player's own starting points */
     {
         char n[14] = "USER ";
         n[5] = (char)('0' + (idx + 1) / 10); n[6] = (char)('0' + (idx + 1) % 10); n[7] = 0;
         setname(p, n); NOGATE; LVL(50);
-        blk(p, PX_B_AMP, 1, PX_AMP_TWIN, 40, 50, 50, 50, 50); blk(p, PX_B_CAB, 1, PX_CAB_112JN, 50, 50, 50, 0, 0);
+        blk(p, PX_B_AMP, 1, PX_AMP_NAM, (int)px_nam_knob(PX_NAM_NFACT), 50, 50, 50, 50);
         blk(p, PX_B_REVERB, 1, PX_REV_ROOM, 35, 50, 15, 0, 0);
     }
 #else
