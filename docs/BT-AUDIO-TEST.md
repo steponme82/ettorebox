@@ -1927,7 +1927,45 @@ unchanged (`d96b2adf`). The package: `build/bt/BlackBox_942.fwsc`, SHA-256 `8727
     node tools/op.mjs log --count 1
     ```
 
+## Test build 58 (ettorebox beta 58): RHODES, an electric piano from your chords
+
+Beta 57 with a 14th SYN model, RHODES (MANUAL.md, "RHODES"; OWN-FX.md, "RHODES"): at each pick it hears the notes you
+played, chords included (six at most, 50 ms after the pick, the later strings of a strum 90 ms), and strikes them on a
+two-operator FM electric piano with its tine, its bark and the suitcase's tremolo. Its settings: DECAY, BARK, BELL,
+TREMOLO, DRY. Also: `px_ir_user`'s empty stand-in left out of the pedal's image, as `px_nam_user`'s was (beta 56's crash).
+
+The room it takes: flash 74,952 bytes free (beta 57: 80,516), the RAM code window 4,840 free (6,568), main RAM
+3,136 free (3,136), the low RAM 540 of 24,576 free (540). `INFO` says "v42 FX13" (the editor reads the catalogue
+again). The start-up screen says `BETA 58`. The release image is unchanged (`d96b2adf`). The package:
+`build/bt/BlackBox_942.fwsc`, SHA-256 `d5ef3d4d…`.
+
+### What to check
+
+1. The start-up screen says `BETA 58`.
+2. A preset with SYN on RHODES (its MODEL row), DRY 0, the AMP off, a little ROOM. Single notes up and down the neck: each
+   one rings on its semitone, a hair after the pick.
+3. Chords, strummed: C, A minor 7, E from the low E, G, a barre F, a jazz chord or two. Which ones play a wrong note? A
+   wrong note is worth a line: the chord and the note.
+4. An arpeggio over a held chord: the notes ring together, as with the sustain pedal down; a new chord lets the old notes go.
+5. The settings: DECAY from `1.0 S` to `8.0 S`, BARK mellow to barking, BELL, TREMOLO (none at 0, deep at 100), DRY.
+6. The DSP figure (bottom right) with RHODES on: alone, then with a NAM amp after it. And once the log, after playing chords
+   for a minute:
+
+    ```bash
+    node tools/op.mjs log --count 1
+    ```
+
+7. The editor (reload the page): SYN lists RHODES with its five settings.
+
 ## Checked on a computer
+
+- Beta 58: `tests/engine/rhodes.c` (as the image builds the engine and with the host's defaults): one note (A3, E2, E5) struck
+  once on its semitone 53 ms after the pick; C major, A minor 7 and E major strummed a string every 15 ms: only the chord's
+  notes, the root among them, three or more, never two semitones side by side; a chord after a chord lets the first one's
+  notes go; silence, a hum and hiss strike nothing; the five loops: strikes, never more than six at a pick, the output
+  finite; an A3 in tune within 3 cents, its harmonics falling faster than its fundamental, TREMOLO 18 dB at 100.
+  `tests/uisim.c`: RHODES' page. `tests/engine/ownfx_equiv.c`: RHODES is the image's own (left out of the comparison).
+  Not covered: the CPU it takes on the pedal and how it plays your guitar and your chords.
 
 - Beta 57 (`-DPX_AMP_FIT=0`, as `firmware/build.sh` builds the image; the release and the host defaults keep the fitted
   amps): `tests/engine/nam_keep.c` (the eight amps hidden, one becomes a NAM amp with its knobs, twice the same, the engine

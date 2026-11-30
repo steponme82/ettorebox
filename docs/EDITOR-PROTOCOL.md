@@ -12,7 +12,8 @@ AUTO OFF, in the catalogue: the version text is the editor's catalogue key), sin
 sounds and switches, `GLOBALS`, `PATH`, the boost in `STATE`, `INFO` "v42 FX11"). Beta 57 leaves the eight fitted amps out of
 the Bluetooth image and says "v42 FX12": their `CAT_TYPE` names are empty (an editor lists none), a `SET` to one of them keeps
 the NAM amp, and a fitted amp a preset or a scene brings (`PUT`, `SLOT_PUT`, `SCENE` 7, or one stored before 57) becomes the
-NAM amp on the first user place with its GAIN, BASS, MID and TREBLE. A later version only adds commands: an editor
+NAM amp on the first user place with its GAIN, BASS, MID and TREBLE. Beta 58 adds SYN's RHODES (its 14th model) and says
+"v42 FX13". A later version only adds commands: an editor
 written for an earlier one works unchanged (one for version 8 clamps a note value to 100 when it writes a preset back).
 
 ## Framing

@@ -1,7 +1,7 @@
 # ettorebox manual
 
 ettorebox is guitar firmware for the M-VAVE BlackBox, built on [OpenPocket](https://github.com/isod89/openpocket). This
-manual covers beta 57: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
+manual covers beta 58: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
 Bluetooth, USB, the web editor, and what is inside. Up to beta 51 the pedal showed OpenPocket's name (start-up screen,
 Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-input-the-gt-page)), with an input check that
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
@@ -10,7 +10,8 @@ the modulation, LFO WAH and SLICER play note values against a tempo you tap ([Te
 gives the WAH an AUTO OFF: heard only while the pedal moves ([The WAH's AUTO OFF](#the-wahs-auto-off)), and lets a
 Chocolate's button do a second job when held, its scene ([6.3](#63-each-scenes-switches)). Beta 56 made each scene a whole
 sound with its own switches, added the boost and path B, and draws the chain as Helix does; beta 57 leaves out the eight
-fitted amps: the AMP plays your NAM profiles ([Empty slots](#empty-slots)).
+fitted amps: the AMP plays your NAM profiles ([Empty slots](#empty-slots)); beta 58 adds RHODES, an electric piano that
+hears your chords ([RHODES](#rhodes-an-electric-piano-from-your-chords)).
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -224,7 +225,7 @@ no clicks.
 | CMP | SQUASH, STUDIO, OPTO LA-2, SLOW SWELL |
 | PIT | OCTAVER, POLY OCTAVE, WHAMMY (swept by its PEDAL row or the expression pedal), HARMONIZER, DETUNE, **LOW OCTAVE** (a polyphonic octave down on the low strings, as an OC-3) |
 | SFX | ENVELOPE WAH, AUTO WAH, RING MOD, BITCRUSHER, SLICER, LO-FI RADIO, SQUARE SYNTH, **WAH** (a wah pedal, on the expression pedal or its PEDAL row; its AUTO OFF: heard only while the pedal moves) |
-| SYN | Synths, keyboards and other guitars from your guitar, with no MIDI pickup: ORGAN, CHURCH ORGAN, STRINGS, CHOIR, MONO SYNTH, PWM SYNTH, BASS SYNTH, 12-STRING, ACOUSTIC, SITAR, BARITONE, **PAD** (SYN PAD: a chord caught on the left footswitch), **TAPE FLUTE** |
+| SYN | Synths, keyboards and other guitars from your guitar, with no MIDI pickup: ORGAN, CHURCH ORGAN, STRINGS, CHOIR, MONO SYNTH, PWM SYNTH, BASS SYNTH, 12-STRING, ACOUSTIC, SITAR, BARITONE, **PAD** (SYN PAD: a chord caught on the left footswitch), **TAPE FLUTE**, **RHODES** (an electric piano that hears your chords, beta 58) |
 | DRV | TS9, KLON, M77 OD, SWEDE HM-2 (fitted to captures of the pedals), **TREBLE BOOST** (a germanium treble booster) |
 | AMP | NAM, neural amp models: 16 places for your own profiles. Since beta 57 there are no fitted amps: a preset or a scene saved with one plays your first place's profile with the same GAIN, BASS, MID and TREBLE ([Empty slots](#empty-slots)) |
 | USB | The computer's send and return where the block sits ([8](#8-usb)): USB LOOP, USB SEND, USB RETURN. Since beta 56 there is no cabinet and no IR: the room went to the scenes, the delay and the switches. Play full-rig NAM profiles (their cabinet is in them) |
@@ -246,6 +247,19 @@ detail: [SOUNDS-AND-CONTROLS.md](SOUNDS-AND-CONTROLS.md); ettorebox's own effect
   the loudness. PRESET LVL balances your presets. The output ends in a soft limiter, not a hard clip.
 - **GUITAR TONE and PICKUP** (SETTINGS): the input loads your pickup as a real amp's input would, named by the sound
   (BRIGHT, NATURAL, SMOOTH, WARM, WARMER, PUNCHY, DARK, DARKER, MUDDY).
+
+### RHODES: an electric piano from your chords
+
+Beta 58's SYN model. Play single notes, arpeggios or chords: the pedal listens at each pick and strikes the notes it heard
+on an electric piano, up to six at once.
+
+- **Start like this:** SYN on RHODES, DRY 0, the AMP off or on a clean NAM profile, a little ROOM. Pick cleanly and in tune.
+- **It answers about 50 ms after the pick**, the later strings of a strum about 90 ms. It plays semitones: bends and vibrato
+  do not move it, as on a real piano.
+- **DECAY** sets how long a note rings (`2.8 S` for an A3 at noon), **BARK** mellow to barking, **BELL** the tine's ping,
+  **TREMOLO** the suitcase's tremolo (MOD's phaser or chorus after it is classic), **DRY** your guitar beside it.
+- A note you stop playing is let go when the string falls quiet or the next chord leaves it out.
+- Wrong notes happen, mostly on dense chords low on the neck: tell us which chords. More: [OWN-FX.md](OWN-FX.md#rhodes-ettorebox-beta-58).
 
 ### Parallel paths (path B)
 
@@ -759,10 +773,11 @@ For the curious, and for anyone who wants to help. Each topic links the document
   through simulated power cuts, the installer and the editor against simulated pedals. [BUILDING.md](BUILDING.md).
 - **The simulator:** `make sim` runs the pedal's own screen, editor and preset code on your computer, with a front panel
   you can click, and the sound through bundled guitar loops. [SIMULATOR.md](SIMULATOR.md).
-- **The room left** in beta 57: 80,516 bytes of the app's 644,928 in the flash (beta 55: 708; beta 56 took out the factory
-  models and presets, the learned controls and the fonts' size, beta 57 the fitted amps), 3,136 bytes of main RAM and 6,568
-  of the RAM code window, where the audio code runs (beta 57 freed 2,464 there). The tight one now is the low RAM below the
-  main RAM: 540 bytes of 24,576 free (path B's queue is there). Every new feature has to pay for itself.
+- **The room left** in beta 58: 74,952 bytes of the app's 644,928 in the flash (beta 55: 708; beta 56 took out the factory
+  models and presets, the learned controls and the fonts' size, beta 57 the fitted amps; RHODES took 5.6 KB), 3,136 bytes of
+  main RAM and 4,840 of the RAM code window, where the audio code runs (beta 57 freed 2,464 there, RHODES took 1,728). The
+  tight one now is the low RAM below the main RAM: 540 bytes of 24,576 free (path B's queue is there). Every new feature has
+  to pay for itself.
 
 ## 13. What it leaves out
 

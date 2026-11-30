@@ -320,6 +320,41 @@ Settings to start from (worked out from what the settings do, not yet tried on a
 | Slow swells, ambient | `3.0 S` (70) | `5.0 S` (70) | `690 HZ` (40) | `9 CT` (60) | `-3 DB` (35) |
 | Following the song's chords | `0.3 S` (20) | `1.1 S` (30) | `1290 HZ` (70) | `3 CT` (20) | `0 DB` (50) |
 
+## RHODES (ettorebox beta 58)
+
+An electric piano played by your guitar, chords included, with no MIDI pickup. It listens to what you play and strikes the
+notes it hears on a Rhodes-like voice; your guitar itself goes through as DRY says (0: the piano alone).
+
+**How it hears a chord.** Not all the time (that flickers): at each pick. A pick is the moment many semitone bands rise
+together (65 band-passes from C2 to E7, on A 440 as the tuner, at a quarter of the rate after a 4 kHz low-pass). 50 ms after
+the pick it compares each band with just before it: what rose is what you just played. The note whose harmonics add up to
+most is taken first, then its harmonics are taken out and the next one is looked for, six at most. A guitar's own limits
+help: one note under A2 (the low E string), two under D3, never two semitones side by side. 94 ms after the pick it looks
+once more and adds the strings a strum reached later. A note still sounding that you did not play again and that fell 12 dB
+is let go (your fingers moved); any note that fell 30 dB under its peak is let go (the string stopped).
+
+**What it costs you.** A note sounds about 50 ms after the pick (the later strings of a strum about 90 ms), on its semitone
+(no bends, no vibrato: a Rhodes has none). Play in tune, clean and picked: palm mutes and scratches strike nothing, a hum
+does not strike, and a quarter-tone-flat guitar may land on the semitone below. Up to eight voices ring at once.
+
+**The voice.** Two-operator FM at 1:1 (the classic electric piano recipe): a bright, barking attack that mellows, the tine's
+bell (a partial at 7.1 times the note for 50 ms), two decays (0.18 s, then DECAY's, longer for low notes), the pickup's even
+harmonic (more on a hard hit), a 6 kHz top, the suitcase's tremolo at 4.6 Hz.
+
+| Setting | Screen | What it sets |
+|---|---|---|
+| DECAY | `1.0 S` (0) to `8.0 S` (100); `2.8 S` at 50 | an A3's ring (low notes longer, high ones shorter) |
+| BARK | 0 to 100 | mellow (a Mark I) to barking (a hard-hit Mark II): the FM's depth and the pickup's drive |
+| BELL | 0 to 100 | the tine's ping at each strike |
+| TREMOLO | 0 to 100 | the suitcase's tremolo, 4.6 Hz: none at 0, 5 dB at 50, 18 dB at 100 (mono; MOD's tremolos and phasers go after it) |
+| DRY | 0 to 100 | your guitar beside the piano |
+
+Its level at noon matches STRINGS and TAPE FLUTE (BS.1770 over the five loops, `engine/px_trim.h`). Code: `engine/px_dsp.c`
+`syn_rhodes` (every sample, in the RAM code window: the bands every 4th sample, the voices), `rh_block` (every 64 samples:
+the bands' energies, a pick) and `rh_look` (at a look: the notes), both in the flash; its state lies over the SYN block's own
+buffers (12 KB), so it takes no new RAM. Prototyped first on the bundled loops (`build/demo-strumenti`, not in the
+repository). Tests: `tests/engine/rhodes.c`.
+
 ## TREBLE BOOST
 
 A one-transistor germanium booster of the Rangemaster kind. In front of an amp on the edge of breakup (a NAM capture of a
