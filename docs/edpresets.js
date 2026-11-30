@@ -349,7 +349,7 @@ export async function importFile(f) {
       progress(i / ok.length * 0.5);
       const s = o.slot - 1;
       if (o.factory) { changes.push({ slot: s, preset: null }); continue; }
-      const r = presetFromJSON(o, app.cat, (await entry(s)).preset);
+      const r = presetFromJSON(o, app.cat, (await entry(s)).preset, app.refs.nam);
       warn.push(...r.warn.map((w) => `${slotName(s)}: ${w}`));
       changes.push({ slot: s, preset: r.preset });
     }
@@ -363,7 +363,7 @@ async function importOne(o, fileName) {
   if (app.st.dirty && !(await confirmDialog({ title: "Replace the current sound?", body: `${app.st.preset.name} has changes that are not saved. The preset from ${fileName} takes its place.`, confirm: "Replace the sound", danger: true }))) return;
   await act(async () => {
     await setCompare(false);
-    const r = presetFromJSON(o, app.cat, app.st.preset);
+    const r = presetFromJSON(o, app.cat, app.st.preset, app.refs.nam);
     if (await app.ed.put(r.preset)) { say("The pedal refused this preset.", "err"); return; }
     await refreshState();
     say(`${r.preset.name} is playing now. Save it to keep it.${r.warn.length ? ` Notes: ${r.warn.join("; ")}.` : ""}`, r.warn.length ? "info" : "ok");
