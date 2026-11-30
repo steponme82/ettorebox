@@ -1240,7 +1240,7 @@ static uint32_t ui_row_v(int k) { return ui_gt_row(k) >= 0 ? ui_gt_get(k) : PRES
 #endif
 #if PX_OWN_FX
 /* ettorebox beta 55: TIME and RATE go on past 100 into note values (engine/px_dsp.h), one a detent at any speed. TIME's values
- * past its top (in this image all 780 MS from 63 up) are passed by: up from the first of them, 1/16; down from 1/16, it.
+ * past its top (in this image all 1000 MS from 80 up) are passed by: up from the first of them, 1/16; down from 1/16, it.
  * A value past the top a model takes (another model's note value, kept) is 100's */
 static UI_SMALL int ui_sync_step(int b, int t, int k, int was, int dd, int fast)
 {

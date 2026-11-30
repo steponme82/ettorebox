@@ -173,7 +173,8 @@ typedef struct { float x[6], y[6]; } px_hb;           /* v38: a half-band filter
 #endif
 #endif
 #define PX_SYN_CB 1024                 /* SYN: ensemble / doubler / body reflections (23 ms) */
-/* PX_DLY_SHORT (test build 24, the Bluetooth audio image: firmware/build.sh): the longest delay 780 ms, as M-VAVE's V21 cut its
+/* PX_DLY_SHORT (test build 24, the Bluetooth audio image: firmware/build.sh): the longest delay 780 ms (1 s since ettorebox beta 56, in
+ * the user IR's memory), as M-VAVE's V21 cut its
  * delays (Analog 1000 -> 781 ms, dTape 790...), the ring 18,176 ticks (36 KB) instead of 45,056 (88 KB): 53,760 bytes of the
  * pool for the radio's RAM (BLE MIDI, the music's buffers). Both sides of tests/ownfx_equiv.sh build with it, and rc_delay cuts
  * TIME at PX_DLY_MAX_TICKS on both, so PX_OWN_FX stays bit for bit with it too */
@@ -181,9 +182,9 @@ typedef struct { float x[6], y[6]; } px_hb;           /* v38: a half-band filter
 #define PX_DLY_SHORT 0
 #endif
 #if PX_DLY_SHORT
-#define PX_DLY_RING 18176
-#define PX_DLY_MAX_TICKS 17199                         /* 780 ms at 22.05 kHz (TAPE's wow and flutter read up to 364 further) */
-#define PX_DLY_REV_MAX_TICKS 8600                      /* REVERSE: 390 ms. It reads a window as long as TIME back from where the head
+#define PX_DLY_RING 23040                              /* (ettorebox beta 56: 1 s, the ring grown into the IR's room) */
+#define PX_DLY_MAX_TICKS 22050                         /* 1000 ms at 22.05 kHz (TAPE's wow and flutter read up to 364 further) */
+#define PX_DLY_REV_MAX_TICKS 11025                     /* REVERSE: 500 ms. It reads a window as long as TIME back from where the head
                                                    * was while the head writes the next one: 2 x TIME must fit the ring (17,720) */
 #else
 #define PX_DLY_RING 45056                              /* v40: 2.04 s of delay at half rate (22.05 kHz, 16-bit: 88 KB), as the stock */

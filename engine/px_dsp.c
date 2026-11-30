@@ -723,7 +723,7 @@ static float dly_ms(int t, int v)
 #if PX_DLY_SHORT   /* test build 24: TIME's top as the delay plays it (rc_delay), so the screen, MIDI clock and the tap say so too */
     const float ms = t == PX_DLY_REVERSE ? 250.0f + (float)v * 7.5f
                    : (v <= 80 ? 20.0f + (float)v * 12.25f : 1000.0f + (float)(v - 80) * 50.0f);
-    const float top = t == PX_DLY_REVERSE ? 390.0f : 780.0f;
+    const float top = t == PX_DLY_REVERSE ? 500.0f : 1000.0f;   /* (ettorebox beta 56: 1 s, the IR's memory; px_dsp.h) */
     return ms > top ? top : ms;
 #else
     if (t == PX_DLY_REVERSE) return 250.0f + (float)v * 7.5f;
@@ -1912,6 +1912,7 @@ static void cab_make(float sr, const px_preset_t *p, cab_set *o)
     }
     o->g = (en > 1e-12f) ? 1.0f / sqrtf(en * 2.0f) : 1.0f;
 }
+#if !PX_OWN_FX   /* (ettorebox beta 56: no IR in the Bluetooth image: its 17 KB and its RAM code freed, px_dsp.h) */
 /* ---- v38: USER IR, uniform partitioned convolution ----
  * The IR's PX_IR_LEN taps in IR_P partitions of IR_B (= the engine's 64-frame block). Each partition's spectrum is kept
  * (real FFT of 128: the partition, then 64 zeros); every block the last two blocks of input are transformed (overlap-
@@ -2046,6 +2047,7 @@ PX_HOT __attribute__((noinline)) static void ir_run(float *xb)
     for (int i = 0; i < IR_B; i++) xb[i] = Y[IR_B + i];
     ir_pos = ir_pos + 1 < IR_P ? ir_pos + 1 : 0;
 }
+#endif
 /* the slots: the firmware's (firmware/px_irs.h), or none */
 #ifndef PX_IR_USER_GIVEN                               /* (a test that includes this file gives its own) */
 __attribute__((weak)) int px_ir_user(int slot, char *name12, float *h) { (void)slot; (void)name12; (void)h; return 0; }
@@ -2069,6 +2071,7 @@ int px_ir_name(int s, char *buf)
     buf[i] = 0;
     return 0;
 }
+#if !PX_OWN_FX
 static void rc_cab_ir(px_engine *e)
 {
     const uint8_t *q = e->cur.p[PX_B_CAB];
@@ -2088,7 +2091,7 @@ static void rc_cab_ir(px_engine *e)
     const float hi = ir_hi_hz(q[2]);
     if (hi >= sr * 0.45f) bq_ident(&e->ir_hi); else bq_lowpass(&e->ir_hi, sr, hi, 0.7071f);
 }
-
+#endif
 /* px_engine_prepare's store: the last set made, and what it was made for */
 static cab_set px_cab_st;
 static struct { int ok; float sr; uint8_t type, q[3]; } px_cab_key;
@@ -2110,6 +2113,7 @@ static void rc_usb(px_engine *e)
     e->usb_mx = t == PX_USB_LOOP ? (float)(k[2] > 100u ? 100u : k[2]) * 0.01f : 1.0f;
 }
 #endif
+#if !PX_OWN_FX
 static void rc_cab(px_engine *e)
 {
     const px_preset_t *p = &e->cur;
@@ -2130,6 +2134,7 @@ static void rc_cab(px_engine *e)
     }
     e->cab_n = n;
 }
+#endif
 
 static void rc_eq(px_engine *e)
 {
@@ -2255,7 +2260,7 @@ static void rc_delay(px_engine *e)
 #else
     if (len > (float)(PX_DLY_N - 600)) len = (float)(PX_DLY_N - 600);
 #endif
-#if PX_DLY_SHORT   /* test build 24 (px_dsp.h): TIME's top 780 ms on both sides of the PX_OWN_FX comparison; REVERSE 390 ms */
+#if PX_DLY_SHORT   /* test build 24 (px_dsp.h): TIME's top on both sides of the PX_OWN_FX comparison (beta 56: 1 s; REVERSE 500 ms) */
     if (len > (float)PX_DLY_MAX_TICKS) len = (float)PX_DLY_MAX_TICKS;
     if (t == PX_DLY_REVERSE && len > (float)PX_DLY_REV_MAX_TICKS) len = (float)PX_DLY_REV_MAX_TICKS;
 #endif
@@ -3243,7 +3248,8 @@ static void hb2_down(px_hb *s, const float *in, float *out, int n)
 /* test build 42: in the Bluetooth audio image these buffers (3.3 KB) leave the RAM code window (.bss_hi) for the pool's free
  * end, as the IR's spectra did in test build 24 (PX_BT_POOL): the window's room went to the stereo output's code. The pool
  * is plain SRAM outside the radio's window, both cores'. Elsewhere they stay where they were (PX_LO) */
-#if PX_DLY_SHORT && defined(__PI32V2__)
+#if PX_DLY_SHORT && defined(__PI32V2__) && !PX_OWN_FX   /* (ettorebox beta 56: back in .bss_lo, which the IR's 8 KB left; the pool's
+                                                          * room went to the 1 s delay ring) */
 #define PX_LOB(name) PX_BT_POOL(name)
 #else
 #define PX_LOB(name) PX_LO(name)
@@ -5249,7 +5255,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
             if (p->on[PX_B_CAB]) px_usb_run(e, xb, n, rpi, p->type[PX_B_CAB] % PX_USB_COUNT);
             for (int k = 0; k < n; k++) xb[k] *= strim;
             goto faded;
-#endif
+#else
             if (p->on[PX_B_CAB] && p->type[PX_B_CAB] % PX_CAB_COUNT == PX_CAB_IR) {   /* v38: an impulse response */
                 if (ir_ok && n == IR_B) ir_run(xb);      /* (blocks of 64 as on the pedal; other sizes pass) */
                 bq_block2(&e->ir_lo, &e->ir_hi, xb, n);
@@ -5268,6 +5274,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                 }
             } else for (int k = 0; k < n; k++) xb[k] *= strim;
             goto faded;
+#endif
         }
         if (sblk == PX_B_DRIVE) {                        /* drive (+ the fitted amp's preamp when it comes right after:
                                                             pair), oversampled, stage by stage over the block. Set A, or B

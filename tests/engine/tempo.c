@@ -9,7 +9,7 @@
  *     handed over and taps every block as without
  *   - the texts: 101 = 1/16 .. 111 = 4 BARS where the setting takes them; ROTARY and DIMENSION, the other settings: 100's
  *   - TIME: 1/8. at 100 BPM is 450 ms, to the fraction of a tick, and the echo comes then; a note longer than TIME's top
- *     plays half of it (1/4 at 60 BPM: 500 ms under the 780 ms top); REVERSE kept within 250..390 ms by halves and doubles
+ *     plays it whole up to the 1 s top (beta 56; 780 ms before); REVERSE kept within 250..500 ms by halves and doubles
  *   - RATE: FLANGER 1 BAR at 120 BPM 0.5 Hz; OPTO TREMOLO 1/8 at 120 BPM 4 Hz, 1/16 at 200 BPM 6.67 Hz (its 10 Hz top,
  *     halved), its release positive; BIAS TREMOLO 4 BARS at 120 BPM 1 Hz (its bottom, doubled); SLICER 1/16 at 120 BPM a
  *     step every 125 ms (the pattern a bar); LFO WAH 1/4 at 90 BPM 1.5 Hz
@@ -105,7 +105,7 @@ int main(void)
        "tops: TIME 108, RATE 111, ROTARY / DIMENSION / RING / FDBK / REVERB 100, SLICER 106");
 
     /* TIME */
-    const float top = PX_DLY_SHORT ? 780.0f : 2000.0f, tick = SR * 0.5f * 0.001f;   /* (ticks a ms: the line's half rate) */
+    const float top = PX_DLY_SHORT ? 1000.0f : 2000.0f, tick = SR * 0.5f * 0.001f;   /* (beta 56: 1 s in the image) */   /* (ticks a ms: the line's half rate) */
     preset(&p); set(&p, PX_B_DELAY, PX_DLY_DIGITAL, 105); p.p[PX_B_DELAY][1] = 0; p.p[PX_B_DELAY][2] = 100;
     start(&p, 600.0f);
     ok(near(e.dly_tgt, 450.0f * tick, 0.01f), "1/8. at 100 BPM: 450 ms to the tick (the line glides there from where it was)");
@@ -115,9 +115,9 @@ int main(void)
     ok(abs(at - (4410 + 19845)) <= 3, "its echo 450 ms after the click (within 3 samples)");
     p.p[PX_B_DELAY][0] = 106; start(&p, 1000.0f);
     ok(near(e.dly_tgt, (top < 1000.0f ? 500.0f : 1000.0f) * tick, 0.01f),
-       PX_DLY_SHORT ? "1/4 at 60 BPM: 500 ms, half of it (TIME's top 780 ms)" : "1/4 at 60 BPM: 1000 ms (TIME's top 2 s)");
+       PX_DLY_SHORT ? "1/4 at 60 BPM: 1000 ms (TIME's top 1 s)" : "1/4 at 60 BPM: 1000 ms (TIME's top 2 s)");
     p.type[PX_B_DELAY] = PX_DLY_REVERSE;
-    const float rv[3][3] = {{103, 500.0f, 250.0f}, {101, 500.0f, 250.0f}, {106, 500.0f, PX_DLY_SHORT ? 250.0f : 500.0f}};
+    const float rv[3][3] = {{103, 500.0f, 250.0f}, {101, 500.0f, 250.0f}, {106, 500.0f, 500.0f}};   /* (beta 56: REVERSE to 500 ms) */
     int rok = 1;
     for (int i = 0; i < 3; i++) { p.p[PX_B_DELAY][0] = (uint8_t)rv[i][0]; start(&p, rv[i][1]); rok &= near(e.dly_tgt, rv[i][2] * tick, 0.01f); }
     ok(rok, "REVERSE at 120 BPM: 1/8 250 ms, 1/16 doubled to 250, 1/4 halved under its top");
