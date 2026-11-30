@@ -23,12 +23,14 @@
 #define FL_OTA_LO 0xE0000u
 #define FL_OTA_HI 0xE5000u
 /* firmware/px_usb.h's two forms (the first checked against its text below): the Bluetooth audio image's, the other images' */
-#define BT_RANGE_LINE "#define FL_RANGE_OK(off, n) (FL_IN(off, n, 0xC0000u, FL_OTA_HI) || FL_IN(off, n, 0xEE000u, 0xFC000u))"
-#define FL_RANGE_OK(off, n) (FL_IN(off, n, 0xC0000u, FL_OTA_HI) || FL_IN(off, n, 0xEE000u, 0xFC000u))
+#define BT_RANGE_LINE "#define FL_RANGE_OK(off, n) (FL_IN(off, n, 0xC0000u, 0xFC000u))"
+#define FL_RANGE_OK(off, n) (FL_IN(off, n, 0xC0000u, 0xFC000u))
 #define FL_RANGE_REL(off, n) (FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_IN(off, n, 0xF0000u, 0xF4000u) || \
                               FL_IN(off, n, 0xC0000u, 0xE0000u) || FL_IN(off, n, 0xF4000u, 0xFC000u))
 #define LO 0xEE000u                                             /* the store's two sectors */
 #define HI 0xF0000u
+#define SR_LO 0xE5000u                                          /* ettorebox beta 56: the scene records' nine */
+#define SR_HI 0xEE000u
 #define WAIT 1000u                                              /* a save 1 s after the library's last write (bt_ps.h BT_PS_WAIT) */
 
 static uint8_t nor[0x100000], outside[0x100000];
@@ -381,10 +383,10 @@ static void check_ranges(void)
     fclose(f);
     if (!found) FAIL("firmware/px_usb.h's FL_RANGE_OK for the Bluetooth audio image is not this test's: update both");
     for (off = 0; off < 0x100000u; off += 0x1000u, calls++)
-        if (FL_RANGE_OK(off, 0x1000u) != (FL_RANGE_REL(off, 0x1000u) || FL_IN(off, 0x1000u, LO, HI))) FAIL("erase at %05X", off);
+        if (FL_RANGE_OK(off, 0x1000u) != (FL_RANGE_REL(off, 0x1000u) || FL_IN(off, 0x1000u, LO, HI) || FL_IN(off, 0x1000u, SR_LO, SR_HI))) FAIL("erase at %05X", off);
     for (off = 0xB0000u; off < 0x100000u; off++)
         for (n = 1; n <= 256u - (off & 0xFFu); n += (n < 4u || 256u - (off & 0xFFu) - n < 4u) ? 1u : 61u, calls++)
-            if (FL_RANGE_OK(off, n) != (FL_RANGE_REL(off, n) || FL_IN(off, n, LO, HI))) FAIL("program at %05X+%u", off, n);
+            if (FL_RANGE_OK(off, n) != (FL_RANGE_REL(off, n) || FL_IN(off, n, LO, HI) || FL_IN(off, n, SR_LO, SR_HI))) FAIL("program at %05X+%u", off, n);
     printf("FL_RANGE_OK merged: %u erases and programs, the same answers as one range per area: ok\n", calls);
 }
 

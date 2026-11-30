@@ -318,9 +318,35 @@ static void px_midi_dual_sync(uint32_t slot);         /* (below: the engine told
 #define PX_SCN_LEN 3u
 static char px_scn[PX_SC_N][PX_SCN_LEN], px_scn_saved[PX_SC_N][PX_SCN_LEN];
 static void px_scn_load(uint32_t slot);                /* (px_store.h: the slot's, from the copy in use) */
+/* ettorebox beta 56: the playing preset's scene record (px_scstore.h keeps one a preset, in a flash area of its own): each
+ * scene's whole sound, the 12 blocks' models and settings (their on and off stay in px_sc's masks), each scene's switches'
+ * jobs (PX_SR_SW bytes, ui.h), the preset's boost (0..12 dB, 0xFF: the default). flags: bit s, scene s's sound stored; bit
+ * 4 + s, scene s's switches set. Read at each preset load, written by SAVE (px_store.h st_commit) */
+/* ettorebox beta 56: the globals of the switches' page and the boost (px_store.h "OPG6", in each store copy's last 128 bytes):
+ * the Chocolate's buttons A-D and the expression pedal by their Control Change numbers, the expression pedal's own travel
+ * (heel, toe: 0..127), the boost's switch (0 none, 1 FOOT L, 2 FOOT R, 3..6 A..D), flags, the web editor's starting points
+ * (4 slots, 0xFF none) */
+typedef struct { uint8_t choc[4], exp_cc, exp_lo, exp_hi, boost_sw, flags, start[4]; } px_g6_t;
+#define PX_G6_KEEP 0x01u                               /* flags: the boost stays as it is from one preset to the next */
+static const px_g6_t PX_G6_DEF = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu} };
+static px_g6_t px_g6 = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu} };
+static int px_g6_valid(const px_g6_t *g)
+{
+    for (uint32_t i = 0; i < 4u; i++) if (g->choc[i] > 127u || (g->start[i] >= 52u && g->start[i] != 0xFFu)) return 0;
+    return g->exp_cc <= 127u && g->exp_lo < g->exp_hi && g->exp_hi <= 127u && g->boost_sw <= 6u;
+}
+#define PX_SR_SW 24u
+typedef struct {
+    uint8_t slot, flags, boost, spare;
+    uint8_t snap[PX_SC_N][PX_NBLK][1u + PX_NPAR];       /* (each block: its model, then its settings) */
+    uint8_t sw[PX_SC_N][PX_SR_SW];
+    uint8_t crc[2];
+} px_sr_t;
+static px_sr_t px_sr;
+static void px_sr_load(uint32_t slot);                 /* (px_scstore.h: the slot's, from the flash) */
 #define PX_SC_LOAD(i) (px_sc = px_sc_tab[(i) < 52u ? (i) : 0u], px_si = (uint16_t)px_si_get(i), px_scn_load(i), \
-                      px_midi_dual_sync(i), pxt_slot(st_tempo(i)))   /* (51: its pedal; 53: its scenes' INPUT steps; beta 55:
-                                                   * its own tempo, if it has one) */
+                      px_midi_dual_sync(i), pxt_slot(st_tempo(i)), px_sr_load(i))   /* (51: its pedal; 53: its scenes' INPUT
+                                                   * steps; beta 55: its own tempo, if it has one; beta 56: its scene record) */
 static void px_scene_label(char *t, uint32_t n, int narrow)   /* scene n's name, else "SCENE 2" ("SC 2" where narrow) */
 {
     uint32_t i = 0;

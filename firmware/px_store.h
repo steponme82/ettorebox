@@ -198,6 +198,32 @@ static void st_eq_load(uint32_t base)                  /* the copy's EQ, or flat
     for (uint32_t k = 0; k < PX_EQ_N; k++)
         if (!px_eq_set(k, (int)b[4u + k] + px_eq_min(k))) { memcpy(px_eq, PX_EQ_FLAT, sizeof px_eq); return; }
 }
+/* ettorebox beta 56: the switches' page's and the boost's globals (px_midi.h px_g6) in sector 1's last 128 bytes, past the
+ * update loaders' window (0x1F00..0x1F7F): "OPG6", the 13 bytes, the CRC, a spare byte. A copy without it (other firmware,
+ * the builds before): the defaults (A-D on CC 1-4, the expression pedal on CC 117, no boost switch) */
+#define ST_G6_OFF 0x1F80u
+#define ST_G6_LEN (4u + sizeof(px_g6_t) + 3u)
+#define ST_G6_MAGIC 0x3647504Fu                         /* "OPG6" */
+typedef char st_g6_check[(ST_G6_OFF + ST_G6_LEN <= 0x2000u && ST_G6_LEN <= sizeof st_pl_buf && sizeof(px_g6_t) == 13u) ? 1 : -1];
+static void st_g6_pack(uint8_t *b)
+{
+    b[0] = 'O'; b[1] = 'P'; b[2] = 'G'; b[3] = '6';
+    memcpy(b + 4, &px_g6, sizeof px_g6);
+    const uint32_t c = ota_crc16(b + 4, sizeof px_g6, 0);
+    b[4u + sizeof px_g6] = (uint8_t)c; b[5u + sizeof px_g6] = (uint8_t)(c >> 8); b[6u + sizeof px_g6] = 0xFFu;
+}
+static void st_g6_load(uint32_t base)                  /* the copy's globals, or the defaults */
+{
+    uint8_t *const b = st_pl_buf;
+    px_g6_t g;
+    px_g6 = PX_G6_DEF;
+    if (!base || ota_fread(base + ST_G6_OFF, b, ST_G6_LEN)) return;
+    if ((b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24) != ST_G6_MAGIC) return;
+    if ((b[4u + sizeof g] | b[5u + sizeof g] << 8) != (ota_crc16(b + 4, sizeof g, 0) & 0xFFFFu)) return;
+    memcpy(&g, b + 4, sizeof g);
+    if (px_g6_valid(&g)) px_g6 = g;
+}
+#include "px_scstore.h"                                 /* ettorebox beta 56: the presets' scene records, in their own area */
 static void st_sc_load(uint32_t base)                  /* the copy's scenes, or none */
 {
     uint8_t *const b = st_pl_buf;
@@ -360,6 +386,8 @@ static void st_load(void)
     st_sn_ok = (uint8_t)(st_sn_valid(best, 0u) | st_sn_valid(best, 1u) << 1);   /* test build 50: their names' records */
     st_si_load(best);                               /* test build 53: their INPUT steps */
     st_eq_load(best);                               /* ettorebox beta 53: SETTINGS' EQ */
+    st_g6_load(best);                               /* ettorebox beta 56: the switches' page's and the boost's globals */
+    sr_boot();                                      /* and the scene records' area */
 #endif
     if (best && bh.ver < 3u) st_types_v34();        /* saved before v34: the old amp / drive / cab numbers */
     if (best && bh.ver < 4u) st_time_v35();         /* saved before v35: delay TIME on the 1 s scale */
@@ -453,6 +481,7 @@ static int st_commit(void)
     if (!rc) rc = st_rec_write(base + ST_SN_OFF + ST_SN_LEN, st_sn_pack1, ST_SN_LEN);
     if (!rc) rc = st_rec_write(base + ST_SI_OFF, st_si_pack, ST_SI_LEN);   /* test build 53: the scenes' INPUT steps */
     if (!rc) rc = st_rec_write(base + ST_EQ_OFF, st_eq_pack, ST_EQ_LEN);   /* ettorebox beta 53: SETTINGS' EQ */
+    if (!rc) rc = st_rec_write(base + ST_G6_OFF, st_g6_pack, ST_G6_LEN);   /* ettorebox beta 56: the globals */
     st_sn_put = st_sn_drop = 0xFFu;
 #endif
     if (!rc && fl_write(base + 16u, st_slot[0], ST_S0N * ST_SLOT)) rc = -3;   /* sector 0's slots: st_slot's rows are contiguous */
@@ -467,6 +496,10 @@ static int st_commit(void)
         if (!rc && (ota_fread(base + ST_MAP_OFF, chk, ST_MAP_LEN) || memcmp(chk, mb, ST_MAP_LEN))) rc = -5;
 #endif
     }
+#if PX_OWN_FX
+    if (!rc) rc = sr_commit();                    /* ettorebox beta 56: a scene record a save, a reset or a copy left */
+    else sr_put = 0xFFu;
+#endif
     st_audio_hold(0);
     if (!rc) { st_cur = base; st_seq = h.seq; }
 #if PX_OWN_FX
@@ -486,6 +519,7 @@ static int st_save(uint32_t k, const px_preset_t *p)
 #if PX_OWN_FX
     st_sn_put = (uint8_t)k;                       /* (test build 50: the playing preset's scene names go with it) */
     st_slot[k][ST_TEMPO_AT] = st_tempo_byte(p);   /* (beta 55: and the tempo, if it has a note value) */
+    sr_put = (uint8_t)k; sr_put_from = 0xFFu;     /* (beta 56: and its scene record, px_sr) */
 #endif
     return st_commit();
 }
@@ -500,6 +534,7 @@ static int st_reset(uint32_t k)
     memset(&px_sc_tab[k], 0, sizeof px_sc_tab[k]);   /* test build 49: and its scenes */
     st_sn_drop = (uint8_t)k;                      /* test build 50: and their names */
     px_si_put(k, 0);                              /* test build 53: and their INPUT steps */
+    sr_put = (uint8_t)k; sr_put_from = 0xFEu;     /* ettorebox beta 56: and its scene record (blank) */
 #endif
     return st_commit();
 }

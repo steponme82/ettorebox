@@ -43,6 +43,7 @@ static void st_get(uint32_t k, px_preset_t *p) { if (saved_ok[k]) *p = saved[k];
 #if PX_OWN_FX
 static char uis_scn[52][PX_SC_N][PX_SCN_LEN];             /* (test build 50: the slots' scene names, as px_store.h keeps them) */
 static void px_scn_load(uint32_t slot) { memcpy(px_scn, uis_scn[slot < 52u ? slot : 0u], sizeof px_scn); memcpy(px_scn_saved, px_scn, sizeof px_scn); }
+static void px_sr_load(uint32_t slot) { memset(&px_sr, 0xFF, sizeof px_sr); px_sr.slot = (uint8_t)slot; px_sr.flags = 0; }   /* (beta 56: none kept here yet) */
 static uint8_t uis_bpm[52];                               /* (beta 55: the slots' tempo, as px_store.h keeps it: 0 none) */
 static uint32_t st_tempo(uint32_t k) { return k < 52u && saved_ok[k] ? uis_bpm[k] : 0u; }
 static int st_save(uint32_t k, const px_preset_t *p) { saved[k] = *p; saved_ok[k] = 1; memcpy(uis_scn[k], px_scn, sizeof px_scn);

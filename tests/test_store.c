@@ -30,7 +30,13 @@ static void a_inz_apply(void) { a_inz_n++; }      /* (test build 46: IN-Z to the
 static uint8_t nor[0x100000];
 static int fails, ops, cut_at = -1, dead;          /* power cut: after cut_at flash operations nothing more happens */
 #define CHECK(c, what) do { if (!(c)) { printf("FAIL %s\n", what); fails++; } } while (0)
-static int in_store(uint32_t off, uint32_t n) { return off >= 0xF0000u && off + n <= 0xF4000u; }
+static int in_store(uint32_t off, uint32_t n)
+{
+#if PX_OWN_FX
+    if (off >= 0xE5000u && off + n <= 0xEE000u) return 1;   /* (ettorebox beta 56: the scene records' area, px_scstore.h) */
+#endif
+    return off >= 0xF0000u && off + n <= 0xF4000u;
+}
 
 /* ---- the firmware pieces px_store.h uses ---- */
 static uint32_t ota_crc16(const uint8_t *p, uint32_t n, uint32_t c)
@@ -726,6 +732,122 @@ int main(void)
             CHECK(px_ua_route == 0, "USB routing: SEND 3 = the default");
             px_midi_map_clear(); px_ua_route = 0;
             CHECK(st_commit() == 0, "USB routing: back to the default");
+        }
+        {   /* ettorebox beta 56: the switches' page's and the boost's globals ("OPG6", sector 1's last 128 bytes): the defaults
+             * with none; kept through a power cycle; a CRC that fails, a value no build writes, a copy without it: the
+             * defaults; past the update loaders' window */
+            px_g6.choc[0] = 9;
+            memset(nor + st_cur + ST_G6_OFF, 0xFF, ST_G6_LEN);
+            reboot();
+            CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6) && px_g6.choc[3] == 4u && px_g6.exp_cc == 117u,
+                  "globals: a copy without them (the builds before): A-D on CC 1-4, the pedal on CC 117, no boost switch");
+            const px_g6_t g = { {20u, 21u, 22u, 23u}, 11u, 5u, 120u, 4u, PX_G6_KEEP, {0u, 13u, 0xFFu, 0xFFu} };
+            px_g6 = g;
+            CHECK(st_commit() == 0, "globals: a commit");
+            px_g6 = PX_G6_DEF;
+            reboot();
+            CHECK(!memcmp(&px_g6, &g, sizeof g), "globals: they survive a power cycle");
+            nor[st_cur + ST_G6_OFF + 5u] ^= 0x01;
+            reboot();
+            CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals: a record whose CRC fails: the defaults");
+            nor[st_cur + ST_G6_OFF + 5u] ^= 0x01;
+            reboot();
+            CHECK(!memcmp(&px_g6, &g, sizeof g), "globals: read again");
+            px_g6.boost_sw = 7;                        /* (no such switch) */
+            CHECK(st_commit() == 0, "globals: a commit with a value no build writes");
+            reboot();
+            CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals: a value no build writes: the defaults");
+            CHECK(ST_G6_OFF >= 0x1F80u && ST_G6_OFF + ST_G6_LEN <= 0x2000u, "globals: past the update loaders' window, in sector 1");
+            px_g6 = PX_G6_DEF;
+            CHECK(st_commit() == 0, "globals: the defaults again");
+        }
+        {   /* ettorebox beta 56: the scene records (px_scstore.h), [0xE5000, 0xEE000): none in an erased area or among the
+             * stock firmware's leftovers; a save writes the playing preset's into a spare (erased first), its neighbours
+             * copied, the header last; the newest sector of an index wins; a power cut at any step leaves the old record or
+             * the new, never another; a reset leaves it blank; a copy takes another slot's; bytes 0xF00..0xFFF of every sector
+             * never written */
+            px_sr_t want3, want12, old3, r;
+            px_preset_t q3, q12;
+            for (uint32_t i = 0; i < 0x9000u; i++) nor[0xE5000u + i] = (uint8_t)(i * 2654435761u >> 24);   /* (leftovers) */
+            memcpy(nor + 0xE5000u + 0x3000u, "OPS6", 4);   /* (a header that looks like ours, its CRC wrong) */
+            reboot();
+            int none = 1;
+            for (uint32_t i = 0; i < SR_NIDX; i++) if (sr_sec[i] != 0xFFu) none = 0;
+            sr_read(3, &r);
+            CHECK(none && r.slot == 3u && r.flags == 0u && r.boost == 0xFFu && r.snap[2][5][0] == 0xFFu,
+                  "scene records: none among the stock firmware's leftovers, a slot's blank");
+            px_preset_factory(&q3, 3); px_preset_factory(&q12, 12);
+            sr_blank(&px_sr, 3); px_sr.flags = 0x11u; px_sr.boost = 9u; px_sr.snap[1][5][0] = 7u; px_sr.snap[3][11][5] = 44u;
+            px_sr.sw[2][3] = 0x42u;
+            want3 = px_sr;
+            CHECK(st_save(3, &q3) == 0, "scene records: preset 4 saved with its record");
+            sr_blank(&px_sr, 12); px_sr.flags = 0x80u; px_sr.boost = 0u; px_sr.sw[3][23] = 0x5Au;
+            want12 = px_sr;
+            CHECK(st_save(12, &q12) == 0, "scene records: preset 13 saved with its (another index)");
+            reboot();
+            sr_read(3, &r);
+            int ok3 = r.flags == want3.flags && r.boost == 9u && !memcmp(r.snap, want3.snap, sizeof r.snap) && !memcmp(r.sw, want3.sw, sizeof r.sw);
+            sr_read(12, &r);
+            int ok12 = r.flags == want12.flags && r.boost == 0u && !memcmp(r.sw, want12.sw, sizeof r.sw);
+            sr_read(4, &r);
+            CHECK(ok3 && ok12 && r.flags == 0u && r.boost == 0xFFu, "scene records: both kept through a power cycle, a neighbour blank");
+            px_sr_load(3);
+            CHECK(px_sr.boost == 9u && px_sr.snap[1][5][0] == 7u, "scene records: PX_SC_LOAD's px_sr_load reads the playing preset's");
+            old3 = want3;
+            px_sr = want3; px_sr.boost = 3u; px_sr.snap[0][0][0] = 1u;
+            want3 = px_sr;
+            const uint32_t s_old = sr_sec[0];
+            CHECK(st_save(3, &q3) == 0 && sr_sec[0] != s_old, "scene records: saved again, into another sector");
+            reboot();
+            sr_read(3, &r);
+            CHECK(r.boost == 3u && r.snap[0][0][0] == 1u, "scene records: the newest sector of the index wins over the old one");
+            {   /* a power cut at every step of a save (the store's copy and the scene record in one commit) */
+                static uint8_t area[0x9000], store[0x4000];
+                memcpy(area, nor + 0xE5000u, sizeof area); memcpy(store, nor + 0xF0000u, sizeof store);
+                const uint32_t seq0 = st_seq, cur0 = st_cur;
+                px_sr_t neu = want3; neu.boost = 11u; neu.snap[2][2][2] = 22u;
+                int olds = 0, news = 0, bad = 0;
+                for (int cut = 0; cut < 16000; cut += 13) {
+                    memcpy(nor + 0xE5000u, area, sizeof area); memcpy(nor + 0xF0000u, store, sizeof store);
+                    st_seq = seq0; st_cur = cur0;
+                    reboot();
+                    px_sr = neu;
+                    ops = 0; cut_at = cut; dead = 0;
+                    st_save(3, &q3);
+                    cut_at = -1; dead = 0;
+                    reboot();
+                    sr_read(3, &r);
+                    if (r.boost == 11u && r.snap[2][2][2] == 22u) news++;
+                    else if (r.boost == 3u && r.snap[0][0][0] == 1u) olds++;
+                    else bad++;
+                    sr_read(12, &r);
+                    if (r.sw[3][23] != 0x5Au) bad++;  /* (another index's record intact) */
+                }
+                CHECK(!bad && olds && news, "scene records: a power cut at any step of a save leaves the old record or the new");
+                memcpy(nor + 0xE5000u, area, sizeof area); memcpy(nor + 0xF0000u, store, sizeof store);
+                st_seq = seq0; st_cur = cur0;
+                reboot();
+            }
+            sr_put = 20; sr_put_from = 3;
+            CHECK(st_commit() == 0, "scene records: a copy from preset 4 to 21");
+            reboot();
+            sr_read(20, &r);
+            CHECK(r.slot == 20u && r.boost == 3u && r.snap[1][5][0] == 7u, "scene records: the copy is preset 4's, under its own slot");
+            CHECK(st_reset(3) == 0, "scene records: preset 4 back to its factory sound");
+            reboot();
+            sr_read(3, &r);
+            int blank = r.flags == 0u && r.boost == 0xFFu;
+            sr_read(20, &r);
+            CHECK(blank && r.boost == 3u, "scene records: its reset leaves it blank, the copy stays");
+            (void)old3;
+            int window = 1;
+            for (uint32_t sct = 0; sct < SR_NSEC; sct++) {
+                sr_hdr_t h;
+                if (!sr_hdr_get(sct, &h)) continue;
+                for (uint32_t i = 0xF00; i < 0x1000; i++) if (nor[0xE5000u + sct * 0x1000u + i] != 0xFF) window = 0;
+            }
+            CHECK(window, "scene records: bytes 0xF00..0xFFF of every sector written are erased (the update loaders' window)");
+            CHECK(SR_HDR + SR_PER * SR_LEN <= 0xF00u && SR_LEN == 390u, "scene records: 9 records of 390 bytes and the header under 0xF00");
         }
     }
 #endif
