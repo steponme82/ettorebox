@@ -8,7 +8,7 @@ tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 5
 ([The footswitches' three modes](#the-footswitches-three-modes)) and steadied LOW OCTAVE's high notes; beta 55 lets the delay,
 the modulation, LFO WAH and SLICER play note values against a tempo you tap ([Tempo and note values](#tempo-and-note-values)),
 gives the WAH an AUTO OFF: heard only while the pedal moves ([The WAH's AUTO OFF](#the-wahs-auto-off)), and lets a
-controller's switch do a second job when held, a scene for example ([6.3](#63-learning-a-control-on-the-pedal), "Held").
+Chocolate's button do a second job when held, its scene ([6.3](#63-each-scenes-switches)).
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -89,12 +89,12 @@ act as soon as you press them.
 | Control | Press | Hold |
 | --- | --- | --- |
 | **PARA knob** | Turn: pick a block on PLAY, a row on a block's page, change the value you are editing (turn fast: steps of 5) | |
-| **PUSH** (press the knob) | PLAY: open the selected block's page. On a row: edit it (on ON: switch the block on or off). While editing: done. **Press twice quickly** on PLAY: MOVE the block | **0.8 s: SAVE** |
+| **PUSH** (press the knob) | PLAY: open the selected block's page (on the split or the merge: path B's page). On a row: edit it (on ON: switch the block on or off). While editing: done. **Press twice quickly** on PLAY: MOVE the block (or the split, the merge). **Hold it and turn the knob** on PLAY: the selected block's next model, as Helix's joystick | **0.8 s: SAVE** |
 | **HOME** | Back to PLAY. On PLAY: the preset list | **0.7 s: the tuner**; keep holding (1.4 s): **diagnostics** |
-| **FX** | The next block of FX's group (DRV, SFX, SYN, PIT, CMP, GT, EQ), in the preset's order | **0.8 s**: on PLAY, **SETTINGS**. On a block's row: **learn a controller** on it, or clear the one it has. On MODEL: the preset's MIDI table. On GT's INPUT (or SETTINGS' INPUT): the **input check**. In SCENES' view: learn (or clear) the selected scene's switch |
+| **FX** | The next block of FX's group (DRV, SFX, SYN, PIT, CMP, GT, EQ), in the preset's order | **0.8 s**: **SETTINGS**, from PLAY and from a block's page. On GT's INPUT (or SETTINGS' INPUT): the **input check**. On SETTINGS' CHOC and EXP rows: take the number (or the pedal's value) just heard |
 | **AMP, MOD, DLY, REV** | Open the block's page; press again: switch it on or off | |
-| **CAB** | Open the CAB page; press again: on or off | **0.8 s: PLAY's next view** (CHAIN, SWITCHES, SCENES) |
-| **Right / left footswitch** | Next / previous preset (from a block's page it also goes back to PLAY). In SCENES' view: the next / previous scene. In STOMP (SWITCHES' view): what it is learned on in this preset, else the next / previous preset. On SETTINGS: the next / previous row | |
+| **CAB** | Open the USB block's page ([8](#the-usb-block)); press again: on or off | **0.8 s: PLAY's next view** (CHAIN, SWITCHES, SCENES) |
+| **Right / left footswitch** | Next / previous preset (from a block's page it also goes back to PLAY). In SCENES' view: the next / previous scene. In STOMP (SWITCHES' view): its job in the scene playing ([6.3](#63-each-scenes-switches)), else the next / previous preset. On SETTINGS: the next / previous row | |
 | **Both footswitches** | Let go at once: **the footswitches' next mode**, PRESETS, STOMP, SCENES ([5](#the-footswitches-three-modes)). The second within 0.15 s of the first; the first one's step is taken back | **0.7 s: the tuner** |
 | **Left footswitch, a SYN PAD on** | Catch the chord you are playing (it no longer goes to the previous preset) | **0.7 s: the pad fades out** |
 | **MASTER** | The output volume (`VOL` on PLAY) | |
@@ -129,11 +129,15 @@ The main screen.
   below, red at 15 % and below; `USB` on the 5 V supply); on the right, Bluetooth's state and the DSP load, `BT PLAY 42%`.
   Bluetooth's state: `BT START` (starting), `BT VISIBLE` (a phone can find it), `BT LINK` (a phone is linked), `BT PLAY`
   (music is playing). The load turns amber above 80 %, red with `!` when a block ran late.
-- **The preset:** its number, big; beside it the amp (a NAM amp shows its model; `NO AMP` when off) and the cabinet
-  (`NO CAB` when off). Beside the cabinet: **`EDITED`** when the sound differs from its saved slot (the footer then reads
+- **The preset:** its number, big; beside it the amp (a NAM amp shows its model; `NO AMP` when off) and, under it, the USB
+  block's model while it is on. Beside it: **`EDITED`** when the sound differs from its saved slot (the footer then reads
   `HOLD: SAVE`); else, in a preset with scenes, the scene playing (its name, or `SCENE 2`). The preset's name below.
-- **The chain:** a tile for each block, in the preset's order, filled when on, dark when off; the selected block's name
-  and model under them.
+- **The chain, as Helix draws it** (beta 56): the twelve blocks in two rows of six, in the preset's order, a line through
+  them and from the first row's end down to the second's start. A block is filled in its colour when on, dark when off; the
+  selected one has a white ring. Path B ([Parallel paths](#parallel-paths-path-b)) is a third row under its half: a dot
+  where it splits off the line, its blocks, a dot where it merges back. The selected block's name and model are under the
+  chain; on a dot, `SPLIT` or `MERGE` and the two paths' levels.
+- **The knob** walks the chain in its order, the split and the merge included, as Helix's joystick left and right.
 - **The right edge:** in a preset with a two-job expression pedal, a line says its job: **green** the volume, **red** the
   effect's setting ([6.4](#64-the-two-job-expression-pedal)). It shows on the block pages too.
 - **The footer:** what PUSH and the holds do here.
@@ -148,8 +152,8 @@ says `OVERLOAD: SOUND BYPASSED`, and the footer says `TURN A BLOCK OFF`.
 - **SWITCHES:** what each controller switch does in this preset, in big tiles: a block (lit when on) or a scene (lit while
   it plays), the pedal's own footswitches first (`FOOT L`, `FOOT R`), then the switches' order. Turning the knob shows the
   chain for 5 seconds.
-- **SCENES:** the preset's four scenes, the one playing lit, the knob's in a ring, each with its switch's number. The knob
-  picks one, PUSH recalls it, hold FX learns its switch. Here holding FX does not open SETTINGS: hold CAB back to CHAIN
+- **SCENES:** the preset's four scenes, the one playing lit, the knob's in a ring, each with the Chocolate's button that
+  recalls it (`HOLD A`). The knob picks one, PUSH recalls it. Here holding FX does not open SETTINGS: hold CAB back to CHAIN
   first.
 
 The view is kept with the settings at the next save.
@@ -158,7 +162,7 @@ The view is kept with the settings at the next save.
 
 The block's band on its colour (with the preset's number), then its rows: **ON**, **MODEL**, and up to five settings, each
 with its value and a bar. Values show in real units where a bare number would mean little (`450 MS`, `+5TH`, `+1.5 DB`).
-A setting that has a controller learned on it shows its number after its name (`GAIN CC4`). The DSP load sits at the
+The DSP load sits at the
 bottom right. While a NAM model loads, MODEL reads `LOADING`. The GT page has six rows, a little shorter: the gate's, then
 the preset's input ([4](#the-presets-input-the-gt-page)).
 
@@ -169,8 +173,10 @@ The playing preset's number is amber.
 
 ### MOVE
 
-Press PUSH twice quickly on PLAY: the selected block is grabbed. The knob moves it along the chain, PUSH drops it, HOME puts
-it back. Each preset keeps its own order.
+Press PUSH twice quickly on PLAY: the selected block is grabbed (amber). The knob moves it along the chain, PUSH drops it,
+HOME puts it back. Each preset keeps its own order. Since beta 56, while a block is grabbed, **the left footswitch puts it
+on path B, the right one back on path A**, as Helix's joystick up and down. On the split or the merge, PUSH twice grabs the
+dot: the knob moves it.
 
 ### SAVE
 
@@ -206,7 +212,7 @@ row: [10. SETTINGS, row by row](#10-settings-row-by-row).
 
 ### The chain
 
-Twelve blocks. Default order: `GT CMP PIT SFX SYN DRV AMP CAB EQ MOD DLY REV`; each preset keeps its own (MOVE). Each
+Twelve blocks. Default order: `GT CMP PIT SFX SYN DRV AMP USB EQ MOD DLY REV`; each preset keeps its own (MOVE). Each
 block has a model, ON or OFF, and up to five settings (0 to 100). Switching a block or a preset, or turning a knob, glides:
 no clicks.
 
@@ -219,10 +225,10 @@ no clicks.
 | SYN | Synths, keyboards and other guitars from your guitar, with no MIDI pickup: ORGAN, CHURCH ORGAN, STRINGS, CHOIR, MONO SYNTH, PWM SYNTH, BASS SYNTH, 12-STRING, ACOUSTIC, SITAR, BARITONE, **PAD** (SYN PAD: a chord caught on the left footswitch), **TAPE FLUTE** |
 | DRV | TS9, KLON, M77 OD, SWEDE HM-2 (fitted to captures of the pedals), **TREBLE BOOST** (a germanium treble booster) |
 | AMP | Eight fitted amps (TWIN, AC15 TB, JCM900, JCM2000, MARK IV, SHIRLEY, PRO MOD, 5150) and NAM, neural amp models: TWIN, AC15, JCM900, MARK IV, plus 16 slots for your own captures |
-| CAB | 1x12 US OPEN, 2x12 BLUE, 4x12 GREEN, 4x12 T75, 4x12 V30, 1x12 CREAM, DI (NO CAB), USER IR (your own impulse responses, 8 slots) |
+| USB | The computer's send and return where the block sits ([8](#8-usb)): USB LOOP, USB SEND, USB RETURN. Since beta 56 there is no cabinet and no IR: the room went to the scenes, the delay and the switches. Play full-rig NAM profiles (their cabinet is in them) |
 | EQ | 5 BAND, GRAPHIC 5, PARAMETRIC |
 | MOD | CE CHORUS, DIMENSION, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, OPTO TREMOLO, BIAS TREMOLO, HARMONIC TREM, ROTARY, VIBRATO |
-| DLY | DIGITAL, ANALOG BBD, MEMORY MAN, TAPE EP-3, SPACE ECHO, REVERSE, LO-FI, DUAL TAP. TIME up to 780 ms (REVERSE 390 ms), or a note value against the tempo |
+| DLY | DIGITAL, ANALOG BBD, MEMORY MAN, TAPE EP-3, SPACE ECHO, REVERSE, LO-FI, DUAL TAP. TIME up to 1 s (REVERSE 500 ms; 780 and 390 ms before beta 56), or a note value against the tempo |
 | REV | ROOM, HALL, CATHEDRAL, PLATE, SPRING, SHIMMER (in tune), GATED, AMBIENT |
 
 The names refer to the gear each sound is inspired by; they are digital models, not copies. Every model and setting in
@@ -239,19 +245,39 @@ detail: [SOUNDS-AND-CONTROLS.md](SOUNDS-AND-CONTROLS.md); ettorebox's own effect
 - **GUITAR TONE and PICKUP** (SETTINGS): the input loads your pickup as a real amp's input would, named by the sound
   (BRIGHT, NATURAL, SMOOTH, WARM, WARMER, PUNCHY, DARK, DARKER, MUDDY).
 
+### Parallel paths (path B)
+
+As on Helix, part of the chain can split in two and merge back: the blocks on path B play beside the blocks on path A in
+the same columns, from the same sound, and the two add at the merge. A delay beside a reverb instead of into it, a dry
+sound beside a fuzz or an octave, a synth beside the guitar.
+
+- **Make one:** select a block on PLAY, press PUSH twice (MOVE) and press the **left footswitch**: the block goes down on
+  path B, with a split before it and a merge after. Move it along with the knob: the section widens with it, and the blocks
+  of path A in its columns play beside it. PUSH drops it.
+- **More on path B:** grab another block of the same half and press the left footswitch; the right one puts it back on
+  path A. A path B left empty is the dry sound beside path A.
+- **Widen or narrow it:** select the split or the merge (the knob stops on them), press PUSH twice and turn.
+- **Its page:** PUSH on the split or the merge: **PATH A LEVEL** and **PATH B LEVEL** at the merge (0 dB each to begin
+  with; -30 to +6 dB, or OFF), and **REMOVE PATH B**. A level change glides.
+- **One path B a preset**, within one row of six (as one of Helix's paths). Never the AMP on path B.
+- **A preset keeps it** with SAVE, as its order. A scene switches path B's blocks on and off like any other; with path B's
+  blocks off, it is the dry sound.
+- **What you hear:** each block still runs once, so path B costs almost nothing. Adding, removing or reshaping it changes
+  the chain, which sounds like a preset change (a short gap); a level never does.
+
 ### Tempo and note values
 
 Beta 55. The delay's TIME and a modulation's RATE can follow a tempo: turn them past their top and they become note values.
 
-- **TIME** goes on past its last value (`780 MS`) into `1/16`, `1/8T`, `1/8`, `1/4T`, `1/8.`, `1/4`, `1/4.`, `1/2`, one a
+- **TIME** goes on past its last value (`1000 MS`) into `1/16`, `1/8T`, `1/8`, `1/4T`, `1/8.`, `1/4`, `1/4.`, `1/2`, one a
   detent. Every delay takes them. `1/8.` is the dotted eighth: at 120 BPM the repeats come at 375 ms.
 - **RATE** goes on past 100 into the same, then `1 BAR`, `2 BARS`, `4 BARS`: one sweep or pulse a note value. CE CHORUS,
   FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, OPTO, BIAS and HARMONIC TREMOLO, VIBRATO, and SFX's LFO WAH take them. SLICER
   takes `1/16` to `1/4` for one step of its pattern: on `1/16` a pattern is a bar. DIMENSION and ROTARY do not.
 - **The row** shows the note, and under it its place among the notes. Turn back past `1/16` to the knob's own values.
 - **The tempo**, one for the pedal, is set by:
-  - **a tap**: a switch learned on TIME or RATE ([6.3](#63-learning-a-control-on-the-pedal)), the pedal's own footswitch
-    in STOMP, a controller's CC 116, or the web editor's TAP. Two taps 200 ms to 2 s apart set it, then the last three are
+  - **a tap**: a switch on TAP in the scene playing ([6.3](#63-each-scenes-switches)), the pedal's own footswitch in STOMP,
+    a controller's CC 116, or the web editor's TAP. Two taps 200 ms to 2 s apart set it, then the last three are
     averaged; a pause of more than 2 s starts over. The footer says `TEMPO 120 BPM`.
   - **MIDI clock**, with SETTINGS' CLOCK > TEMPO on. A Start puts the beat there.
   - **a preset** that has its own (below), when it is loaded.
@@ -261,10 +287,10 @@ Beta 55. The delay's TIME and a modulation's RATE can follow a tempo: turn them 
 - **Only the note values follow.** A TIME in ms stays where you put it (up to beta 54 a tap rewrote it).
 - **On the beat:** a tap puts the beat there. A synced modulation catches up with it within a cycle, a little faster or
   slower for a while, never with a jump; a tremolo is loudest on the beat; an effect that is off comes in on it.
-- **Too long or too fast:** a note longer than the delay can play (780 ms, REVERSE 390 ms) plays half of it, again if need
+- **Too long or too fast:** a note longer than the delay can play (1 s, REVERSE 500 ms) plays half of it, again if need
   be, still on the beat: `1/4` at 60 BPM plays 500 ms. A rate past a model's range plays at twice or half the speed, also on
   the beat.
-- **A knob or pedal** learned on TIME or RATE, and their CC, set the knob's own values: they leave the note value.
+- **The expression pedal** on TIME or RATE (a scene's EXP), and their CC, set the knob's own values: they leave the note value.
 - **The tempo** in BPM from 30 to 300; a preset keeps it to the BPM.
 
 ### The WAH's AUTO OFF
@@ -275,11 +301,11 @@ Beta 55. A wah you never stomp: it is heard while you rock the pedal, and rests 
   Each preset keeps its own; every preset made before beta 55 has it on `OFF`.
 - **Switched on, with AUTO OFF set,** the wah is heard only while the pedal moves. Still for that long, it fades out; the
   next move brings it back at once. The fade is a footswitch's, 23 ms: no click.
-- **Switched off** (its button, a learned switch, a scene, the editor), it is off, and the pedal is the volume as before
+- **Switched off** (its button, a switch, a scene, the editor), it is off, and the pedal is the volume as before
   ([6.4](#64-the-two-job-expression-pedal)). Save a preset with the WAH on and AUTO OFF set, and it needs no stomp at all.
 - **A move** is 3 or more of the pedal's own values (0 to 127) since the last one counted: a pedal that jitters by 1 or 2
   does not keep the wah on. A slow sweep counts too.
-- **Which pedal:** CC 117, or a pedal learned on the WAH's PEDAL, plain or two-job. AUTO OFF waits while a WHAMMY that is on
+- **Which pedal:** the expression pedal on AUTO, or a scene's EXP on the WAH's PEDAL, plain or two-job. AUTO OFF waits while a WHAMMY that is on
   has the pedal, and while a two-job pedal is another effect's.
 - **What shows it:** the screen, the button's light and the web editor show the WAH as you switched it (ON, even while it
   rests). It never makes the preset EDITED, and SAVE keeps the WAH as switched.
@@ -336,42 +362,58 @@ and so does GTR+BASS's bass on the right. In STEREO both sides get it. Cut rathe
 raises the level, which reaches the output's limit sooner. A change is heard at once and kept when you leave SETTINGS; the
 editor has the same rows.
 
-### Factory presets
+### Empty slots
 
-1 to 24 are factory sounds (clean, crunch, lead, high gain, effects). 25 to 52 are USER slots to build your own, each a
-clean NAM TWIN, a 1x12 and a little room to start from.
+Since beta 56 there are no factory presets and no factory NAM models: the room went to the scenes, the boost and the
+switches. A slot never saved is `USER 01` to `USER 52`, a plain starting sound. Load your own NAM profiles into the 16
+places (the web editor's models page) and build from there; the web editor keeps your starting points.
+
+### The boost
+
+The last fader of the chain pushed up, as on a mixer: a solo louder, the same sound. It acts after every block, before the
+output's soft limiter, and glides in 23 ms, with no click.
+
+- **Each preset its own amount:** SETTINGS' **BOOST HERE**, +0 to +12 dB (+6 dB until you set it).
+- **One switch for every preset:** SETTINGS' **BOOST SWITCH**: FOOT L, FOOT R or one of the Chocolate's A to D (a tap; its
+  hold still recalls its scene). CC 69 does it too (64 and up on, below off).
+- **You see it at once:** the whole screen turns dark red, `BOOST +6` takes VOL's place at the top, and its switch's tile
+  in SWITCHES' view lights.
+- **Across presets:** SETTINGS' **BOOST STAYS** ON keeps it as it is when you change preset; OFF (the default) starts each
+  preset without it. A scene change never touches it.
 
 ## 5. Presets and scenes
 
 ### Presets
 
 52 slots. Load them with the footswitches, the preset list, Program Change 0 to 51, or CC 118 / 119. Save with a long
-PUSH. Rename them in the web editor. A sound saved into another slot takes its learned controls, its scenes and their
-names along; a slot restored to its factory sound loses them.
+PUSH. Rename them in the web editor. A sound saved into another slot takes its scenes (their sounds, names and switches)
+and its boost along; a slot cleared back to its starting sound loses them.
 
 ### Scenes
 
-Like Helix's snapshots: four scenes a preset, each a set of blocks on and off. Recalling one switches the blocks at once
-(each fades, as by hand).
+Like Helix's snapshots: four scenes a preset, and since beta 56 each one is a **whole sound**: every block on or off, its
+model and its five settings. One preset can hold a clean Fender, a jazz amp with another EQ, a high-gain lead and an
+acoustic sound with the amp off, one per scene.
 
-- **Recall:** CC 65 to 68 (any value) from a controller; a Chocolate switch learned on a scene; the footswitches in SCENES'
-  view; or the knob and PUSH there.
-- **What a scene keeps:** the scene playing keeps what you switch while it plays: go to another scene and back, it is as
+- **Recall:** hold the Chocolate's A, B, C or D for 0.6 s (scenes 1 to 4, in every preset); CC 65 to 68 (any value) from
+  any controller; the footswitches in SCENES' view; or the knob and PUSH there.
+- **What you hear at a change:** a setting that differs, or a block that goes on or off, glides (as by hand). Another model
+  for a block, a NAM profile or the amp switched on or off sounds like a preset change (a short gap while it loads).
+- **What a scene keeps:** the scene playing keeps what you change while it plays: go to another scene and back, it is as
   you left it. A scene never stored begins as things are when you first recall it. **SAVE** writes the preset with its
-  scenes, and it opens in the scene it was saved in. Recalling a scene is not an edit; switching a block in it is
+  scenes, and it opens in the scene it was saved in. Recalling a scene is not an edit; changing something in it is
   (`EDITED` until SAVE).
+- **The preset's own:** GT's GTR TONE, PICKUP and INPUT stay the preset's in every scene (a scene can have its own tone and
+  input step over them, below).
 - **Names:** up to 3 letters each (`VRS`, `CHS`, `SOL`), typed in the web editor; shown on the tiles and on PLAY. A name
   typed makes the preset `EDITED`: SAVE keeps it.
-- **Scenes and switches:** a block can have its own switch and be in the scenes too. SETTINGS' **SCENE+SWITCH** decides:
-  **SWITCH WINS** (the default: the switch owns that block, scenes set the others) or **SCENE WINS** (scenes set it too;
-  the switch's change lasts until the next scene).
+- **Switches:** each scene has its own ([6.3](#63-each-scenes-switches)). A new scene starts with those of the scene it was
+  made from.
 - **The footswitches in SCENES' view:** SETTINGS' **SCENE FOOTSW**: **SCENES** (the default) or **PRESETS**. In a preset
   with no scene yet they step the presets: make the first with the knob and PUSH (or in the web editor).
 - **Tone and input:** each scene can have a guitar tone of its own (the web editor's scenes grid, TONE: **Preset**, or one
   of the nine), over the preset's GTR TONE, and an INPUT step over the preset's INPUT (INPUT: **Patch**, or -6, -3, +3, +6,
   +9, +12, +15 dB; or the input check while the scene plays). SAVE keeps them with the scene.
-
-A good start with a Chocolate's four switches: two scenes and two blocks.
 
 ### The footswitches' three modes
 
@@ -381,23 +423,13 @@ Press both footswitches and let go: they go to their next mode, and PLAY's view 
 | Mode | PLAY's view | The footswitches |
 | --- | --- | --- |
 | **PRESETS** | CHAIN | the next / previous preset |
-| **STOMP** | SWITCHES | each one switches what it is learned on in this preset; one with nothing learned steps the presets |
+| **STOMP** | SWITCHES | each one does its job in the scene playing; one with none steps the presets |
 | **SCENES** | SCENES | the next / previous scene; in a preset with no scene yet, the presets |
 
-- **Always the three in turn**, in every preset. One the preset has nothing for (no footswitch learned, no scene yet) says
-  so in amber, `FOOTSW: STOMP (EMPTY)`, and there the footswitches step the presets.
-- **A footswitch for STOMP:** learn it as a controller's switch ([6.3](#63-learning-a-control-on-the-pedal)). On a block's
-  page select ON, hold FX, PUSH, and press the footswitch (`LEARNED: FOOT L`). Learn the same footswitch on more blocks and
-  they go together: all on if the first is off, else all off. For example a 12-STRING and a chorus on the left, a boost on
-  the right.
-- **A scene on a footswitch:** in SCENES' view hold FX on the scene's tile and press the footswitch. In STOMP a press goes to
-  that scene, the next one back to the scene before.
-- **TAP on a footswitch** (beta 55): on DLY's TIME (or a RATE that takes note values) hold FX, turn the knob to `TAP SWITCH`,
-  PUSH, press the footswitch. In STOMP it taps the tempo ([Tempo and note values](#tempo-and-note-values)); SWITCHES' view
-  shows it as a TAP tile with the tempo.
-- **Scenes leave a footswitch's blocks to it**, as any switch's (SETTINGS' SCENE+SWITCH, [Scenes](#scenes)).
-- **Each preset has its own**, kept with its learned controls (64 for all the presets together): `FOOT L` and `FOOT R` in
-  its MIDI table (hold FX on MODEL) and in the web editor. Holding FX on a block's ON row clears that row only.
+- **Always the three in turn**, in every preset. One the preset has nothing for (no job for either footswitch in the scene
+  playing, no scene yet) says so in amber, `FOOTSW: STOMP (EMPTY)`, and there the footswitches step the presets.
+- **What they do in STOMP** is set in SWITCHES' view, per scene ([6.3](#63-each-scenes-switches)): a block on and off, a
+  block's two models in turn, a scene, TAP, the next or previous preset.
 - **The mode** is kept with the settings at the next save, as PLAY's view is.
 - Pressing both, the first footswitch acts for an instant before it is taken back: a block switched that long may be heard.
 
@@ -410,8 +442,8 @@ seconds the pedal finds it, links and listens to it, with no phone in between. N
 
 - The Chocolate must be in a MIDI mode, the kind in which a phone lists it as "FootCtrl Bluetooth". In CubeSuite's
   "Manufacturer" mode (`CU` on its display) it is a keyboard, not a MIDI device, and the pedal skips it.
-- Its switches do what they send: Program Change loads presets; Control Change is for learning, on the pedal (6.3) or in
-  the editor.
+- Its switches do what they send: Program Change loads presets. Its four buttons A to D on Control Change are the
+  pedal's own: set the Chocolate as below, and the pedal knows them ([6.3](#63-each-scenes-switches)).
 - The first Chocolate the pedal links after power-on is the only one it takes until the next power-off (another player's
   Chocolate on stage is never taken).
 - A Chocolate connected to a phone's app does not advertise, so the pedal cannot find it: close the app.
@@ -421,7 +453,7 @@ seconds the pedal finds it, links and listens to it, with no phone in between. N
 
 **A Chocolate Plus with its switch on H** is a USB host itself (the way it runs a Valeton GP-5): a USB-A to USB-C cable
 from its HOST port to the pedal's USB-C, and the pedal stays on USB PORT **COMPUTER**, as at every power-on. The pedal reads
-its switches as a computer's MIDI, so everything learned works as over Bluetooth. PLAY's battery reads `USB` while the
+its switches as a computer's MIDI, so A to D work as over Bluetooth. PLAY's battery reads `USB` while the
 Chocolate gives the cable its 5 V. Checked on a pedal with the Chocolate's own USB-C powered; on its battery alone, not
 yet. If a press acts twice (the Chocolate linked by Bluetooth as well), tell us.
 
@@ -431,59 +463,54 @@ charges the pedal too). The setting is never saved: every power-on is the normal
 footswitch is connected, Bluetooth MIDI is not read (no double presses). This one is new: checked on a computer, not yet
 confirmed on a pedal. Details: [BT-AUDIO-TEST.md](BT-AUDIO-TEST.md), "Test build 41".
 
-### 6.3 Learning a control on the pedal
+### 6.3 Each scene's switches
 
-Each preset has its own learned controls (up to 64 for all the presets together). On a block's page, select the row
-(ON or a setting), then **hold FX**. A guided page walks you through it, one step at a time, with what to do in big
-letters and the footer saying which control does it:
+Since beta 56 nothing is learned on the pedal any more: each scene says what each switch does, and SWITCHES' view shows it.
 
-1. **PEDAL OR SWITCH:** the knob picks (a setting starts on PEDAL, ON on SWITCH), PUSH goes on. On TIME, and on a RATE that
-   takes note values, the switch is **TAP SWITCH**: it taps the tempo, and that is all.
-2. **MOVE THE PEDAL** (or **PRESS THE SWITCH**): the pedal is taken at its first message; a switch is told apart in 1.2 s
-   (momentary, or one message a press; one still held then is waited for, up to 3 s). **Hold the switch down** for more than
-   0.6 s and let go: it is learned **held** (`LEARNED: CC 20 HELD`, below). The page waits as long as it takes. On ON, that is
-   all.
-3. **PEDAL AT THE HEEL** (a switch: **SWITCH OFF**): put the pedal at its heel, turn the knob to the value you want there
-   (you hear it), PUSH.
-4. **PEDAL AT THE TOE** (a switch: **SWITCH ON**): the same at its toe; it starts from the preset's own value, so PUSH alone
-   keeps that. The pedal's own travel is kept: a pedal that sends 3 to 120 still covers the whole range. A bar above the
-   footer shows where the pedal is.
-5. **WHEN SFX IS OFF** (with the block's name: `WHEN PIT IS OFF` for a whammy; only for a pedal on a block's setting, not
-   on GT): **VOLUME** makes it a two-job pedal (6.4), **NOTHING** keeps it on the setting only.
+**Set the Chocolate once** (CubeSuite, its official app): mode 4 (Advanced Custom Mode 1), each of A, B, C, D on
+**Press-Release**, Control Change 1, 2, 3 and 4, value 127 on press and 0 on release. The pedal then tells a tap from a
+hold. Other numbers work too: SETTINGS' **CHOC A** to **CHOC D** (turn the knob, or press the button and hold FX on the row:
+it takes the number it heard). The expression pedal is CC 117 (SETTINGS' **EXP CC**, with **EXP HEEL** and **EXP TOE** for
+what it sends at each end, taken the same way).
 
-HOME cancels at any step (`LEARN: CANCELLED`), and nothing else acts on the page. `LEARNED: CC 7` in green says it is in;
-it is written at once (an unsaved sound stays unsaved).
+**In every preset**, A, B, C or D **held 0.6 s** recalls scene 1, 2, 3 or 4. A **tap** does the button's job in the scene
+playing, when you let go.
 
-- On **ON**, a switch flips the block (a momentary switch on its press; one that sends a message a press, on each one), a
-  pedal switches it (on at 64 and up).
-- A row has one control and a control one row in a preset: learning another replaces it. The pedal's own footswitches are
-  the exception: one can have several rows ([The footswitches' three modes](#the-footswitches-three-modes)). A switch can
-  also have one **held** row beside its pressed one (below).
-- **Held** (beta 55): a controller's momentary switch can do a second job when held. Learn it held (step 2) on another row,
-  a scene for example: press and hold Chocolate button A for 0.6 s, scene 1. Then:
-  - **held 0.6 s**, its held row acts once, at that moment; letting go does nothing more;
-  - **let go sooner**, its pressed row acts, on the release (so a switch with a held row acts a moment later than one
-    without);
-  - a switch with only a held row does nothing on a short press.
-  The switch must be momentary (it sends a message when let go): in the Chocolate's CC mode, its buttons' momentary
-  setting. The web editor's MIDI page can set held controls for every preset at once; learned here, they are this
-  preset's, as the others. The MIDI table shows them (`CC 20  SCENE 1 HOLD`).
-- **The pedal's footswitches** are switches too, on ON, on a scene and as TAP: pressed at PRESS THE SWITCH they are learned for
-  STOMP (`FOOT L`, `FOOT R`). Not on another setting: there they do nothing.
-- A selected row that has one says so (`CC 30  HOLD FX: CLEAR`): **hold FX on it to clear it.**
-- **Hold FX on MODEL:** the preset's MIDI table, every control of this preset (`CC 7  SFX PEDAL +VOL`), then the editor's
-  in grey (`ALL: ...`: they work in every preset). The knob picks, hold FX clears, HOME goes back.
-- A preset's own control comes before the editor's, which come before the pedal's own numbers (6.5).
-- Not on GT's GTR TONE and PICKUP: `NOT FOR A CONTROLLER` (a preset's set-up; a scene switches the tone). On GT's INPUT,
-  holding FX opens the input check instead.
+**SWITCHES' view** (PLAY VIEW SWITCHES, or both footswitches to STOMP) shows six tiles, FOOT L, FOOT R and A to D, each with
+its job: a block lit in its colour while on, with its model under it; a scene lit while it plays; TAP with the tempo; the
+boost dark red while on. The footer says the expression pedal's job.
+
+**PUSH** there opens the **SWITCHES** page for the scene playing:
+- the knob picks a row: FOOT L, FOOT R, CHOC A to CHOC D, EXP;
+- PUSH sets it: the knob steps its job, PUSH goes on to its parts, and back to the rows;
+- HOME goes back to the rows, then to PLAY.
+
+| Job | What it does | Its parts |
+| --- | --- | --- |
+| a block **ON/OFF** | switches the block | |
+| a block **A/B** | the block's two models in turn (REV HALL and PLATE) | model A, model B |
+| **SCENE 1** to **4** | goes to that scene | |
+| **TAP** | taps the tempo ([Tempo and note values](#tempo-and-note-values)) | |
+| **NEXT** / **PREV PRESET** | steps the presets | |
+
+The expression pedal's jobs:
+
+| Job | What it does | Its parts |
+| --- | --- | --- |
+| **AUTO** (the default) | the pedal's own: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else the volume | |
+| **NOTHING** | nothing | |
+| a block's **setting** | that setting, from the heel's value to the toe's | heel, toe, and the block off: **VOLUME** or **NOTHING** |
+
+The preset is `EDITED` until SAVE keeps the switches. The boost's switch (SETTINGS' **BOOST SWITCH**) does the boost in
+every scene and shows BOOST: set it to NONE to give it a job here.
 
 ### 6.4 The two-job expression pedal
 
 As a multi-effect's pedal with its toe switch: the volume while an effect is off, that effect's setting while it is on.
-Whatever turns the effect on and off changes the pedal's job: its button, its learned switch, a scene.
+Whatever turns the effect on and off changes the pedal's job: its button, a switch, a scene.
 
-- **Set it:** learn the pedal on the effect's setting (6.3); at step 5 choose **VOLUME**. It begins on VOLUME for a WAH's
-  PEDAL, an AUTO WAH's CENTER and a WHAMMY's PEDAL, on NOTHING elsewhere. One a preset.
+- **Set it:** on the SWITCHES page, EXP on the effect's setting, its heel and toe, then **VOLUME** for the block off. Each
+  scene its own.
 - **The effect on:** the pedal is its setting, between the heel's and the toe's values, and the volume stays at unity. A
   wah's or a whammy's sweep follows the pedal smoothly, sample by sample.
 - **The effect off:** the pedal is the volume: the heel silent, the toe at unity, -18 dB half way. Turned off with the pedal
@@ -494,8 +521,6 @@ Whatever turns the effect on and off changes the pedal's job: its button, its le
 - **Where the volume acts:** SETTINGS' **VOL PEDAL**. **AT INPUT** (the default) works like your guitar's volume knob: a
   drive cleans up as you pull back, and the level drops mostly near the heel. **BEFORE DLY** keeps the tone: half way is
   18 dB down at any gain. The delay's repeats and the reverb's tail ring on in both.
-- A preset without one does what its pedal learned, for example PRESET LVL from `-INF` to `+4.2 DB` (a volume pedal at the
-  chain's end, which takes the tails down with it).
 
 ### 6.5 The pedal's own MIDI numbers
 
@@ -556,54 +581,86 @@ One phone for music (A2DP), the Chocolate (the pedal as its central) and the edi
 - **MIDI over USB:** the pedal is a USB MIDI device named **ettorebox**. Everything in 6.5 works over it.
 - **USB audio:** SETTINGS' **USB AUDIO** on makes the pedal a USB sound card too (2 channels, 16 bit, 44.1 kHz, no driver
   on macOS, Windows, iOS and iPadOS). It is applied when you leave SETTINGS, and the pedal leaves USB for a second.
-  - **USB SEND**, what the computer records: OUTPUT (the pedal's sound), DI (your guitar as it enters the chain), or
-    DI + OUT (the DI left, the pedal right).
-  - **USB RETURN**, where the computer's sound comes in: OUTPUT, INPUT (through the whole chain), or right before a block
-    of the preset (the knob walks the chain).
-  - **GUITAR**: MIX, or CUT (only the computer's sound goes on from the return's place, while the computer plays).
-  - Guitar to MIDI: the DI to the computer, its synth back before the pedal's delay and reverb, the guitar cut.
-  - Reamping: record a DI take, then play it back with USB RETURN on INPUT and GUITAR on CUT, and record OUTPUT.
 
-  Details: [USB-AUDIO.md](USB-AUDIO.md) and [BT-AUDIO-TEST.md](BT-AUDIO-TEST.md), "Test build 43".
+### The USB block
+
+Since beta 56 the block in the CAB's old place is **USB**: put it where you want in the chain (MOVE), and the computer's
+send and return are there. Its button is still the one marked CAB.
+
+| Model | What it does | Its settings |
+| --- | --- | --- |
+| **USB LOOP** | the send to the computer, and its sound back at the same place: an effects loop through a plug-in | SEND, RETURN, MIX (0: your chain alone, 100: the computer's sound alone from here) |
+| **USB SEND** | the send only: the computer records the chain as it is at this point | LEVEL |
+| **USB RETURN** | the computer's sound added here (a backing track through the delay and the reverb, a synth from the computer) | LEVEL |
+
+- **Levels:** 0 dB at 80, half a dB a step, OFF at 0.
+- **What the computer records** while the block sends: the left channel is the block's send, the right one the pedal's output.
+  With the block off or on RETURN, SETTINGS' **USB SEND** decides: OUTPUT, DI (your guitar as it enters the chain) or
+  DI + OUT (the DI left, the pedal right).
+- **Where the computer's sound plays** with the block off or on SEND: as SETTINGS' **USB RETURN** says (OUTPUT, INPUT, or
+  right before a block), with **GUITAR** MIX or CUT.
+- **Nothing from the computer** (USB AUDIO off, nothing playing): the chain goes on as if the block were not there. A LOOP
+  at MIX 100 never silences the guitar on stage.
+- **Scenes:** the block is in the scenes like any other: one scene with the loop on, another without.
+- Reamping: record a DI take (USB SEND on DI), then play it back with a USB RETURN block first in the chain and record
+  OUTPUT.
+
+Details: [USB-AUDIO.md](USB-AUDIO.md) and [BT-AUDIO-TEST.md](BT-AUDIO-TEST.md), "Test build 43" and "Test build 56".
 
 ## 9. The web editor
 
 **https://steponme82.github.io/ettorebox/editor.html**, over USB (Chrome or Edge on a computer) or over Bluetooth (7). Press
 **Connect**: it finds the pedal by its name.
 
-- **Presets:** the list (search, All, Yours, Factory), **Import**, **Back up all**.
+- **Presets:** the list (search, All, Yours, Factory), **Import**, **Back up all**. A preset's **⋯** menu: **Copy to…** and
+  **Move to…** take its scenes (their sounds, switches, names, tones and INPUT steps), its path B and its boost's amount
+  along, and Undo puts the place back; **Starting point** marks it as a base (up to 4, kept by the pedal, `START` in the
+  list). **New…** copies a starting point into the first free place and loads it. A copy or a move loads presets on the
+  pedal, so the preset playing is saved first, or its changes dropped (it asks).
 - **Sound:** the preset on the pedal: its name (rename it here), its chain (drag a block to move it; arrow keys choose, Space
-  switches, Alt + arrows move), each block's model and settings (the GT block's GTR TONE, PICKUP and INPUT as lists), the
-  four scenes under the chain (a tap recalls one, a grid sets their blocks, TONE and INPUT, a field names them), its
-  **Level** (PRESET LVL), **Compare**, **Revert**, **Save**, **Save as…**. Under TIME and a RATE that takes them, **NOTE**
-  (Free, or a note value) and the **TEMPO** (type it, or click **TAP** on the beat; it says the preset's own). Under a WAH
-  with AUTO OFF set, a line says how it plays.
+  switches, Alt + arrows move), each block's model and settings (the GT block's GTR TONE, PICKUP and INPUT as lists), its
+  **Level** (PRESET LVL) and under it the **Boost**: the button turns it on and off (in every preset), the list sets this
+  preset's amount (written to the pedal at once). **Path B** under the chain: **Add path B** puts the selected block on a
+  parallel path; then **Split** and **Merge** (within a row of six, as the pedal draws the chain), **On B** (the blocks of
+  the section that play on path B; the AMP stays on A) and the two paths' levels (off, -30 to +6 dB), or **Remove path B**.
+  A block on path B is marked `B`, the section dashed. **Compare**, **Revert**, **Save**, **Save as…**. Under TIME and a
+  RATE that takes them, **NOTE** (Free, or a note value) and the **TEMPO** (type it, or click **TAP** on the beat; it says
+  the preset's own). Under a WAH with AUTO OFF set, a line says how it plays.
+- **Scenes,** under the chain: a tap recalls one; **Edit scenes** opens the grid: each block on or off in each scene, and
+  its model where it is not the one playing (change a model while its scene plays); **SOUND**, **Take it**: that scene takes
+  the sound playing, every block's model and settings; **TONE** and **INPUT**; a field names each one; **Switches**: what
+  FOOT L, FOOT R, A to D and the expression pedal do in each scene ([6.3](#63-each-scenes-switches)). Click one to choose
+  its job: nothing, a block on and off, a block's two models in turn (and which two), a scene, TAP, the next or the previous
+  preset; for the pedal, its own (WHAMMY, else WAH, else VOLUME), nothing, or a block's setting with its heel and toe and
+  **or VOLUME while it is off**. The boost's switch shows `BOOST` in every scene. Each is a change until SAVE.
 - **Sound on a phone** (a screen under 600 points wide, held upright: an iPhone in MIDIWeb): one block a page, in the
   chain's order. **Swipe sideways** for the next block, or tap it in the row of blocks; the pedal shows the same block. Its
   settings are faders that never jump: **drag up or down** (slowly for one step at a time), **−** and **+** step them (held,
   they repeat), and two quick taps on a value bring back the saved one (the line on each fader). The **scenes** are on top
-  (a tap plays one; the pencil names one and sets its tone, input and blocks), each block says which scenes it is on in, and
-  the preset's **Level** is at the bottom of every page. **Save as…** is in the **⋯** menu. Turned sideways, and on a tablet
-  or a computer, the Sound section is the one above.
-- **Models and cabinets:** the 16 NAM capture slots and the 8 IR slots: amp captures from TONE3000 or your files, cabinet
-  IRs from your WAV files, which presets use a slot, rename, move, remove.
-- **MIDI:** what is connected and what it sends, the pedal's map named for the current preset, the controls learned in the
-  editor (up to 8, kept in the pedal, in every preset; **Tap tempo** among them), the preset's own (their heel and toe, and the box **or VOLUME when
-  SFX is off**), and these settings: SWITCH, INPUT, TAILS, BT POWER, OUTPUT, USB SEND, USB RETURN, GUITAR, GUITAR TONE,
-  PICKUP, PLAY VIEW, the two scene rows, **Volume pedal** and the **general EQ**. CHANNEL, SEND, CLOCK > TEMPO, USB AUDIO and USB PORT
-  are set on the pedal. While learning, a switch held down 0.6 s and let go learns its **hold** (6.3), a tap its press.
-- **LIVE, on a phone** (beta 55): the first page of the phone's Sound section, what plays right now: the preset, its scene
-  and tempo, the blocks on and off, what the expression pedal moves (a two-job pedal's job by its block; a WAH with AUTO
-  OFF: heard only while it moves), and the foot controller's four buttons **A** to **D**: what a press does and what a hold
-  does. A button lights when you press it. **Tap a tile to change its job** on the spot (a block on or off, a scene, the next
-  or previous preset, TAP; for the pedal, a block's setting, with VOLUME as its other job), **only in this preset** or **in
-  every preset**. **Name A to D** once by pressing each button. A hold needs the buttons momentary (the Chocolate's CC mode).
+  (a tap plays one; the pencil names one, sets its tone, input, blocks and switches, and **Take the sound playing**), each
+  block says which scenes it is on in, and the preset's **Level** is at the bottom of every page. **Save as…** is in the
+  **⋯** menu. Turned sideways, and on a tablet or a computer, the Sound section is the one above.
+- **Models:** the 16 NAM capture slots: amp captures from TONE3000 or your files, which presets use a slot, rename, move,
+  remove. Since beta 56 the Bluetooth image has no cabinets, no IR slots and no factory captures: the page shows none.
+- **MIDI:** what is connected and what it sends, the pedal's map named for the current preset, the **Controller** (the
+  numbers the Chocolate's A to D and the expression pedal send, its heel and toe, the boost's switch, whether the boost
+  stays from one preset to the next, this preset's amount: SETTINGS' rows), the controls learned by this page for a
+  controller plugged into the computer (they work while the page is open), and these settings: SWITCH, INPUT, TAILS, BT
+  POWER, OUTPUT, USB SEND, USB RETURN, GUITAR, GUITAR TONE, PICKUP, PLAY VIEW, the scene footswitches, **Volume pedal** and
+  the **general EQ**. CHANNEL, SEND, CLOCK > TEMPO, USB AUDIO and USB PORT are set on the pedal. The monitor names what a
+  message does: the Chocolate's A held, scene 1; a tap, the scene's job.
+- **LIVE, on a phone:** the first page of the phone's Sound section, what plays right now: the preset, its scene and tempo,
+  the blocks on and off, the **BOOST** (a tap turns it on or off; dark red while on), what the expression pedal does in this
+  scene (a two-job pedal's job by its block; a WAH with AUTO OFF: heard only while it moves), the pedal's **FOOT L** and
+  **FOOT R** and the Chocolate's **A** to **D** with their numbers: what a press does in this scene, and a hold (scenes 1 to
+  4). A button lights when you press it, a tile when its block is on. **Tap a tile to change its job in this scene**, as in
+  the grid.
 
 Keys: `/` searches the presets, `[` and `]` step to the previous and next one, Ctrl or ⌘ + S saves, F2 renames the preset
 chosen in the list. The connection's details (click the pill at the top right) name the firmware: `ettorebox (OpenPocket
-v42 FX10)`.
+v42 FX11)`.
 
-The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 9 for this firmware).
+The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 10 for this firmware).
 
 ## 10. SETTINGS, row by row
 
@@ -614,9 +671,14 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 9 for this firm
 | CLOCK > TEMPO | ON, OFF | OFF | a computer's MIDI clock sets the tempo, which note values follow (beta 54 and before: CLOCK > DELAY, the delay's time) |
 | SWITCH | MOMENT, LATCH | MOMENT | how CC 8 to 19 flip a block: MOMENT for a switch that sends 127 then 0 when let go, LATCH for one that sends one message a press |
 | PLAY VIEW | CHAIN, SWITCHES, SCENES | CHAIN | PLAY's view, and so the footswitches' mode (also: hold CAB, or both footswitches) |
-| SCENE+SWITCH | SWITCH WINS, SCENE WINS | SWITCH WINS | whether scenes set a block that has its own switch |
 | SCENE FOOTSW | SCENES, PRESETS | SCENES | what the footswitches do in SCENES' view |
 | VOL PEDAL | AT INPUT, BEFORE DLY | AT INPUT | where the expression pedal's volume acts |
+| CHOC A to CHOC D | OFF, CC 0 to CC 125 | CC 1 to CC 4 | the Chocolate's buttons: held 0.6 s, scenes 1 to 4; a tap, the scene's job. Hold FX on the row to take the number just heard |
+| EXP CC | OFF, CC 0 to CC 125 | CC 117 | the expression pedal's number (its job: the scene's) |
+| EXP HEEL, EXP TOE | 0 to 127 | 0, 127 | what the pedal sends at its heel and at its toe; hold FX on the row with the pedal there to take it |
+| BOOST SWITCH | NONE, FOOT L, FOOT R, CHOC A to CHOC D | NONE | the switch that turns the boost on and off, in every preset and scene |
+| BOOST STAYS | OFF, ON | OFF | ON: the boost stays as it is from one preset to the next; OFF: a preset starts without it |
+| BOOST HERE | +0 DB to +12 DB | +6 DB | this preset's boost |
 | INPUT | -10 DB to +10 DB | 0 DB | the guitar's level into the chain (where a preset's GT page says SETTINGS); its bottom line is the input check, hold FX sets it |
 | GUITAR TONE | BRIGHT, NATURAL, SMOOTH, WARM, WARMER, PUNCHY, DARK, DARKER, MUDDY | NATURAL | the pickup's load, by its sound (where the scene and the preset say nothing) |
 | PICKUP | SINGLE, HUMBUCK, P90 | SINGLE | the pickup GUITAR TONE assumes (where the preset says SETTINGS) |
@@ -631,7 +693,7 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 9 for this firm
 | USB PORT | COMPUTER, FOOTSW | COMPUTER | FOOTSW: the USB-C port hosts a footswitch by cable (never saved) |
 | USB AUDIO | OFF, ON | OFF | the pedal as a USB sound card (applied on leaving) |
 | USB SEND | OUTPUT, DI, DI + OUT | OUTPUT | what the computer records |
-| USB RETURN | OUTPUT, INPUT, BEFORE (a block) | OUTPUT | where the computer's sound comes in |
+| USB RETURN | OUTPUT, INPUT, BEFORE (a block) | OUTPUT | where the computer's sound comes in (the USB block's place, when it takes it) |
 | GUITAR | MIX, CUT | MIX | CUT: the guitar cut at the return's place while the computer plays |
 
 ## 11. Troubleshooting
@@ -642,7 +704,7 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 9 for this firm
 | The page refuses the pedal: V22 or later | As it should: ettorebox cannot be installed on it yet ([1](#before-you-install)) |
 | The phone does not list the pedal | Wait for `BT VISIBLE`; check REV was not held at power-on; switch the pedal off (USB out too), wait 10 s, on again |
 | The Chocolate does not link | Both on, the Chocolate in a MIDI mode and not connected to a phone's app; DLY not held at power-on; one Chocolate per power-on |
-| A controller does nothing | SETTINGS: `LAST:` shows what arrived; check CHANNEL; a control learned in one preset works only there |
+| A controller does nothing | SETTINGS: `LAST:` shows what arrived; check CHANNEL and the CHOC and EXP rows; a switch's job is the scene's: SWITCHES' view shows it |
 | Crackles, or `DSP` red | A lighter preset (heavy: drives, high-gain amps, organs, the big reverbs); the diagnostics' costliest blocks |
 | MONO SYNTH misses notes, starts late | The input check on that preset's INPUT (GT page, hold FX): its note follower listens through a gate of fixed level and wants a strong signal. Single notes, the neck pickup, other strings muted |
 | A sound is too clean or too dirty with your guitar | The input check: the amps and drives were voiced for one input level |
@@ -675,8 +737,9 @@ For the curious, and for anyone who wants to help. Each topic links the document
   | `0xC0000`–`0xE0000` | your 16 NAM captures |
   | `0xE0000` | the update loader, staged during an update |
   | `0xEE000`–`0xF0000` | the Bluetooth pairing, two sectors |
-  | `0xF0000`–`0xF4000` | the presets in two copies, with the learned controls, the scenes and their names |
-  | `0xF4000`–`0xFC000` | your 8 cabinet IRs |
+  | `0xE5000`–`0xEE000` | each preset's scene record: its scenes' sounds and switches (beta 56) |
+  | `0xF0000`–`0xF4000` | the presets in two copies, with the scenes' blocks and names, the settings, the boost |
+  | `0xF4000`–`0xFC000` | unused since beta 56 (it held the cabinet IRs) |
   | near `0xFF000` | the chip's key and address |
 
   A power cut during a save leaves the previous copy, never a damaged one.
@@ -697,10 +760,12 @@ For the curious, and for anyone who wants to help. Each topic links the document
 
 To fit the Bluetooth stack, compared with OpenPocket:
 
-- 8 of the 12 factory NAM models: TWIN, AC15, JCM900 and MARK IV stay, a preset that used another plays one of these, and
-  the 16 slots for your own are all there;
-- delay times over 780 ms (REVERSE stops at 390 ms);
-- lowercase letters on the screen (it draws them as capitals).
+- the factory NAM models and the factory presets (beta 56): the 16 places for your own NAM profiles are all there, and
+  every slot starts as `USER nn`;
+- the cabinets and the user IRs (beta 56): their place is the USB block. Play full-rig NAM profiles;
+- the controls learned on the pedal and in the web editor (beta 56): each scene's switches instead;
+- delay times over 1 s (REVERSE stops at 500 ms);
+- lowercase letters on the screen (it draws them as capitals, at four levels of grey).
 
 Every model it did not change plays as OpenPocket's, sample for sample (`tests/ownfx_equiv.sh`). The ones it changed are
 in [OWN-FX.md](OWN-FX.md).

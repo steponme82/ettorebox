@@ -100,7 +100,28 @@ The editor's **MIDI** section ([`docs/editor.html`](editor.html), `docs/edmidi.j
 CHANNEL, SEND and CLOCK > DELAY (CLOCK > TEMPO in ettorebox) stay on the pedal's MIDI page: the editor protocol has no command
 for them.
 
-## Learned on the pedal (the Bluetooth test image, test build 40)
+## Each scene's switches (ettorebox beta 56)
+
+Since beta 56 the Bluetooth image learns no controls: the sections below, from "Learned on the pedal" to "PLAY VIEW", tell
+how test builds 40 to beta 55 worked. In their place each scene of a preset says what each switch does (MANUAL.md, 6.3):
+
+- **The Chocolate's A to D** send CC 1 to 4 by default (the Chocolate in its mode 4, Press-Release: 127 when pressed, 0 when
+  let go); SETTINGS' CHOC A to CHOC D, or the editor's MIDI section, Controller, change the numbers (OFF: none). Held 0.6 s,
+  A to D recall scenes 1 to 4 in every preset; a tap does its job in the scene playing when it is let go: nothing, a block
+  on and off, a block's two models in turn, a scene, TAP, the next or the previous preset.
+- **The expression pedal** sends CC 117 by default (SETTINGS' EXP CC, with EXP HEEL and EXP TOE for its travel). In each
+  scene it is the pedal's own (as CC 117 always was: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else the
+  volume), nothing, or a block's setting from heel to toe, with the volume while that block is off (two jobs).
+- **The pedal's FOOT L and FOOT R** do their scene's job in PLAY's SWITCHES view.
+- **CC 69: the boost**, on at 64 and up, off below, from any controller. SETTINGS' BOOST SWITCH can make one of the six
+  switches the boost's in every scene.
+- **The other numbers** are the pedal's own, as in the map above, for any controller, the Chocolate's other buttons too.
+
+The jobs are set in the web editor (the scenes' grid, Switches; the phone's LIVE page) or on the pedal (PLAY's SWITCHES
+view, PUSH). They are part of the preset: a change until SAVE. The monitor in the editor's MIDI section names what a
+message does.
+
+## Learned on the pedal (the Bluetooth test image, test build 40; until beta 55)
 
 A footswitch linked to the pedal over Bluetooth (the M-VAVE Chocolate) talks to the pedal, not to the computer or phone that
 runs the editor, so the editor's learned controls above never hear it, and they would work only while the page is open anyway.
@@ -158,7 +179,7 @@ a short press still switches a block.
   preset's held entry alone, but the editor's whole table (its 8) if one of them is held: take held entries out of the
   editor's table before going back.
 
-## Learned live, one preset's own (the Bluetooth test image, test build 46)
+## Learned live, one preset's own (the Bluetooth test image, test build 46; until beta 55)
 
 The same idea without the editor, and kept per preset: on the pedal itself, a controller's switch or pedal is taught to a row of
 a block page, and drives it in that preset only.

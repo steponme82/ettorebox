@@ -1819,8 +1819,94 @@ release image is unchanged.
 18. Taps by USB cable (Chocolate on the H port) after the pedal has been on for more than three minutes: the tremolo still
     pulses on the taps.
 
+## Test build 56 (ettorebox beta 56): whole scenes, each scene's switches, the boost, path B, the USB block
+
+Beta 55 with the room made and spent on one preset per song: four scenes that are four whole sounds, each with its own
+switches (MANUAL.md, 5 and 6.3).
+
+- **Room:** no factory presets (a slot never saved is `USER 01` to `USER 52`, a NAM amp on your first capture place and a
+  room), no factory NAM models (your 16 places stay), the fonts at four grey levels, the controls learned on the pedal gone
+  (MAP and PL learn nothing; SWITCH WINS gone).
+- **Whole scenes:** each scene keeps every block on or off, its model and its five settings. A setting or a block switched
+  glides; another model for a block, a NAM profile or the amp switched on or off is a full change (a short gap). The log's
+  thirteenth line measures it: `SND GAP 23.4 MAX 41.0 SET 12.3 LOAD 210 N 3` (ms: the last change's gap, the longest since
+  power-on, the engine's set, the last NAM model's loading).
+- **Each scene's switches:** FOOT L and FOOT R (PLAY's SWITCHES view), the Chocolate's A to D (CC 1 to 4 by default: its mode
+  4, Press-Release; held 0.6 s, scenes 1 to 4 in every preset; a tap, the scene's job when let go) and the expression pedal
+  (CC 117: the pedal's own, nothing, or a block's setting with heel, toe and VOLUME while the block is off). The SWITCHES
+  page sets them; SETTINGS has CHOC A to CHOC D, EXP CC, EXP HEEL, EXP TOE (hold FX on a row: it takes the number it heard).
+- **The boost:** SETTINGS' BOOST SWITCH, BOOST STAYS, BOOST HERE (+0 to +12 dB, +6 at first), CC 69; the screen dark red and
+  `BOOST +6` at the top while on.
+- **The USB block** in the CAB's place (USB LOOP, USB SEND, USB RETURN); the cabinets and the IRs are gone, and a preset from
+  before loads with the block off.
+- **The delay to 1 s** (REVERSE 500 ms) at 16 bits, in the IRs' room.
+- **Path B and the chain as Helix draws it:** two rows of six, path B a third row with its split and merge; the knob stops on
+  them, PUSH twice is MOVE (the left footswitch puts the block on path B, the right one back on A), PUSH on a dot opens path
+  B's page, PUSH held and the knob turned changes the block's model in place.
+- **Editor protocol 10** (`INFO` "v42 FX11"): the scenes' sounds and switches, the controller and the boost (GLOBALS), path B
+  (PATH), the boost in STATE. The web editor: the scenes' grid (models, Take it, Switches), the Sound section's Boost and
+  Path B, the MIDI section's Controller, the phone's LIVE page on the scene's switches with a BOOST button, Copy and Move with
+  the scenes, starting points and New….
+
+The room it takes: measured in the container build (`node tools/op.mjs bt`), not yet. The start-up screen says `BETA 56`. The
+release image is unchanged.
+
+### What to check
+
+1. The start-up screen says `BETA 56`. Your presets saved with beta 55 load as they were; a slot never saved is `USER nn`.
+2. The Chocolate in CubeSuite: mode 4, A to D on Press-Release, CC 1 to 4, 127 on press and 0 on release. On the pedal hold
+   FX 0.8 s (SETTINGS): CHOC A to CHOC D say CC 1 to 4, EXP CC 117.
+3. In any preset hold A for about a second: scene 1; B, scene 2. A quick tap does nothing until a scene gives A a job.
+4. Hold CAB until PLAY shows SWITCHES. PUSH: the SWITCHES page. FOOT L: DLY ON/OFF; CHOC A: REV A/B, HALL and PLATE; EXP:
+   DLY's MIX, heel 0, toe 100, VOLUME while off. HOME twice. The tiles say what you set; the footer the pedal's job. Press
+   the left footswitch: the delay on and off. Tap A: the reverb goes from HALL to PLATE (a short gap of the whole sound
+   for now). Rock the pedal: DLY's MIX with the delay on, the volume with it off. SAVE.
+5. Four scenes, four sounds: scene 1 a clean NAM capture, scene 2 another capture with another EQ, scene 3 a drive into the
+   amp, scene 4 the amp off with SYN's ACOUSTIC. Change each while it plays, SAVE, then hold A to D in turn: each comes back
+   as you left it. A scene change between two captures is a short gap: how long? Read the log, step 14.
+6. The boost: SETTINGS' BOOST SWITCH on FOOT R (or D), BOOST HERE +6. Press it: the whole screen goes dark red, `BOOST +6`
+   at the top, the sound 6 dB louder and the same, no click. Press again: back. Change preset with BOOST STAYS OFF: the
+   boost goes off; with ON it stays. A scene change never touches it.
+7. Path B: on PLAY select DLY, press PUSH twice (MOVE) and the left footswitch: DLY goes down on its own row, a dot before and
+   after it. PUSH. Turn the knob onto the merge's dot and PUSH: PATH A LEVEL, PATH B LEVEL, REMOVE PATH B. With DLY on B and
+   REV on A (move the merge past REV: select it, PUSH twice, turn), the repeats are dry while the guitar has its reverb.
+   A level change glides. SAVE, load another preset and back: path B is there.
+8. Helix's shortcut: on PLAY select a block, hold PUSH and turn the knob: its model changes in place, no page.
+9. The USB block (USB AUDIO on, a DAW open): the CAB button's block on USB LOOP, MIX 50, a plug-in on the DAW's input track
+   monitored back: you hear the plug-in mixed in at that place. With the DAW closed the guitar goes on as it is.
+10. The delay: DLY's TIME up to `1000 MS`, then the note values; REVERSE up to 500 ms. The repeats at 1 s are as clean as at
+    300 ms.
+11. The fonts: every page, the small grey footers too: no blotches or broken letters.
+12. The web editor (protocol 10): MIDI, Controller: change CHOC A, reload the page, it is still there. Sound, Edit scenes:
+    each block's model per scene, Take it, Switches. On a phone, LIVE: BOOST turns the boost on and the screen goes red; a
+    tile changes the scene's job. A preset's menu: Copy to… and Move to… take the scenes along (Undo); Starting point, then
+    New….
+13. Unplug the power and plug it back: the scenes' sounds and switches, path B, the boost's amounts and switch, the
+    starting points, the SETTINGS rows: all as before.
+14. The log, after a few scene changes between two NAM captures:
+
+    ```bash
+    node tools/op.mjs log
+    ```
+
+    The `snd` line: the last gap, the longest, the engine's set and the capture's loading, in ms. Please send it.
+15. A heavy preset (a NAM amp, path B, STEREO, the delay at 1 s, a synced tremolo): no dropouts, the DSP figure under 90 %.
+
 ## Checked on a computer
 
+- Beta 56 (the host tests in `tests/run_tests.sh`): `tests/engine/paths.c` (path B: without it, or empty at level 0, the
+  chain bit for bit; a DELAY on B beside a REVERB on A, the two alone added; either level 0, the other path alone; a shape
+  change a full change, a level a glide; across a NAM amp on two cores bit for bit, a block later; never the AMP on B);
+  `tests/engine/usbret.c` (the USB block: SEND leaves the sound as it is, RETURN at 0 dB is build 43's return bit for bit,
+  LOOP at MIX 0 and 100, nothing from the computer); `tests/ownfx_equiv.sh` (5,320 runs, the CAB's place off on both sides);
+  `tests/nam_keep.c` (no factory models: the places empty, the knob's arithmetic kept); `tests/test_store.c` (the scene
+  records at 0xE5000: their 396 bytes, a stale or foreign header, a power cut at every step of a save, the old formats' CAB
+  as the USB block); `tests/uisim.c` (the Helix grid and its gestures, path B's page, the SWITCHES view and page, the boost's
+  screen, SETTINGS' controller rows); `tests/midiio.c` (A to D held and tapped, the scene's pedal, the boost at a tap's
+  release); `tests/test_editor.mjs` (protocol 10: GLOBALS, the boost alone, PATH, SCENE 7 and 8, a scene not stored given
+  switches, forgetting, the pushes, a whole preset read and put back), plain, over BLE and as the Bluetooth image. Not
+  covered: the gap's length, the DSP load, the fonts on the real screen and the Chocolate under the feet: only the pedal
+  can tell.
 - `tests/test_bt_ring.c`: a phone at 44.1 kHz with 15 ms of jitter, the pedal at its real 44,117.6 Hz, 60 s: no underrun, the rate
   settles at the clocks' ratio, a 1 kHz sine comes out 52 dB clean, the pitch wanders 0.7 cents; a 300 ms pause stops it once,
   without a click, and it starts again.
