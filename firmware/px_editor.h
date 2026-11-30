@@ -258,6 +258,9 @@ static void ed_snap_set(uint32_t sn, const uint8_t *q)   /* (scene sn's sound; t
             for (uint32_t k = 0; k < PX_NPAR; k++)
                 if (b != PX_B_GATE || k < PX_GT_TONE) PRESET.p[b][k] = r[1u + k];   /* (GT's guitar input stays the preset's) */
         }
+#if !PX_AMP_FIT
+        px_amp_fix(&PRESET.type[PX_B_AMP], PRESET.p[PX_B_AMP]);   /* (beta 57: an older editor's fitted amp: a NAM one) */
+#endif
     }
     sc_snap_put_from(sn, q);
 }
@@ -333,7 +336,12 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                  * "v42 FX6" since test build 48 (PRESET LVL down to -INF); "v42 FX7" since test build 51 (a two-job pedal: PL's
                  * mode bit 6, px_midi.h PXM_PL_DUAL; MAP's last byte bit 4, VOL PEDAL); "v42 FX8" since test build 53 (the GT
                  * page's GTR TONE + PICKUP and INPUT, engine/px_dsp.c PN_GATE) */
-        ed_b(ED_PROTO); ed_str(OP_VERSION " FX11", 15); ed_str(FELUCCA_ID_PTR, 27);   /* ("v42 FX11": ettorebox beta 56) */   /* ("v42 FX9": ettorebox beta 55, TIME's
+#if !PX_AMP_FIT
+        ed_b(ED_PROTO); ed_str(OP_VERSION " FX12", 15);   /* (ettorebox beta 57: the catalogue without the fitted amps) */
+#else
+        ed_b(ED_PROTO); ed_str(OP_VERSION " FX11", 15);
+#endif
+        ed_str(FELUCCA_ID_PTR, 27);                    /* ("v42 FX11": ettorebox beta 56) */   /* ("v42 FX9": ettorebox beta 55, TIME's
                                                        * and RATE's note values; "v42 FX10": the WAH's AUTO OFF, its fifth setting) */
 #else
         ed_b(ED_PROTO); ed_str(OP_VERSION, 15); ed_str(FELUCCA_ID_PTR, 27);
@@ -387,6 +395,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
             v = PRESET.on[b];
         } else if (a[1] == 2u) {
             uint32_t nt = (uint32_t)px_ntypes((int)b);
+#if !PX_AMP_FIT
+            if (v < nt && !px_type_name((int)b, (int)v)[0]) v = PRESET.type[b];   /* (beta 57: a hidden fitted amp: refused) */
+#endif
             PRESET.type[b] = (uint8_t)(v < nt ? v : nt - 1u);
             v = PRESET.type[b];
             ed_ui_fix();

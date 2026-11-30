@@ -6,7 +6,7 @@
 // the section is edsound.js' own; both edit the same sound, and turning the phone sideways shows that one. Before the
 // blocks, LIVE (edlive.js): what plays now, the expression pedal and the foot controller's buttons, changed from there.
 
-import { app, $, h, on, emit, blk, typeOf, fill, blockIndex, say, choices } from "./edcore.js";
+import { app, $, h, on, emit, blk, typeOf, fill, blockIndex, say, choices, shownTypes } from "./edcore.js";
 import { sendParam, setFocus, toggle, setType, paramChoices, optionOf, gtSplit, notesOn, setTempo, tapTempo, LVL_K, levelText } from "./edsound.js";
 import { comparing } from "./edpresets.js";
 import { scenesNow, sceneTitle, sceneShort, sceneMask, sceneKnown, recallScene, toggleScene, sceneForm } from "./edscenes.js";
@@ -209,8 +209,8 @@ function noteRow(b) {
 function page(b, i, n) {
   const B = blk(b), p = app.st.preset, T = typeOf(p, b), t = p.type[b];
   const sw = h("button", { type: "button", class: "switch", role: "switch", onclick: () => toggle(b) }, h("i"), h("span"));
-  const sel = h("select", { "aria-label": `${B.name} type`, onchange: () => setType(b, +sel.value) }, B.types.map((x, j) => h("option", { value: j, text: x.name })));
-  const one = B.types.length < 2;
+  const sel = h("select", { "aria-label": `${B.name} type`, onchange: () => setType(b, +sel.value) }, shownTypes(b).map((j) => h("option", { value: j, text: B.types[j].name })));
+  const one = shownTypes(b).length < 2;
   sel.disabled = one;
   const inScenes = h("div", { class: "ph-in", role: "group", "aria-label": `${B.name} in the scenes` });
   const el = h("section", { class: "ph-page", "data-b": b, "aria-label": `${B.name}, ${i + 1} of ${n}` },

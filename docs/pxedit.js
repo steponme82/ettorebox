@@ -5,6 +5,7 @@
 import { PORT_RE } from "./pxota.js";
 import { pack7, SLOT_BYTES } from "./pxnam.js";
 import { IR_BYTES, IR_CHUNK } from "./pxir.js";
+import { indexKnob } from "./pxlib.js";
 
 const H = [0x7D, 0x4F, 0x50];
 export const C = { INFO: 1, CAT_BLOCK: 2, CAT_TYPE: 3, TEXTS: 4, STATE: 5, SET: 6, ORDER: 7, NAME: 8, PUT: 9, SELECT: 10,
@@ -642,8 +643,15 @@ export const V33_TYPES = {"AMP": {"TWIN CLEAN": "TWIN", "DELUXE 65": "TWIN", "PR
 // v35: delay TIME 20..1000 ms in 100 steps became 20..1000 ms in 80 steps, then up to 2 s (px_dly_time_v35)
 export const dlyTimeV35 = (v) => Math.min(80, Math.floor(v * (9.8 / 12.25) + 0.5));
 
-// a preset from its JSON; problems (unknown block or type) are listed, the rest still comes through
-export function presetFromJSON(o, cat, base) {
+// ettorebox beta 57: the Bluetooth image has no fitted amp (their names are empty in its catalogue). A file's fitted amp, or a
+// v32/v33 one through its v34 name, becomes the NAM amp on the player's first profile with its GAIN, BASS, MID and TREBLE, as
+// the pedal turns a saved one (engine/px_dsp.c px_amp_fix): a fitted amp's settings are GAIN, BASS, MID, TREBLE, PRESENCE, a
+// NAM one's MODEL, GAIN, BASS, MID, TREBLE
+export const FITTED_AMPS = ["TWIN", "AC15 TB", "JCM900", "JCM2000", "MARK IV", "SHIRLEY", "PRO MOD", "5150"];
+
+// a preset from its JSON; problems (unknown block or type) are listed, the rest still comes through. nam: the pedal's NAM
+// places ({ base, n }, docs/pxlib.js slotRef), for a fitted amp turned into a NAM one
+export function presetFromJSON(o, cat, base, nam) {
   const q = clonePreset(base), warn = [];
   q.name = cleanName(o.name || q.name);
   q.tempo = validBpm(Number(o.tempo)) ? Math.round(Number(o.tempo)) : 0;   // (beta 55: its own tempo, else none)
@@ -652,11 +660,20 @@ export function presetFromJSON(o, cat, base) {
     const i = byLabel.get(ob.block);
     if (i === undefined) { warn.push(`unknown block ${ob.block}`); continue; }
     q.on[i] = ob.on ? 1 : 0;
-    let t = typeof ob.type === "number" ? ob.type : cat.blocks[i].types.findIndex((x) => x.name === ob.type);
+    let t = typeof ob.type === "number" ? ob.type : cat.blocks[i].types.findIndex((x) => x.name && x.name === ob.type);
     const moved = typeof ob.type === "string" && t < 0 && V33_TYPES[ob.block] && V33_TYPES[ob.block][ob.type];
     if (moved) {
-      t = cat.blocks[i].types.findIndex((x) => x.name === moved);
+      t = cat.blocks[i].types.findIndex((x) => x.name && x.name === moved);
       if (t >= 0) warn.push(`${ob.block}: ${ob.type} (before v34) -> ${moved}`);
+    }
+    const namT = ob.block === "AMP" && t < 0 && FITTED_AMPS.includes(moved || ob.type) ? cat.blocks[i].types.findIndex((x) => x.name === "NAM") : -1;
+    if (namT >= 0) {                                               // (beta 57: a fitted amp, on a pedal without them)
+      const g = Array.isArray(ob.params) ? ob.params : [];
+      q.p[i][0] = nam ? indexKnob(nam.base, nam.n) : base.type[i] === namT ? base.p[i][0] : 0;
+      for (let k = 0; k < 4; k++) { const v = Number(g[k]); if (Number.isFinite(v)) q.p[i][k + 1] = Math.max(0, Math.min(100, Math.round(v))); }
+      q.type[i] = namT;
+      warn.push(`AMP: ${ob.type} is not in this firmware -> NAM on ${nam ? "your first profile" : "the profile it had"}, the same GAIN, BASS, MID, TREBLE`);
+      continue;
     }
     if (t < 0 || t >= cat.blocks[i].types.length) { warn.push(`${ob.block}: unknown type ${ob.type}`); t = q.type[i]; }
     q.type[i] = t;

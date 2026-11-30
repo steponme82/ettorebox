@@ -555,6 +555,7 @@ amp_v px_fit_amp; int px_fit_on; float px_fit_trim = 1.0f;
 #endif
 /* v34: each row fitted to a NAM capture of the real amp (tools/fit_amp.py, docs/FITTED-MODELS.md); knobs at noon
  * = the captured setting. Captures: the NAM community collection (GPL v3), credited in the comments. */
+#if PX_AMP_FIT
 static const amp_v AV[PX_AMP_COUNT] = {
   {"TWIN", 1,0, {0.3f,0,0,0}, {-2.302e-07f,0,0,0}, {1.995e+04f,0,0,0}, {220.9f,0,0,0}, 29.88f,3532.0f,9.754f, 154.8f,439.0f,3.031f,1005.0f, 10.0f,8.0f,10.0f,-11.81f, 2825.0f,93.49f,1.404f, 599.8f,-7.461f, 4.05f,35.8f},  /* Tim R Fender TwinVerb Norm Bright */
   {"AC15 TB", 3,0, {9.42f,9.975f,1.816f,0}, {0.06444f,-0.4316f,3.31e-07f,0}, {2544.0f,4256.0f,5172.0f,0}, {67.75f,71.05f,114.9f,0}, 92.86f,1343.0f,19.65f, 77.92f,878.4f,7.153f,703.2f, 9.0f,8.0f,11.0f,-10.72f, 1731.0f,40.08f,0.8217f, 4552.0f,12.52f, 196.4f,6.342f},  /* Phillipe P VOXAC15-TopBoost */
@@ -565,6 +566,7 @@ static const amp_v AV[PX_AMP_COUNT] = {
   {"PRO MOD", 4,0, {6.752f,4.731f,19.9f,0.963f}, {-0.0004333f,-0.0001043f,0.5f,4.907e-08f}, {1.162e+04f,1.497e+04f,6022.0f,8590.0f}, {25.21f,34.53f,172.3f,8.071f}, 83.83f,581.3f,17.36f, 483.1f,631.1f,15.95f,1633.0f, 12.0f,10.0f,10.0f,-6.407f, 1859.0f,92.49f,12.0f, 6408.0f,5.301f, 39.48f,13.34f},  /* Tim R Splawn Pro Mod 2nd Gear - G12 */
   {"5150", 4,0, {7.122f,7.229f,11.68f,10.45f}, {0.001611f,-0.02376f,0.1732f,-0.0003214f}, {8118.0f,8207.0f,8905.0f,1.582e+04f}, {35.27f,46.39f,56.44f,38.31f}, 95.85f,1282.0f,5.8f, 494.3f,603.4f,3.356f,4957.0f, 12.0f,11.0f,11.0f,-8.117f, 7287.0f,136.9f,6.174f, 7286.0f,-1.026f, 16.01f,9.421f},  /* Helga B 5150 BlockLetter - NoBoost */
 };
+#endif   /* (PX_AMP_FIT: ettorebox beta 57 leaves the fitted amps out of the Bluetooth image) */
 #include "px_trim.h"                                   /* per-amp / per-drive level matching (calibrated on PC) */
 
 /* ============================================================ cabinets ===== */
@@ -667,7 +669,11 @@ const char *px_type_name(int b, int t)
 {
     if (t < 0 || t >= px_ntypes(b)) t = 0;
     if (b == PX_B_DRIVE) return DV[t].name;
+#if PX_AMP_FIT
     if (b == PX_B_AMP) return t == PX_AMP_NAM ? "NAM" : AV[t].name;
+#else
+    if (b == PX_B_AMP) return t == PX_AMP_NAM ? "NAM" : "";   /* (beta 57: the fitted amps hidden) */
+#endif
 #if PX_OWN_FX
     if (b == PX_B_CAB) { static const char *const UN[PX_USB_COUNT] = {"USB LOOP", "USB SEND", "USB RETURN"}; return UN[t]; }
 #else
@@ -1083,8 +1089,24 @@ enum { M_TWIN, M_AC15, M_SUPER59, M_SHIRLCL, M_JCM900, M_SHIRLEY, M_JCM2000, M_M
 #endif
 #if PX_OWN_FX
 /* ettorebox beta 56: a preset from before 56 has a cabinet in the USB block's place (px_dsp.h): the block, off, as it starts */
+#if !PX_AMP_FIT
+/* ettorebox beta 57: a fitted amp (TWIN .. 5150, left out of this image) becomes a NAM amp on the player's first profile (its
+ * first user place, as an empty slot's; an empty place plays the guitar dry), its GAIN, BASS, MID and TREBLE kept: a fitted
+ * amp's settings are GAIN, BASS, MID, TREBLE, PRESENCE, a NAM one's MODEL, GAIN, BASS, MID, TREBLE. type, q: the AMP's model
+ * and its 5 settings, a preset's (px_usb_fix) or a scene's (firmware/px_scstore.h, ui.h) */
+void px_amp_fix(uint8_t *type, uint8_t *q)
+{
+    if (*type >= PX_AMP_NAM) return;                   /* (NAM; a type out of range: refused or played as NAM, as before) */
+    const uint8_t g = q[0], b = q[1], m = q[2], t = q[3];
+    *type = PX_AMP_NAM;
+    q[0] = (uint8_t)px_nam_knob(PX_NAM_NFACT); q[1] = g; q[2] = b; q[3] = m; q[4] = t;
+}
+#endif
 void px_usb_fix(px_preset_t *p)
 {
+#if !PX_AMP_FIT
+    px_amp_fix(&p->type[PX_B_AMP], p->p[PX_B_AMP]);   /* (beta 57: and a fitted amp, a NAM one) */
+#endif
     if (p->p[PX_B_CAB][4] == PX_USB_MARK && p->type[PX_B_CAB] < PX_USB_COUNT) return;
     p->on[PX_B_CAB] = 0; p->type[PX_B_CAB] = PX_USB_LOOP;
     p->p[PX_B_CAB][0] = 80; p->p[PX_B_CAB][1] = 80; p->p[PX_B_CAB][2] = 100; p->p[PX_B_CAB][3] = 0; p->p[PX_B_CAB][4] = PX_USB_MARK;
@@ -1775,7 +1797,13 @@ static void rc_amp(px_engine *e)
     int t = p->type[PX_B_AMP];
     if (t >= PX_AMP_NTYPES) t = 0;
     e->amp_nam = 0;
+#if PX_AMP_FIT
     if (t == PX_AMP_NAM) { rc_nam(e); return; }
+#else
+    (void)osr;
+    rc_nam(e); return;                                 /* (beta 57: NAM alone; px_amp_fix made any other type a NAM one) */
+#endif
+#if PX_AMP_FIT
     const amp_v *v = &AV[t];
 #ifdef PX_FIT
     if (px_fit_on) v = &px_fit_amp;                   /* the fitter's candidate (tests/fit/fitlib.c) */
@@ -1814,6 +1842,7 @@ static void rc_amp(px_engine *e)
 #ifdef PX_FIT
     if (px_fit_on) e->amp_out = px_fit_trim;
 #endif
+#endif   /* (PX_AMP_FIT) */
 }
 
 /* cabinet fine structure, one sample: sparse taps on a 64-sample ring + breakup resonators, h[k] = A dec^k sin(kw)
@@ -3346,6 +3375,7 @@ static void drive_block(px_engine *e, float *u, int n, int os)   /* (static buff
 #endif
     for (int i = 0; i < n; i++) u[i] = t[i] * e->drv_level + u[i] * e->drv_blend;
 }
+#if PX_AMP_FIT
 PX_INL static inline float amp_stage(px_engine *e, int i, float x, int upd)
 {
     x = op_run(&e->amp_hp[i], x);
@@ -3354,6 +3384,7 @@ PX_INL static inline float amp_stage(px_engine *e, int i, float x, int upd)
     x = triode(u) - e->amp_boff[i] + e->dn;        /* coupling cap: the bias shifts with playing, then recovers */
     return op_run(&e->amp_lp[i], x);               /* (the bias swallows tiny signals: re-inject the offset) */
 }
+#endif
 static inline float rd_frac(const float *buf, int mask, float pos)   /* pos in [0, mask+1) */
 {
     int i = (int)pos; float fr = pos - (float)i;
@@ -5155,7 +5186,12 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
     const int sfx_t = p->type[PX_B_SFX] % PX_SFX_COUNT;
     const int mod_t = p->type[PX_B_MOD] % PX_MOD_COUNT;
     const int dly_t = p->type[PX_B_DELAY] % PX_DLY_COUNT;
+#if PX_AMP_FIT
     const int drv_on = p->on[PX_B_DRIVE], amp_on = p->on[PX_B_AMP], amp_os = amp_on && e->amp_n > 0;
+#else
+    const int drv_on = p->on[PX_B_DRIVE], amp_on = p->on[PX_B_AMP], amp_os = 0;   /* (beta 57: no fitted amp: its preamp code
+                                                       * below folds away) */
+#endif
     const int syn_t = p->type[PX_B_SYN] % PX_SYN_COUNT;
     /* the blocks to run, in this preset's order (GATE always: it carries the anti-denormal offset) */
     uint8_t st[PX_NBLK];
@@ -5224,7 +5260,9 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                      e->bfa[PX_B_AMP] == 1.0f;
 #endif         /* v38: not while one of them fades (each fades on its own) */
     /* supply sag: slow (~11 ms), its two divisions once a block (divisions are slow on the pedal's FPU) */
+#if PX_AMP_FIT
     const float sag_pa = 1.0f / (1.0f + e->amp_sag * e->amp_sagk), sag_pre = 1.0f / (1.0f + e->amp_sag * e->amp_sagk * 0.3f);
+#endif
 
     /* v37: a NAM amp works on whole blocks: the blocks before it run first over the n samples (pass 0), the network
      * on them, then the blocks after it (pass 1). Without NAM: one pass, sample by sample, as before. */
@@ -5353,10 +5391,13 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                 for (int k = 0; k < n; k++) {
                     e->dn = (k & 1) ? 1e-15f : -1e-15f;
                     float x = drive_pre(e, xb[k]);
+#if PX_AMP_FIT
                     if (both) { x = bq_run(&e->amp_tight, x); x = bq_run(&e->amp_bright, x); x *= sag_pre; }
+#endif
                     pre[k] = x;
                 }
                 os_up(set, pre, ub, n, os);
+#if PX_AMP_FIT
                 if (both) {                              /* drive and preamp sample by sample (bias: once a base sample) */
                     for (int j = 0; j < no; j++) {
                         e->dn = ((j >> 2) & 1) ? 1e-15f : -1e-15f;
@@ -5364,7 +5405,11 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                         for (int i = 0; i < e->amp_n; i++) u = amp_stage(e, i, u, (j & 3) == 0);
                         ub[j] = u;
                     }
-                } else drive_block(e, ub, no, os);
+                } else
+#else
+                (void)both;
+#endif
+                drive_block(e, ub, no, os);
                 os_down(set, ub, xb, n, os);
                 for (int k = 0; k < n; k++) xb[k] *= strim;
             } else for (int k = 0; k < n; k++) xb[k] *= strim;
@@ -5415,6 +5460,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
             for (int k = 0; k < n; k++) xb[k] *= strim;
             goto faded;
         }
+#if PX_AMP_FIT
         if (sblk == PX_B_AMP && !pair && amp_os) {       /* the fitted amp's own oversampled preamp (set A), over the block;
                                                             its tone stack and power amp then sample by sample below */
             float *ub = px_os_u, *const pre = px_os_p;
@@ -5431,6 +5477,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
             }
             os_down(e->os_a, ub, xb, n, PX_OVERSAMPLE);
         }
+#endif
         /* v40.4: the blocks that run over the block pass by pass (above); the others sample by sample, below */
 #if PX_RUNS
         if (sblk == PX_B_SYN && (syn_t == PX_SYN_ORGAN || syn_t == PX_SYN_CHURCH)) {
@@ -5658,6 +5705,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
             x = syn_run(e, syn_t, x);
             break;
         case PX_B_AMP:                                 /* (its oversampled preamp: above, over the block) */
+#if PX_AMP_FIT
             if (amp_on && !e->amp_nam) {                 /* (NAM without its model: passes through) */
                 if (!amp_os) x = bq_run(&e->amp_tight, x);
                 x = bq_run(&e->ts_low, x);
@@ -5671,6 +5719,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                 x = px_tanh(x * e->amp_pw) * e->amp_pwn * sag_pa;
                 x = x * e->amp_out + e->dn;
             }
+#endif
         break;
         case PX_B_CAB:
             /* ---- cabinet ---- */

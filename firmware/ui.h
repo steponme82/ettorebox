@@ -852,6 +852,10 @@ static void sc_snap_put_from(uint32_t n, const uint8_t *q)   /* (protocol 10: a 
     uint8_t *const d = &px_sr.snap[n][0][0];
     memcpy(d, q, PX_SNAP_LEN);
     d[PX_B_GATE * (1u + PX_NPAR) + 1u + PX_GT_TONE] = 0; d[PX_B_GATE * (1u + PX_NPAR) + 1u + PX_GT_INPUT] = 0;
+#if !PX_AMP_FIT
+    px_amp_fix(d + PX_B_AMP * (1u + PX_NPAR), d + PX_B_AMP * (1u + PX_NPAR) + 1u);   /* (beta 57: an older editor's fitted amp:
+                                                        * a NAM one; a stored scene's is turned as it loads, px_scstore.h) */
+#endif
     px_sr.flags |= (uint8_t)(1u << n);
 }
 static void sc_snap_get(uint32_t n)
@@ -1676,6 +1680,10 @@ static void ui_knob(int dd, int fast)
         if (ui_item == 0u) {
             int nt = px_ntypes((int)ui_blk);
             PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + dd) % nt);
+#if !PX_AMP_FIT
+            while (!px_type_name((int)ui_blk, PRESET.type[ui_blk])[0])   /* (beta 57: the fitted amps, hidden, passed by) */
+                PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + (dd > 0 ? 1 : -1)) % nt);
+#endif
 #if PX_OWN_FX
         } else if (ui_gt_row((int)ui_item - 2) >= 0) {
             ui_gt_step((int)ui_item - 2, dd);           /* test build 53: GTR TONE, PICKUP, INPUT */
@@ -2314,7 +2322,13 @@ static void swe_knob(int dd)
     if (!swe.open) { swe.row = (uint8_t)((swe.row + (dd > 0 ? 1u : SWE_ROWS - 1u)) % SWE_ROWS); return; }
     if (swe.row < PX_SW_N) {
         uint8_t *const w = s + 3u * swe.row;
-        if (!swe.part) swj_set(w, (swj_at(w) + (dd > 0 ? 1u : SWJ_N - 1u)) % SWJ_N);
+        if (!swe.part) {
+            uint32_t x = (swj_at(w) + (dd > 0 ? 1u : SWJ_N - 1u)) % SWJ_N;
+#if !PX_AMP_FIT
+            if (x == 13u + PX_B_AMP) x = (x + (dd > 0 ? 1u : SWJ_N - 1u)) % SWJ_N;   /* (beta 57: the AMP has one model) */
+#endif
+            swj_set(w, x);
+        }
         else {                                         /* (a model of the two: the block's in turn) */
             const uint32_t b = w[0] & 15u, n = (uint32_t)px_ntypes((int)b);
             w[swe.part] = (uint8_t)((w[swe.part] + (dd > 0 ? 1u : n - 1u)) % n);
@@ -3056,6 +3070,10 @@ static void ui_turn(int dd, int fast)  /* the PARA knob, one detent (fast: turne
                                                         * SAVE at the release) */
         const int nt = px_ntypes((int)ui_blk);
         if (nt > 1) PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + (dd > 0 ? 1 : -1)) % nt);
+#if !PX_AMP_FIT
+        while (!px_type_name((int)ui_blk, PRESET.type[ui_blk])[0])   /* (beta 57: the fitted amps, hidden, passed by) */
+            PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + (dd > 0 ? 1 : -1)) % nt);
+#endif
         ug.fired[UB_PUSH] = 1;
         return;
     }

@@ -74,6 +74,9 @@ HOTRAM=1; [ -n "$OP_BT" ] && HOTRAM=0
 # player's own models fill the 16 user slots), and no factory presets (engine/px_dsp.c PX_FACTORY 0: a slot never saved is
 # USER nn, a plain amp), for the scenes' whole sounds, the switches' page and the boost
 [ -n "$OP_BT" ] && DSPDEF="$DSPDEF -DPXN_KEEP=0u -DPX_FACTORY=0"
+# ettorebox beta 57: and no fitted amps (TWIN .. 5150): the AMP is NAM alone, an old preset's fitted amp made a NAM one at its
+# load (engine/px_dsp.h PX_AMP_FIT, px_amp_fix)
+[ -n "$OP_BT" ] && DSPDEF="$DSPDEF -DPX_AMP_FIT=0"
 INC="-I$HERE/inc -I$HERE/../engine"
 $CC $FP -Os -ffunction-sections -fno-builtin -Wall -Wno-unused-function $DSPDEF $BLEDEF -DOP_GUARD_STACK=$GUARD_STACK $INC \
     -I"$BSP/chip" -I"$BSP/boards/fm1" -include "$O/channel.h" -c "$HERE/openpocket.c" -o "$O/openpocket.o"

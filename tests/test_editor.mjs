@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Editor, presetToJSON, presetFromJSON, filePresets, parsePresetFile, clonePreset } from "../docs/pxedit.js";
+import { slotRef, presetSlot, indexKnob } from "../docs/pxlib.js";
 import { parseNam, levelTrim, packModel, readDi, a2Run, KERNELS, DILATIONS, NW } from "../docs/pxnam.js";
 import { parseWav, prepareIr, packIr, irName, resample, IR_LEN } from "../docs/pxir.js";
 import { pedalLearn, switchMode, MAP_EACH, MAP_VALUE, PEDAL_MAP_N, CC_NEXT, MAP_PRESS, ccParam, presetEntry, PRESET_MAP_N, CC_SCENE0,
@@ -23,6 +24,8 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 // at most.
 const BLE = !!process.env.EDSIM_BLE;
 const FX = !!process.env.EDSIM_FX;           // the Bluetooth audio image's (tests/edsim.c -DPX_OWN_FX=1): protocol 5, test build 39
+const NOFIT = !!process.env.EDSIM_NOFIT;     // ettorebox beta 57's (-DPX_AMP_FIT=0): no fitted amp, INFO "FX12"
+const FXV = NOFIT ? "v39 FX12" : "v39 FX11";
 const SIM = process.env.EDSIM || join(ROOT, "build", BLE ? "edsim_bt" : "edsim");
 const TMP = mkdtempSync(join(tmpdir(), "opedit-"));
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
@@ -129,7 +132,7 @@ let s = sim(["--dump", flash1]);
 await s.ready;
 let ed = new Editor(s.access);
 const info = await ed.connect();
-ok(info && info.proto === (FX ? 10 : 4) && info.version === (FX ? "v39 FX11" : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
+ok(info && info.proto === (FX ? 10 : 4) && info.version === (FX ? FXV : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
 ok(info && info.nblk === 12 && info.npar === 5 && info.nslot === 52 && info.nameMax === 13, "INFO: 12 blocks, 5 parameters, 52 slots, names of 13");
 const t0 = Date.now();
 const cat = await ed.catalog();
@@ -267,10 +270,25 @@ const odd = presetFromJSON({ name: "X", blocks: [{ block: "AMP", on: true, type:
 ok(odd.warn.length === 2 && odd.preset.p[amp][0] === 1, "file: unknown type and block are reported, the rest comes through");
 const v33 = presetFromJSON({ name: "OLD", blocks: [{ block: "AMP", on: true, type: "RECTIFIED" }, { block: "DRV", on: true, type: "MUFF PI" }, { block: "CAB", on: true, type: "4x12 H30" }] }, cat, q);
 const tn = (b, t) => cat.blocks[b].types[t].name;
-ok(v33.warn.length === 3 && tn(amp, v33.preset.type[amp]) === "5150" && tn(4, v33.preset.type[4]) === "M77 OD" &&
+ok(v33.warn.length === 3 && tn(amp, v33.preset.type[amp]) === (NOFIT ? "NAM" : "5150") && tn(4, v33.preset.type[4]) === "M77 OD" &&
    (FX ? cat.blocks[6].label === "USB" : tn(6, v33.preset.type[6]) === "4x12 V30"),
-   FX ? "file: a v33 preset file -> the nearest v34 amp and drive, the cab reported (beta 56: its place is the USB block)"
+   NOFIT ? "file: a v33 preset file -> a NAM amp (beta 57: no fitted one), the nearest v34 drive, the cab reported"
+   : FX ? "file: a v33 preset file -> the nearest v34 amp and drive, the cab reported (beta 56: its place is the USB block)"
       : "file: a v33 preset file -> the nearest v34 amp / drive / cab, each one reported");
+if (NOFIT) {   // (beta 57: a file's fitted amp -> NAM on the first user profile, GAIN BASS MID TREBLE kept, as px_amp_fix)
+  const nl0 = await ed.namList(), nref = slotRef(cat, "nam", nl0.nfact, nl0.nuser);
+  const fit = presetFromJSON({ name: "FIT", blocks: [{ block: "AMP", on: true, type: "SHIRLEY", params: [70, 40, 60, 55, 30] }] }, cat, q, nref);
+  ok(fit.warn.length === 1 && tn(amp, fit.preset.type[amp]) === "NAM" && presetSlot(fit.preset, nref) === 0 &&
+     JSON.stringify(fit.preset.p[amp].slice(1)) === "[70,40,60,55]", "file: a fitted amp -> NAM on the first profile, the same GAIN, BASS, MID, TREBLE");
+  ok(cat.blocks[amp].types.filter((x) => x.name).map((x) => x.name).join() === "NAM", "catalogue: the AMP's only model named is NAM");
+  ok(await ed.put(fit.preset) === 0 && tn(amp, (await ed.state()).preset.type[amp]) === "NAM", "the pedal takes it, NAM");
+  const hid = clonePreset(q); hid.type[amp] = 5; hid.p[amp] = [70, 40, 60, 55, 30];
+  const hs = await ed.put(hid) === 0 ? (await ed.state()).preset : null;
+  ok(hs && tn(amp, hs.type[amp]) === "NAM" && JSON.stringify(hs.p[amp].slice(1)) === "[70,40,60,55]",
+     "PUT with a fitted amp (an older editor): the pedal plays NAM, the same GAIN, BASS, MID, TREBLE");
+  const far = clonePreset(q); far.type[amp] = 60;
+  ok(await ed.put(far) === 1, "PUT: an AMP type that does not exist is still refused");
+}
 const dl = cat.blocks.findIndex((b) => b.label === "DLY");
 const oldDly = presetFromJSON({ name: "ECHO", blocks: [{ block: "DLY", on: true, type: "TAPE EP-3", params: [50, 30, 20, 50, 50] }] }, cat, q);
 const newDly = presetFromJSON(presetToJSON(oldDly.preset, cat), cat, q);
@@ -560,6 +578,16 @@ if (FX) {
     s10 = await ed.sceneSound(other, snd);
     ok(s10.rc === 0 && s10.sounds[other] && s10.sounds[other][rev].type === snd[rev].type && (s10.set >> other & 1),
        "SCENE 7: another scene's sound set (another REVERB model), the scene stored");
+    if (NOFIT) {   // (beta 57: an older editor's fitted amp in a scene: a NAM one, its GAIN, BASS, MID and TREBLE kept)
+      const nl1 = await ed.namList(), want = [indexKnob(nl1.nfact, nl1.nfact + nl1.nuser), 70, 40, 60, 55].join();
+      const fo = snd.map((x) => ({ type: x.type, p: [...x.p] })), fh = s10.sounds[here].map((x) => ({ type: x.type, p: [...x.p] }));
+      fo[amp] = { type: 5, p: [70, 40, 60, 55, 30] }; fh[amp] = { type: 5, p: [70, 40, 60, 55, 30] };
+      const a1 = (await ed.sceneSound(other, fo)).sounds[other][amp];
+      const s57 = await ed.sceneSound(here, fh), a2 = s57.sounds[here][amp], st57 = (await ed.state()).preset;
+      ok(s57.rc === 0 && tn(amp, a1.type) === "NAM" && [...a1.p].join() === want && tn(amp, a2.type) === "NAM" && [...a2.p].join() === want &&
+         tn(amp, st57.type[amp]) === "NAM" && st57.p[amp].join() === want,
+         "SCENE 7 with a fitted amp (an older editor): NAM on the first profile, the same GAIN, BASS, MID, TREBLE, the scene playing too");
+    }
     const sw = { sw: [{ job: 1, block: dly, a: 0, b: 0 }, { job: 2, block: rev, a: 0, b: 1 }, { job: 3, block: 0, a: here, b: 0 }, { job: 4, block: 0, a: 0, b: 0 },
       { job: 0, block: 0, a: 0, b: 0 }, { job: 6, block: 0, a: 0, b: 0 }], exp: { job: 2, block: dly, k: 2, dual: true, heel: 20, toe: 80 } };
     s10 = await ed.sceneSwitches(other, sw);
@@ -710,7 +738,7 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const B_DLY = 9, B_MOD = 8;
-  ok(inf.proto === 10 && ed.hasTempo && inf.version === "v39 FX11", "protocol 9 (beta 55): note values and the tempo, INFO v39 FX11 (beta 56)");
+  ok(inf.proto === 10 && ed.hasTempo && inf.version === FXV, `protocol 9 (beta 55): note values and the tempo, INFO ${FXV} (beta 56)`);
   let st = await ed.state();
   ok(st.tempo === 120 && st.own === 0 && st.preset.tempo === 0, "STATE: 120 BPM playing, the preset has none of its own");
   ok(await ed.setParam(B_DLY, 0, 105) === 105 && await ed.setParam(B_DLY, 0, 111) === 108, "SET: TIME 1/8. (105); past 1/2 (111), 1/2 (108)");

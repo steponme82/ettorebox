@@ -112,6 +112,34 @@ int main(void)
            !q.on[PX_B_CAB] && q.on[PX_B_REVERB], "PX_FACTORY 0: USER 05, the first user NAM place, a room, no cabinet");
     }
 #endif
+#if !PX_AMP_FIT
+    {   /* ettorebox beta 57, the Bluetooth image (firmware/build.sh PX_AMP_FIT 0): no fitted amps. Their types hidden (named ""),
+         * NAM still type 8, so a preset goes back to beta 56 as it is; an old preset's fitted amp loads as a NAM one on the first
+         * user place, its GAIN, BASS, MID and TREBLE kept (px_amp_fix, through px_usb_fix: the store's loads, the editor's) */
+        int hidden = 1;
+        for (int t = 0; t < PX_AMP_COUNT; t++) if (px_type_name(PX_B_AMP, t)[0]) hidden = 0;
+        ok(hidden && !strcmp(px_type_name(PX_B_AMP, PX_AMP_NAM), "NAM") && px_ntypes(PX_B_AMP) == PX_AMP_NTYPES,
+           "PX_AMP_FIT 0: the 8 fitted amps hidden (named \"\"), NAM still type 8");
+        px_preset_t q; px_preset_factory(&q, 0);
+        q.type[PX_B_AMP] = PX_AMP_JCM900; q.on[PX_B_AMP] = 1;
+        q.p[PX_B_AMP][0] = 70; q.p[PX_B_AMP][1] = 40; q.p[PX_B_AMP][2] = 55; q.p[PX_B_AMP][3] = 60; q.p[PX_B_AMP][4] = 30;
+        px_usb_fix(&q);
+        ok(q.type[PX_B_AMP] == PX_AMP_NAM && px_nam_model(q.p[PX_B_AMP][0]) == PX_NAM_NFACT && q.p[PX_B_AMP][1] == 70 &&
+           q.p[PX_B_AMP][2] == 40 && q.p[PX_B_AMP][3] == 55 && q.p[PX_B_AMP][4] == 60,
+           "PX_AMP_FIT 0: a JCM900 preset loads as NAM on the first user place, GAIN 70, BASS 40, MID 55, TREBLE 60 kept");
+        px_preset_t r = q; px_usb_fix(&r);
+        ok(!memcmp(&r, &q, sizeof q), "PX_AMP_FIT 0: a NAM amp is left as it is (the fix twice: the same preset)");
+        static px_engine en; static float in[64], out[64];
+        px_engine_init(&en, 44100.0f); px_engine_set(&en, &q);
+        int fin = 1;
+        for (int k0 = 0; k0 < 200 * 64; k0 += 64) {
+            for (int k = 0; k < 64; k++) in[k] = 0.2f * sinf((float)(k0 + k) * 0.05f);
+            px_engine_process(&en, in, out, 64);
+            for (int k = 0; k < 64; k++) if (!isfinite(out[k])) fin = 0;
+        }
+        ok(fin, "PX_AMP_FIT 0: the engine plays it (an empty place: the guitar dry), every sample finite");
+    }
+#endif
     printf("\n%s\n", failed ? "NAM keep tests FAILED" : "all NAM keep tests passed");
     return failed ? 1 : 0;
 }

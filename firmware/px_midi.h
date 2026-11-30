@@ -800,6 +800,9 @@ static uint32_t px_sw_job(uint32_t sc, uint32_t i)    /* switch i's job in scene
     if (i >= PX_SW_N || !px_sw_has(sc) || j >= PX_J_N) return PX_J_NONE;
     if ((j == PX_J_ON || j == PX_J_AB) && b >= PX_NBLK) return PX_J_NONE;
     if (j == PX_J_AB && (s[1] >= (uint32_t)px_ntypes((int)b) || s[2] >= (uint32_t)px_ntypes((int)b))) return PX_J_NONE;
+#if !PX_AMP_FIT
+    if (j == PX_J_AB && b == PX_B_AMP) return PX_J_NONE;   /* (beta 57: the AMP has one model) */
+#endif
     if (j == PX_J_SCENE && s[1] >= PX_SC_N) return PX_J_NONE;
     return j;
 }
@@ -932,6 +935,9 @@ static int px_midi_cc_apply(px_preset_t *p, uint32_t cc, uint32_t val, uint32_t 
         return 1;
     case PXM_TYPE:
         v = pxm_type_from_cc(val, (uint32_t)px_ntypes(t.blk));
+#if !PX_AMP_FIT
+        if (t.blk == PX_B_AMP) v = PX_AMP_NAM;         /* (beta 57: NAM alone) */
+#endif
         if (p->type[t.blk] == v) return 0;
         p->type[t.blk] = (uint8_t)v;
         return 1;

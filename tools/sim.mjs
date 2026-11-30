@@ -23,8 +23,9 @@ const LOOPS = join(ROOT, "assets", "loops");
 const PROGRAMS = {
   pedal: { src: ["tests/edsim.c", "engine/px_dsp.c", "firmware/px_math.c"], libs: ["-lm"] },
   // --fx: the Bluetooth audio image's own (engine/px_dsp.h PX_OWN_FX, test build 39): editor protocol 5, the controls learned
-  // on the pedal, MIDI_IN, and POST /api/cc/N/V, a Control Change from the footswitch linked to the pedal
-  pedal_fx: { src: ["tests/edsim.c", "engine/px_dsp.c", "firmware/px_math.c"], libs: ["-lm"], flags: ["-DPX_OWN_FX=1"] },
+  // on the pedal, MIDI_IN, and POST /api/cc/N/V, a Control Change from the footswitch linked to the pedal; ettorebox beta 57:
+  // without the fitted amps, as the image is built (firmware/build.sh PX_AMP_FIT 0: the AMP is NAM alone)
+  pedal_fx: { src: ["tests/edsim.c", "engine/px_dsp.c", "firmware/px_math.c"], libs: ["-lm"], flags: ["-DPX_OWN_FX=1", "-DPX_AMP_FIT=0"] },
   update: { src: ["tests/devsim.c"], libs: [] },
 };
 function newest(dirs) {

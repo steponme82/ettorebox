@@ -8,7 +8,7 @@
 // beta 56 (protocol 10) a scene is a whole sound, each block's model and settings too, and it has its own switches: what the
 // pedal's FOOT L and FOOT R (in PLAY's SWITCHES view), the Chocolate's A to D and the expression pedal do while it plays.
 
-import { app, $, h, fill, on, emit, blk, say } from "./edcore.js";
+import { app, $, h, fill, on, emit, blk, say, shownTypes } from "./edcore.js";
 import { setOn } from "./edsound.js";
 import { refreshState } from "./edpresets.js";
 import { cleanSceneName, TONES, SCENE_STEPS_DB } from "./pxedit.js";
@@ -133,14 +133,14 @@ function swRows(body, n, i) {
     const [k, a] = pick.value.split(":"), b = +a;
     putSwitches(n, (x) => {
       if (k === "on") x.sw[i] = { job: 1, block: b, a: 0, b: 0 };
-      else if (k === "ab") { const cur = typeIn(n, b), ta = Math.max(0, blk(b).types.indexOf(cur)), nt = blk(b).types.length; x.sw[i] = { job: 2, block: b, a: ta, b: (ta + 1) % nt }; }
+      else if (k === "ab") { const v = shownTypes(b), ta = Math.max(0, blk(b).types.indexOf(typeIn(n, b))), at = Math.max(0, v.indexOf(ta)); x.sw[i] = { job: 2, block: b, a: ta, b: v[(at + 1) % v.length] }; }
       else if (k === "scene") x.sw[i] = { job: 3, block: 0, a: b, b: 0 };
       else x.sw[i] = { job: { tap: 4, next: 5, prev: 6 }[k] || 0, block: 0, a: 0, b: 0 };
     });
   } },
     h("option", { value: "none", text: "Nothing" }),
     h("optgroup", { label: "A block on / off" }, order.map((b) => h("option", { value: `on:${b}`, text: `${blk(b).name} on / off` }))),
-    h("optgroup", { label: "A block's two models in turn" }, order.filter((b) => blk(b).types.length > 1).map((b) => h("option", { value: `ab:${b}`, text: `${blk(b).name}: two models` }))),
+    h("optgroup", { label: "A block's two models in turn" }, order.filter((b) => shownTypes(b).length > 1).map((b) => h("option", { value: `ab:${b}`, text: `${blk(b).name}: two models` }))),
     h("optgroup", { label: "A scene" }, Array.from({ length: N }, (_, k) => h("option", { value: `scene:${k}`, text: title(k) }))),
     h("optgroup", { label: "Tempo and presets" }, h("option", { value: "tap", text: "Tap tempo" }), h("option", { value: "next", text: "Next preset" }), h("option", { value: "prev", text: "Previous preset" })));
   pick.value = key;
@@ -148,7 +148,7 @@ function swRows(body, n, i) {
   if (s.job === 2 && s.block < app.cat.blocks.length) {
     const T = blk(s.block).types, model = (k, label) => {
       const x = h("select", { "aria-label": `${blk(s.block).name}, ${label}`, onchange: () => putSwitches(n, (y) => { y.sw[i][k] = +x.value; }) },
-        T.map((ty, j) => ty && h("option", { value: String(j), text: ty.name })));
+        T.map((ty, j) => ty && ty.name && h("option", { value: String(j), text: ty.name })));
       x.value = String(s[k]);
       return h("label", { class: "sc-row" }, h("span", { text: label }), x);
     };

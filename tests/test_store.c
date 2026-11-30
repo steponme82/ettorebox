@@ -182,12 +182,19 @@ int main(void)
 #if PX_OWN_FX   /* (ettorebox beta 56: the cab's place is the USB block, off, px_usb_fix) */
             if (b == PX_B_CAB) { ok &= !q.on[b] && q.type[b] == PX_USB_LOOP && q.p[b][4] == PX_USB_MARK; continue; }
 #endif
+#if !PX_AMP_FIT   /* (ettorebox beta 57: no fitted amp in the Bluetooth image: a NAM one, px_amp_fix) */
+            if (b == PX_B_AMP) { ok &= q.on[b] == (b & 1) && q.type[b] == PX_AMP_NAM; continue; }
+#endif
             ok &= q.on[b] == (b & 1) && q.type[b] == ((b == PX_B_AMP || b == PX_B_DRIVE || b == PX_B_CAB) ? px_type_v34(b, b) : b);
         }
         for (int i = 0; i < 55; i++) {                         /* delay TIME: moved to the v35 2 s scale */
             int want = (uint8_t)(i + 27);
 #if PX_OWN_FX
             if (i / 5 == PX_B_CAB) continue;
+#endif
+#if !PX_AMP_FIT   /* (beta 57: the fitted amp's GAIN, BASS, MID, TREBLE one place on, MODEL the first user profile) */
+            if (i == PX_B_AMP * 5) want = px_nam_knob(PX_NAM_NFACT);
+            else if (i / 5 == PX_B_AMP) want = (uint8_t)(i - 1 + 27);
 #endif
             if (i == PX_B_DELAY * 5) want = px_dly_time_v35(q.type[PX_B_DELAY], want);
             if (i == PX_B_GATE * 5 + PX_PATCH_LEVEL) want = 50;          /* v36: preset LEVEL, 0 dB */
@@ -223,11 +230,16 @@ int main(void)
         memcpy(nor + base, &h, sizeof h);
         reboot();
         st_get(5, &f);
+#if !PX_AMP_FIT   /* (ettorebox beta 57: no fitted amp in the Bluetooth image: 5150, then a NAM one) */
+        CHECK(st_saved(5) && !strcmp(f.name, "MY RECTO") && f.type[PX_B_AMP] == PX_AMP_NAM && f.type[PX_B_DRIVE] == PX_DRV_M77 &&
+              !f.on[PX_B_CAB] && f.type[PX_B_CAB] == PX_USB_LOOP && f.type[PX_B_MOD] == 2, "format 2 store: RECTIFIED -> NAM (no fitted amp), MUFF -> M77, the USB block");
+#else
         CHECK(st_saved(5) && !strcmp(f.name, "MY RECTO") && f.type[PX_B_AMP] == PX_AMP_5150 && f.type[PX_B_DRIVE] == PX_DRV_M77 &&
 #if PX_OWN_FX
               !f.on[PX_B_CAB] && f.type[PX_B_CAB] == PX_USB_LOOP && f.type[PX_B_MOD] == 2, "format 2 store: RECTIFIED -> 5150, MUFF -> M77, the cab's place the USB block, off");
 #else
               f.type[PX_B_CAB] == PX_CAB_412V30 && f.type[PX_B_MOD] == 2, "format 2 store: RECTIFIED -> 5150, MUFF -> M77, H30 -> V30");
+#endif
 #endif
         CHECK(px_type_v34(PX_B_AMP, 99) == 0 && px_type_v34(PX_B_DRIVE, -1) == 0, "an unknown old type -> the first one");
         loader_bytes_clear();
@@ -715,6 +727,21 @@ int main(void)
             CHECK(ok3 && ok12 && r.flags == 0u && r.res[0] == 0xFFu, "scene records: both kept through a power cycle, a neighbour blank");
             px_sr_load(3);
             CHECK(px_sr.res[0] == 9u && px_sr.snap[1][5][0] == 7u, "scene records: PX_SC_LOAD's px_sr_load reads the playing preset's");
+#if !PX_AMP_FIT   /* (ettorebox beta 57: a scene kept with a fitted amp, before 57: a NAM one as it loads, so not EDITED) */
+            {
+                const px_sr_t keep = px_sr;
+                static const uint8_t fit[6] = { 5, 70, 40, 60, 55, 30 };
+                px_sr.flags |= 0x02u; memcpy(px_sr.snap[1][PX_B_AMP], fit, sizeof fit);
+                CHECK(st_save(3, &q3) == 0, "scene records (no fitted amps): a scene with a fitted amp kept, as 56 kept it");
+                px_sr_load(3);
+                const uint8_t *const a = px_sr.snap[1][PX_B_AMP];
+                CHECK(a[0] == PX_AMP_NAM && a[1] == (uint8_t)px_nam_knob(PX_NAM_NFACT) && a[2] == 70u && a[3] == 40u && a[4] == 60u &&
+                      a[5] == 55u && sr_saved_h[1] == px_snap_hash(&px_sr.snap[1][0][0]) && sr_saved_flags == px_sr.flags,
+                      "scene records (no fitted amps): it loads as a NAM amp, the same GAIN, BASS, MID, TREBLE, not EDITED");
+                px_sr = keep;
+                CHECK(st_save(3, &q3) == 0, "scene records (no fitted amps): the record as it was");
+            }
+#endif
             old3 = want3;
             px_sr = want3; px_sr.res[0] = 3u; px_sr.snap[0][0][0] = 1u;
             want3 = px_sr;

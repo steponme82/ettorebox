@@ -2,7 +2,7 @@
 // OpenPocket web editor: the current sound. Its name and what can be done with it, the signal chain (the order, what is
 // on), and the block editor (type, settings). Every change plays at once on the pedal; a change made on the pedal shows here.
 
-import { app, $, h, icon, on, emit, blk, blockIndex, typeOf, choices, act, menu, slotName, fill, say } from "./edcore.js";
+import { app, $, h, icon, on, emit, blk, blockIndex, typeOf, choices, act, menu, slotName, fill, say, shownTypes } from "./edcore.js";
 import { save, saveAs, revert, exportOne, setCompare, comparing, duplicate, moveTo, restoreFactory } from "./edpresets.js";
 import { knobIndex, indexKnob, KINDS } from "./pxlib.js";
 import { t3kLink } from "./pxt3k.js";
@@ -49,6 +49,11 @@ export function setType(b, t) {
   const n = blk(b).types.length;
   t = ((t % n) + n) % n;
   return act(async () => { app.st.preset.type[b] = await app.ed.setType(b, t); await sync(); renderTiles(); renderPage(); });
+}
+// the previous or next model the block has (beta 57: the hidden ones passed by)
+function stepType(b, d) {
+  const v = shownTypes(b), i = v.indexOf(app.st.preset.type[b]);
+  if (v.length > 1) setType(b, v[((i < 0 ? 0 : i) + d + v.length) % v.length]);
 }
 async function sendOrder(order) {
   await act(async () => { if (await app.ed.order(order) === 0) app.st.preset.order = order; await sync(); renderTiles(); renderPage(); });
@@ -443,14 +448,15 @@ function renderPage(fromPush) {
   sw.querySelector("span").textContent = is ? "On" : "Off";
   $("mvl").disabled = pos <= 0; $("mvr").disabled = pos >= p.order.length - 1;
   const sel = $("type");
-  if (sel.dataset.b !== String(b) || sel.options.length !== B.types.length) {
+  const vis = shownTypes(b);
+  if (sel.dataset.b !== String(b) || sel.options.length !== vis.length) {
     sel.textContent = "";
-    B.types.forEach((t, i) => sel.append(h("option", { value: i, text: t.name })));
+    vis.forEach((i) => sel.append(h("option", { value: i, text: B.types[i].name })));
     sel.dataset.b = b;
   }
   sel.value = p.type[b];
   sel.setAttribute("aria-label", `${B.name} type`);
-  const one = B.types.length < 2;
+  const one = vis.length < 2;
   sel.disabled = one; $("tprev").disabled = one; $("tnext").disabled = one;
 
   const box = $("params");
@@ -572,8 +578,8 @@ export function initSound() {
   on("ping", renderShares);
   $("onoff").onclick = () => toggle(app.focus);
   $("type").onchange = () => setType(app.focus, +$("type").value);
-  $("tprev").onclick = () => setType(app.focus, app.st.preset.type[app.focus] - 1);
-  $("tnext").onclick = () => setType(app.focus, app.st.preset.type[app.focus] + 1);
+  $("tprev").onclick = () => stepType(app.focus, -1);
+  $("tnext").onclick = () => stepType(app.focus, 1);
   $("mvl").onclick = () => moveBlock(app.focus, -1);
   $("mvr").onclick = () => moveBlock(app.focus, 1);
   $("name").onchange = () => act(async () => { app.st.preset.name = await app.ed.name($("name").value); $("name").value = app.st.preset.name; await sync(); });

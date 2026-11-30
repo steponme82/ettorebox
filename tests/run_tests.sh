@@ -118,7 +118,8 @@ for D in "$FX" "-DPX_OWN_FX=1"; do                     # as the image builds the
 done
 # test build 28: 4 factory NAM models kept (PXN_KEEP 0x93), the others playing a kept one; ettorebox beta 56's Bluetooth
 # image keeps none (firmware/build.sh PXN_KEEP 0): the 12 places empty, the start-up timed on made-up weights
-for K in 0x93u "0u -DPX_FACTORY=0"; do                # (beta 56: the image's own, no factory model and no factory preset)
+for K in 0x93u "0u -DPX_FACTORY=0" "0u -DPX_FACTORY=0 -DPX_AMP_FIT=0"; do   # (beta 56: the image's own, no factory model and
+                                                       # no factory preset; beta 57: and no fitted amp)
   $CC -O2 $FX -DPXN_KEEP=$K -Iengine tests/engine/nam_keep.c engine/px_dsp.c firmware/px_math.c -lm -o build/nam_keep_bt
   build/nam_keep_bt > build/nam_keep_bt.log || { cat build/nam_keep_bt.log; exit 1; }; tail -1 build/nam_keep_bt.log
 done
@@ -129,6 +130,8 @@ echo "== preset store"
 $CC -O1 -Iengine tests/test_store.c engine/px_dsp.c firmware/px_math.c -lm -o build/test_store && build/test_store | tail -2
 # (the Bluetooth audio image's, test build 39: the controls learned on the pedal ride in each copy, through power cuts)
 $CC -O1 -DPX_OWN_FX=1 -Iengine tests/test_store.c engine/px_dsp.c firmware/px_math.c -lm -o build/test_store_fx && { build/test_store_fx > build/test_store_fx.log; r=$?; tail -1 build/test_store_fx.log; [ $r -eq 0 ] || { grep FAIL build/test_store_fx.log; exit 1; }; }
+# ettorebox beta 57: the image as built (no fitted amp): an old store's amps (and the factory ones) played as NAM amps
+$CC -O1 -DPX_OWN_FX=1 -DPX_AMP_FIT=0 -Iengine tests/test_store.c engine/px_dsp.c firmware/px_math.c -lm -o build/test_store_fx57 && { build/test_store_fx57 > build/test_store_fx57.log; r=$?; tail -1 build/test_store_fx57.log; [ $r -eq 0 ] || { grep FAIL build/test_store_fx57.log; exit 1; }; }
 echo "== audio callbacks' order (the output block is its interrupt's, whichever callback the driver calls first)"
 $CC -O1 -Wall -Ifirmware tests/test_aorder.c -o build/test_aorder && build/test_aorder | tail -1
 echo "== USB audio (the device code and the audio glue against a model of the controller and a computer)"
@@ -154,6 +157,11 @@ if grep -q "never drawn" build/ui/log.txt; then grep "never drawn" build/ui/log.
 mkdir -p build/ui_fx && $CC -O1 -Wall -Wno-unused-function -DPX_OWN_FX=1 -Iengine -Ifirmware -o build/uisim_fx tests/uisim.c engine/px_dsp.c firmware/px_math.c -lm
 build/uisim_fx build/ui_fx > build/ui_fx/log.txt || { tail -3 build/ui_fx/log.txt; echo "screen (PX_OWN_FX): FAIL"; exit 1; }
 if grep -q "never drawn" build/ui_fx/log.txt; then grep "never drawn" build/ui_fx/log.txt; echo "screen (PX_OWN_FX): FAIL"; exit 1; else echo "screen (PX_OWN_FX): $(wc -l < build/ui_fx/log.txt) pages ok, SYN PAD's footswitch ok (build/ui_fx/*.ppm)"; fi
+# ettorebox beta 57: the Bluetooth image has no fitted amp (firmware/build.sh PX_AMP_FIT 0): the same pages, every preset on a
+# NAM amp, the AMP's model row and PUSH held with the knob never reaching a fitted one
+mkdir -p build/ui_fx57 && $CC -O1 -Wall -Wno-unused-function -DPX_OWN_FX=1 -DPX_AMP_FIT=0 -Iengine -Ifirmware -o build/uisim_fx57 tests/uisim.c engine/px_dsp.c firmware/px_math.c -lm
+build/uisim_fx57 build/ui_fx57 > build/ui_fx57/log.txt || { tail -3 build/ui_fx57/log.txt; echo "screen (no fitted amps): FAIL"; exit 1; }
+if grep -q "never drawn" build/ui_fx57/log.txt; then grep "never drawn" build/ui_fx57/log.txt; echo "screen (no fitted amps): FAIL"; exit 1; else echo "screen (no fitted amps): $(wc -l < build/ui_fx57/log.txt) pages ok, the AMP only NAM (build/ui_fx57/*.ppm)"; fi
 echo "== MIDI (firmware/px_midi.h: decoder, Control Change map, what the pedal sends, settings, clock)"
 for t in midisim midiio; do
   $CC -O1 -Wall -Wno-unused-function -Iengine -Ifirmware -o build/$t tests/$t.c engine/px_dsp.c firmware/px_math.c -lm
@@ -232,6 +240,11 @@ grep "^BLE:" build/editor_ble.log; tail -1 build/editor_ble.log
 $CC -O1 -Wall -Wno-unused-function -DPX_OWN_FX=1 -DED_BT=1 -DED_BT_LINKS=2u -o build/edsim_fx_bt tests/edsim.c engine/px_dsp.c firmware/px_math.c -lm
 EDSIM=build/edsim_fx_bt EDSIM_FX=1 EDSIM_BLE=1 node tests/test_editor.mjs > build/editor_fx.log || { grep "FAIL" build/editor_fx.log; exit 1; }
 grep -c "ok$" build/editor_fx.log | sed 's/^/editor (FX, BLE): checks ok: /'; tail -1 build/editor_fx.log
+# ettorebox beta 57: the same against the image as built (no fitted amp): INFO FX12, a file's or an older editor's fitted amp
+# played as a NAM one with its GAIN, BASS, MID and TREBLE
+$CC -O1 -Wall -Wno-unused-function -DPX_OWN_FX=1 -DPX_AMP_FIT=0 -DED_BT=1 -DED_BT_LINKS=2u -o build/edsim_fx57_bt tests/edsim.c engine/px_dsp.c firmware/px_math.c -lm
+EDSIM=build/edsim_fx57_bt EDSIM_FX=1 EDSIM_NOFIT=1 EDSIM_BLE=1 node tests/test_editor.mjs > build/editor_fx57.log || { grep "FAIL" build/editor_fx57.log; exit 1; }
+grep -c "ok$" build/editor_fx57.log | sed 's/^/editor (no fitted amps): checks ok: /'; tail -1 build/editor_fx57.log
 node tests/test_ping.mjs
 node tests/test_editor_logic.mjs
 # ettorebox beta 55: the editor over a slow, lossy link (a phone's Bluetooth): replies late, requests lost, a late copy of a

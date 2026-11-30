@@ -517,15 +517,20 @@ static int switches_view(const char *d)
     tap(UB_PUSH);
     CHECK(!swe.open, "switches: PUSH: set, back to the rows (ON/OFF has no parts)");
     ui_turn(1, 0); tap(UB_PUSH);                       /* (FOOT R: REVERB's two models) */
-    for (int i = 0; i < 13 + PX_B_REVERB; i++) ui_turn(1, 0);
+#if PX_AMP_FIT
+#define SWJ_SKIP 0
+#else
+#define SWJ_SKIP 1                                     /* (beta 57's Bluetooth image: no two models for the AMP, one place less) */
+#endif
+    for (int i = 0; i < 13 + PX_B_REVERB - SWJ_SKIP; i++) ui_turn(1, 0);
     const uint32_t nr = (uint32_t)px_ntypes(PX_B_REVERB), r0 = PRESET.type[PX_B_REVERB] % nr;
     CHECK(px_sw_job(0, 1) == PX_J_AB && px_sr.sw[0][4] == r0 && px_sr.sw[0][5] == (r0 + 1u) % nr,
           "switches: FOOT R: REVERB A/B, its model and the next");
     tap(UB_PUSH); tap(UB_PUSH); ui_turn(1, 0); hold(0, 10); ui_render(); shot(d, "switches_page_model_b");
     CHECK(swe.open && swe.part == 2u && px_sr.sw[0][5] == (r0 + 2u) % nr, "switches: PUSH: model A, PUSH: model B, the knob steps it");
     tap(UB_PUSH);
-    ui_turn(1, 0); tap(UB_PUSH); for (int i = 0; i < 26; i++) ui_turn(1, 0); tap(UB_PUSH);   /* (A: SCENE 2) */
-    ui_turn(1, 0); tap(UB_PUSH); for (int i = 0; i < 29; i++) ui_turn(1, 0); tap(UB_PUSH);   /* (B: TAP) */
+    ui_turn(1, 0); tap(UB_PUSH); for (int i = 0; i < 26 - SWJ_SKIP; i++) ui_turn(1, 0); tap(UB_PUSH);   /* (A: SCENE 2) */
+    ui_turn(1, 0); tap(UB_PUSH); for (int i = 0; i < 29 - SWJ_SKIP; i++) ui_turn(1, 0); tap(UB_PUSH);   /* (B: TAP) */
     ui_turn(1, 0); tap(UB_PUSH); ui_turn(-1, 0); tap(UB_PUSH);                               /* (C: PREV, the list round) */
     CHECK(px_sw_job(0, 2) == PX_J_SCENE && px_sr.sw[0][7] == 1u && px_sw_job(0, 3) == PX_J_TAP && px_sw_job(0, 4) == PX_J_PREV,
           "switches: A on SCENE 2, B on TAP, C on PREV (the list round, back)");
@@ -1115,6 +1120,17 @@ static int helix_grid(const char *d)
           ft_width(&FT_SM, "MOVE A DOT: PUSH IT TWICE") <= 240u && ft_width(&FT_SM, "A BLOCK TO B: MOVE, LEFT FOOTSW") <= 240u, "grid: the texts fit");
     saved_ok[9] = 0; uis_sr_ok[9] = 0; memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]); st_gen++;
     ui_home(); load_preset(9); hold(0, 10); full();
+#if !PX_AMP_FIT
+    /* beta 57: no fitted amp in this image: the preset plays a NAM amp, and neither PUSH held with the knob nor the AMP's
+     * model row reaches a fitted one */
+    ui_pt = 0; ui_blk = PX_B_AMP; hold(0, 10);
+    CHECK(PRESET.type[PX_B_AMP] == PX_AMP_NAM, "no fitted amps: the preset loaded plays a NAM amp");
+    hold(1u << UB_PUSH, 100); ui_turn(1, 0); ui_turn(-1, 0); ui_turn(-1, 0); hold(1u << UB_PUSH, 100); hold(0, 10);
+    CHECK(PRESET.type[PX_B_AMP] == PX_AMP_NAM && ui_mode == M_CHAIN, "no fitted amps: PUSH held and the knob on the AMP: still NAM");
+    ui_mode = M_EDIT; ui_item = 0; ui_turn(1, 0); ui_turn(-1, 0); ui_turn(-1, 0); ui_turn(4, 1);
+    CHECK(PRESET.type[PX_B_AMP] == PX_AMP_NAM, "no fitted amps: the AMP's model row: NAM, its only model");
+    ui_home(); load_preset(9); hold(0, 10); full();
+#endif
     return 0;
 }
 /* ettorebox beta 55: the WAH's AUTO OFF, its fifth setting: the page has five rows, OFF to begin with, one tenth of a second a
@@ -1165,28 +1181,39 @@ static int boost(const char *d)
  * another amp and another EQ give them back at each recall; SAVE writes them; the preset loaded again gives each its own; a
  * recall is no change, an edit in a scene left behind is; the GT's GTR TONE + PICKUP and INPUT stay the preset's; a preset
  * with scenes from before 56 (no sounds kept) is not EDITED by a recall */
+/* (the block whose model the scenes change: the AMP's, TWIN and 5150; beta 57's Bluetooth image has no fitted amps, so there
+ * the DRIVE's, TS9 and KLON: a scene keeps any block's model the same way) */
+#if PX_AMP_FIT
+#define SS_B PX_B_AMP
+#define SS_T1 PX_AMP_TWIN
+#define SS_T2 PX_AMP_5150
+#else
+#define SS_B PX_B_DRIVE
+#define SS_T1 PX_DRV_TS9
+#define SS_T2 PX_DRV_KLON
+#endif
 static int scene_sounds(const char *d)
 {
     px_live = 2; px_sc_feet = 0;
     ui_home(); load_preset(20); cur_preset = 20; hold(0, 10); full();
     CHECK(px_sc.set == 0u && px_sr.flags == 0u, "scene sounds: a preset without scenes");
     ui_scene_recall(0);                                /* (SCENE 1: as things are) */
-    PRESET.type[PX_B_AMP] = PX_AMP_TWIN; PRESET.p[PX_B_AMP][0] = 30; PRESET.on[PX_B_EQ] = 1; PRESET.p[PX_B_EQ][0] = 70;
+    PRESET.type[SS_B] = SS_T1; PRESET.p[SS_B][0] = 30; PRESET.on[PX_B_EQ] = 1; PRESET.p[PX_B_EQ][0] = 70;
     ui_scene_recall(1);                                /* (SCENE 2: new, as things are, then its own amp and EQ) */
-    PRESET.type[PX_B_AMP] = PX_AMP_5150; PRESET.p[PX_B_AMP][0] = 80; PRESET.p[PX_B_EQ][0] = 25;
+    PRESET.type[SS_B] = SS_T2; PRESET.p[SS_B][0] = 80; PRESET.p[PX_B_EQ][0] = 25;
     ui_scene_recall(0); hold(0, 10); full(); shot(d, "scene_sounds_1");
-    CHECK(PRESET.type[PX_B_AMP] == PX_AMP_TWIN && PRESET.p[PX_B_AMP][0] == 30 && PRESET.p[PX_B_EQ][0] == 70,
-          "scene sounds: SCENE 1 back: its amp (TWIN, GAIN 30) and its EQ");
+    CHECK(PRESET.type[SS_B] == SS_T1 && PRESET.p[SS_B][0] == 30 && PRESET.p[PX_B_EQ][0] == 70,
+          "scene sounds: SCENE 1 back: its model (the AMP's TWIN, or the DRIVE's TS9; its first setting 30) and its EQ");
     ui_scene_recall(1);
-    CHECK(PRESET.type[PX_B_AMP] == PX_AMP_5150 && PRESET.p[PX_B_AMP][0] == 80 && PRESET.p[PX_B_EQ][0] == 25 && ui_dirty(),
-          "scene sounds: SCENE 2: its own amp (5150, GAIN 80) and EQ; EDITED (not saved)");
+    CHECK(PRESET.type[SS_B] == SS_T2 && PRESET.p[SS_B][0] == 80 && PRESET.p[PX_B_EQ][0] == 25 && ui_dirty(),
+          "scene sounds: SCENE 2: its own model (5150, or KLON; 80) and EQ; EDITED (not saved)");
     ui_action(UA_SAVE); save_confirm(); hold(0, 10);
     CHECK(!ui_dirty() && uis_sr_ok[20] && (uis_sr[20].flags & 3u) == 3u, "scene sounds: SAVE writes both sounds, nothing EDITED");
     load_preset(20); hold(0, 10);
-    const int two = px_sc.cur == 1u && PRESET.type[PX_B_AMP] == PX_AMP_5150;
+    const int two = px_sc.cur == 1u && PRESET.type[SS_B] == SS_T2;
     ui_scene_recall(0);
-    CHECK(two && PRESET.type[PX_B_AMP] == PX_AMP_TWIN && PRESET.p[PX_B_EQ][0] == 70 && !ui_dirty(),
-          "scene sounds: loaded again: in SCENE 2 as saved; SCENE 1 recalled, its amp; a recall is no change");
+    CHECK(two && PRESET.type[SS_B] == SS_T1 && PRESET.p[PX_B_EQ][0] == 70 && !ui_dirty(),
+          "scene sounds: loaded again: in SCENE 2 as saved; SCENE 1 recalled, its model; a recall is no change");
     PRESET.p[PX_B_EQ][0] = 71;                         /* (an edit in SCENE 1, then left) */
     ui_scene_recall(1);
     CHECK(PRESET.p[PX_B_EQ][0] == 25 && ui_dirty(), "scene sounds: an edit in a scene left behind is EDITED");

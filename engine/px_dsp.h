@@ -68,6 +68,13 @@ enum { PX_AMP_TWIN, PX_AMP_AC15, PX_AMP_JCM900, PX_AMP_JCM2000, PX_AMP_MARK4, PX
  * slots the web editor fills with A2 captures (.nam files, e.g. from TONE3000). */
 #define PX_AMP_NAM    PX_AMP_COUNT
 #define PX_AMP_NTYPES (PX_AMP_COUNT + 1)
+/* ettorebox beta 57: the 8 fitted amps (TWIN .. 5150) left out of the Bluetooth image (firmware/build.sh: PX_AMP_FIT 0). The
+ * AMP there is NAM alone: types 0 to 7 stay numbers a preset may hold (NAM stays type 8, so a preset goes back to beta 56 as
+ * it is), named "" (hidden: the pedal's lists and the editor skip them), and a preset that has one is made a NAM amp when it
+ * is loaded (px_amp_fix, through px_usb_fix). Elsewhere (the release, the host tests) they are there as always */
+#ifndef PX_AMP_FIT
+#define PX_AMP_FIT 1
+#endif
 #define PX_NAM_NFACT  12
 #define PX_NAM_NUSER  16
 #define PX_NAM_N      (PX_NAM_NFACT + PX_NAM_NUSER)
@@ -493,6 +500,9 @@ enum { PX_USB_LOOP, PX_USB_SEND, PX_USB_RET, PX_USB_COUNT };
 void px_engine_path(const px_path_t *pt);
 #define PX_USB_MARK 1u
 void px_usb_fix(px_preset_t *p);
+#if !PX_AMP_FIT
+void px_amp_fix(uint8_t *type, uint8_t *q);                       /* (a fitted amp: a NAM one on the player's first profile, its knobs kept) */
+#endif
 void px_engine_snd(px_engine *e, int part, int16_t *x);
 #endif
 void px_wet_swap(px_engine *e);

@@ -88,7 +88,16 @@ static void sr_read(uint32_t slot, px_sr_t *r)
         !ota_fread(sr_at(sr_sec[idx]) + SR_HDR + (slot % SR_PER) * SR_LEN, r, SR_LEN) && sr_valid(r, slot)) return;
     sr_blank(r, slot);
 }
-static void px_sr_load(uint32_t slot) { sr_read(slot, &px_sr); px_sr_loaded(); }   /* (PX_SC_LOAD: the playing preset's) */
+static void px_sr_load(uint32_t slot)                  /* (PX_SC_LOAD: the playing preset's) */
+{
+    sr_read(slot, &px_sr);
+#if !PX_AMP_FIT
+    for (uint32_t n = 0; n < PX_SC_N; n++)             /* (beta 57: a scene kept with a fitted amp, before 57: a NAM one, as it
+                                                        * loads, so it reads as it plays and is not EDITED; engine/px_dsp.c) */
+        if (px_sr.flags >> n & 1u) px_amp_fix(&px_sr.snap[n][PX_B_AMP][0], &px_sr.snap[n][PX_B_AMP][1]);
+#endif
+    px_sr_loaded();
+}
 
 /* write slot's record into a spare sector with its 8 neighbours, the header last; 0 = ok. The record: r (RAM), else slot
  * from's as stored (a copy), else blank (from >= ST_NSLOT). Called with the audio held (st_commit) */
