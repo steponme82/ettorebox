@@ -1040,11 +1040,25 @@ int px_preset_count(void) { return NPRESETS; }
 #define NOGATE (p->on[PX_B_GATE] = 0)
 #define NAM(m, g, b, md, t) blk(p, PX_B_AMP, 1, PX_AMP_NAM, px_nam_knob(m), g, b, md, t)
 enum { M_TWIN, M_AC15, M_SUPER59, M_SHIRLCL, M_JCM900, M_SHIRLEY, M_JCM2000, M_MARK4, M_JVM, M_PROMOD, M_5150, M_6505 };
+#ifndef PX_FACTORY
+#define PX_FACTORY 1                                   /* (0: ettorebox beta 56's Bluetooth image, firmware/build.sh) */
+#endif
 PX_SMALL void px_preset_factory(px_preset_t *p, int idx)
 {
     base_preset(p);
     if (idx < 0 || idx >= NPRESETS) idx = 0;
     p->on[PX_B_AMP] = p->on[PX_B_CAB] = 1;
+#if !PX_FACTORY
+    /* ettorebox beta 56: no factory presets (and no factory NAM model): a slot never saved is USER nn, the fitted TWIN into
+     * the 1x12 and a little room, as the USER slots were but without NAM; the web editor keeps the player's own starting points */
+    {
+        char n[14] = "USER ";
+        n[5] = (char)('0' + (idx + 1) / 10); n[6] = (char)('0' + (idx + 1) % 10); n[7] = 0;
+        setname(p, n); NOGATE; LVL(50);
+        blk(p, PX_B_AMP, 1, PX_AMP_TWIN, 40, 50, 50, 50, 50); blk(p, PX_B_CAB, 1, PX_CAB_112JN, 50, 50, 50, 0, 0);
+        blk(p, PX_B_REVERB, 1, PX_REV_ROOM, 35, 50, 15, 0, 0);
+    }
+#else
     switch (idx) {
     /* ---- clean ---- */
     case 0: setname(p, "TWIN CLEAN"); blk(p, PX_B_GATE, 1, 0, 15, 50, 50, 0, 0); LVL(54);
@@ -1143,6 +1157,7 @@ PX_SMALL void px_preset_factory(px_preset_t *p, int idx)
         blk(p, PX_B_REVERB, 1, PX_REV_ROOM, 35, 50, 15, 0, 0);
     } break;
     }
+#endif
 }
 #undef NAM
 #undef LVL
@@ -1485,12 +1500,12 @@ static int px_may_load = 1;                            /* v38: 0 in px_engine_kn
  * release, the BLE image, the simulator) the code is v42's, byte for byte (test build 40) */
 #if PXN_KEEP != 0xFFFu
 static const int8_t PXN_FALL[PX_NAM_NFACT] = {0, 1, 0, 0, 4, 4, 4, 7, 4, 7, 7, 7};
-static int pxn_fact(int m)
+static int pxn_fact(int m)                             /* (ettorebox beta 56: -1, none built in) */
 {
     if (PXN_KB(m)) return m;
     if (PXN_KB(PXN_FALL[m])) return PXN_FALL[m];
     for (int i = 0; i < PX_NAM_NFACT; i++) if (PXN_KB(i)) return i;
-    return 0;
+    return -1;
 }
 static int pxn_row(int m)
 {
@@ -1535,13 +1550,18 @@ int px_nam_name(int m, char *buf)
     int i = 0;
     if (m >= 0 && m < PX_NAM_NFACT) {
 #if PXN_KEEP != 0xFFFu
-        const char *s = PXN_FNAME[pxn_fact(m)];       /* (test build 28: a model left out shows the one that plays) */
+        const int f = pxn_fact(m);                     /* (test build 28: a model left out shows the one that plays; beta 56: */
+        const char *s = f >= 0 ? PXN_FNAME[f] : "NO MODEL";   /* none built in, an empty place, skipped by the lists) */
 #else
         const char *s = PXN_FNAME[m];
 #endif
         while (s[i] && i < 11) { buf[i] = s[i]; i++; }
         buf[i] = 0;
+#if PXN_KEEP != 0xFFFu
+        return f >= 0;
+#else
         return 1;
+#endif
     }
     float lv;
     int u = m - PX_NAM_NFACT;
@@ -1567,7 +1587,11 @@ static int nam_load(int m, float *level_db)
     const float *w = 0;
     *level_db = 0.0f;
 #if PXN_KEEP != 0xFFFu
-    if (m >= 0 && m < PX_NAM_NFACT) { const int k = pxn_fact(m); w = PXN_FW[pxn_row(k)]; *level_db = PXN_FLVL[k]; }
+    if (m >= 0 && m < PX_NAM_NFACT) {
+#if PXN_NROWS
+        const int k = pxn_fact(m); w = PXN_FW[pxn_row(k)]; *level_db = PXN_FLVL[k];
+#endif                                                 /* (beta 56, none built in: no weights, the amp plays dry, as with an */
+    }                                                  /* empty user slot) */
 #else
     if (m >= 0 && m < PX_NAM_NFACT) { w = PXN_FW[m]; *level_db = PXN_FLVL[m]; }
 #endif
@@ -1591,8 +1615,16 @@ int px_nam_check(uint32_t (*ticks)(void))
     px_fx_hand = px_fx_check();
     px_nam_m.ready = 0;
     if (ticks) {
+#if PXN_NROWS
         float lv;
         if (!nam_load(0, &lv)) pxn_tune(&px_nam_m, ticks, px_nam_tt);
+#else
+        /* ettorebox beta 56, no factory model built in: the ways of running timed on made-up weights, put in the ring memory
+         * as a user slot's are (pxn_load quantizes them: the time does not depend on what they are) */
+        float *const w = (float *)px_nam_r0;
+        for (uint32_t i = 0; i < PXN_NW; i++) w[i] = (float)((int)(i * 2654435761u >> 26) - 32) * (1.0f / 256.0f);
+        if (!pxn_load(&px_nam_m, w, px_nam_r0, sizeof px_nam_r0, 0, 0)) pxn_tune(&px_nam_m, ticks, px_nam_tt);
+#endif
         px_nam_m.ready = 0;
     }
     return ok;
