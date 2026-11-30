@@ -1576,12 +1576,19 @@ static int pxn_row(int m)
 #define PX_NAM_R0 ((PXN_RING_BYTES + 7u) / 8u * 2u)
 static pxn_model px_nam_m PX_BT_POOL(px_nam_m);
 static int32_t px_nam_r0[PX_NAM_R0] PX_NAM_POOL __attribute__((aligned(8)));
-/* no user slots unless the firmware (firmware/px_models.h) or a simulator provides them */
+/* no user slots unless the firmware (firmware/px_models.h) or a simulator provides them. Ettorebox beta 56: not in the
+ * Bluetooth image on the pedal, where the firmware always provides it. With this weak one in sight the pedal's compiler kept
+ * a register the call may change (r3, px_nam_r0's address) across the call, as if the firmware's own left it alone; that one
+ * leaves its CRC's 0x1021 there, so pxn_load read the weights at 0x1021 and every start crashed in ENGINE INIT (VEC 1, PC in
+ * pxn_load, the start's engine loading the player's first NAM profile). Beta 55's build kept it in r8 by chance. With no
+ * definition here the call is an outside one, which may change r0 to r3 */
+#if !(defined(__PI32V2__) && PX_OWN_FX)
 __attribute__((weak)) int px_nam_user(int slot, char *name12, float *level_db, float *w)
 {
     (void)slot; (void)name12; (void)level_db; (void)w;
     return 0;
 }
+#endif
 int px_nam_model(int v)
 {
     if (v < 0) v = 0;
