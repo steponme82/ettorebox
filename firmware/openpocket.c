@@ -1002,7 +1002,9 @@ static void app_main(void)
     px_store_boot();                     /* the saved presets and the settings; start on the last one saved */
     px_usb_start();                      /* USB-MIDI device + update entry (web installer); v42: USB audio when set */
     nm_scan();                           /* v37: the NAM user models (names, levels) */
+#if !PX_OWN_FX
     ir_scan();                           /* v38: the user cabinet IRs (names) */
+#endif
 #if DSP_CPU1
     px_nam_helper(a_hrun, a_hwait);      /* v37: CPU1 can take a part of the NAM network */
 #endif

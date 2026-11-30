@@ -279,10 +279,13 @@ static void px_ua_block(int32_t *d, uint32_t n);
  * there (a_rt_cut). a_rt_out: the return is at the output, mixed in a_send as v42's (px_ua_block). Every engine call that
  * makes the chain is told (A_RET), PRE and POST each their own: they run at once on the two cores */
 static float a_rx[A_FR];
+static int16_t a_snd[A_FR];                            /* (ettorebox beta 56: the USB block's send, px_dsp.h px_engine_snd) */
+static uint8_t a_us_on;                                /* (the USB block sends: the recording's left channel) */
 static int8_t a_rt_at = PX_RT_NONE;
 static uint8_t a_rt_x, a_rt_cut, a_rt_out = 1u;
 static void px_ua_chain(void);
-#define A_RET(part, o) px_engine_ret(&g_eng, (part), a_rt_x ? a_rx + (o) : 0, a_rt_at, a_rt_cut)
+#define A_RET(part, o) (px_engine_ret(&g_eng, (part), a_rt_x ? a_rx + (o) : 0, a_rt_at, a_rt_cut), \
+                        px_engine_snd(&g_eng, (part), a_us_on ? a_snd + (o) : 0))
 #elif PX_OWN_FX
 #define A_RET(part, o) ((void)0)
 #endif

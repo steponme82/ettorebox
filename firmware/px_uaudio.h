@@ -174,10 +174,20 @@ static __attribute__((noinline)) int px_ua_take(float *x, uint32_t n)
 static __attribute__((noinline)) void px_ua_chain(void)
 {
     const uint32_t r = px_ua_route, ret = PX_UA_RET(r), cut = PX_UA_CUT(r);
+    const int ub = g_eng.run.on[PX_B_CAB] ? (int)(g_eng.run.type[PX_B_CAB] % PX_USB_COUNT) : -1;   /* (ettorebox beta 56: the USB
+                                                        * block, px_dsp.h: where it sits, the send and the return) */
+    a_us_on = (uint8_t)(a_ua && ub >= 0 && ub != PX_USB_RET);
     a_rt_out = (uint8_t)(ret == 0u);
     if (!a_ua) {                                        /* (USB AUDIO off: the chain as in build 42) */
         a_rt_at = PX_RT_NONE;
         a_rt_x = a_rt_cut = 0;
+        return;
+    }
+    if (ub == PX_USB_LOOP || ub == PX_USB_RET) {        /* (the block takes the computer's sound: not at the output, nor at
+                                                        * SETTINGS' USB RETURN) */
+        a_rt_out = 0; a_rt_at = PX_RT_NONE; a_rt_cut = 0;
+        if (a_mute) { uo.go = 0; a_rt_x = 0; }
+        else a_rt_x = (uint8_t)px_ua_take(a_rx, A_FR);
         return;
     }
     a_rt_cut = (uint8_t)(cut && usb.config && uo.alt);
@@ -217,8 +227,8 @@ static void px_ua_block(int32_t *d, uint32_t n)
         else {
             const uint32_t sm = PX_UA_SEND(px_ua_route), om = a_res_sp;   /* (om: OUTPUT, 0 MONO, 1 STEREO, 2 GTR+BASS) */
             for (i = 0; i < n; i++) {
-                const uint32_t o = ua_knee16(a_out[i]), l = sm ? ua_clip16(a_in[i] * 2.0f) : o;
-                const uint32_t rr = sm == 1u ? l
+                const uint32_t o = ua_knee16(a_out[i]), l = a_us_on ? (uint32_t)(uint16_t)a_snd[i] : sm ? ua_clip16(a_in[i] * 2.0f) : o;
+                const uint32_t rr = a_us_on ? o : sm == 1u ? l
                                   : sm == 2u ? (om == 1u ? ua_knee16(0.5f * (a_out[i] + a_outr[i])) : om == 2u ? ua_knee16(a_out[i] + a_outr[i]) : o)
                                   : om ? ua_knee16(a_outr[i]) : o;
                 ua_ring[(w + i) & (UA_N - 1u)] = l | rr << 16;

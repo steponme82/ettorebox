@@ -267,8 +267,10 @@ const odd = presetFromJSON({ name: "X", blocks: [{ block: "AMP", on: true, type:
 ok(odd.warn.length === 2 && odd.preset.p[amp][0] === 1, "file: unknown type and block are reported, the rest comes through");
 const v33 = presetFromJSON({ name: "OLD", blocks: [{ block: "AMP", on: true, type: "RECTIFIED" }, { block: "DRV", on: true, type: "MUFF PI" }, { block: "CAB", on: true, type: "4x12 H30" }] }, cat, q);
 const tn = (b, t) => cat.blocks[b].types[t].name;
-ok(v33.warn.length === 3 && tn(amp, v33.preset.type[amp]) === "5150" && tn(4, v33.preset.type[4]) === "M77 OD" && tn(6, v33.preset.type[6]) === "4x12 V30",
-   "file: a v33 preset file -> the nearest v34 amp / drive / cab, each one reported");
+ok(v33.warn.length === 3 && tn(amp, v33.preset.type[amp]) === "5150" && tn(4, v33.preset.type[4]) === "M77 OD" &&
+   (FX ? cat.blocks[6].label === "USB" : tn(6, v33.preset.type[6]) === "4x12 V30"),
+   FX ? "file: a v33 preset file -> the nearest v34 amp and drive, the cab reported (beta 56: its place is the USB block)"
+      : "file: a v33 preset file -> the nearest v34 amp / drive / cab, each one reported");
 const dl = cat.blocks.findIndex((b) => b.label === "DLY");
 const oldDly = presetFromJSON({ name: "ECHO", blocks: [{ block: "DLY", on: true, type: "TAPE EP-3", params: [50, 30, 20, 50, 50] }] }, cat, q);
 const newDly = presetFromJSON(presetToJSON(oldDly.preset, cat), cat, q);
@@ -385,7 +387,14 @@ if (FX) {
   ok(await ed.namErase(4) === 0 && !(await ed.namList()).models[12 + 4].used, "NAM: the slot is cleared again");
 }
 // ---- 8. v38: cabinet IRs (a WAV file -> an IR slot -> the CAB block's USER IR type) ----
-{
+if (FX) {   // ettorebox beta 56: no IR in the Bluetooth image: none listed; the CAB's place is the USB block
+  const il = await ed.irList();
+  ok(il.length === 0, "IR_LIST (beta 56): no IR slots in this image");
+  const ub = cat.blocks.findIndex((b) => b.label === "USB");
+  ok(ub === 6 && cat.blocks[ub].types.map((t) => t.name).join() === "USB LOOP,USB SEND,USB RETURN" &&
+     cat.blocks[ub].types[0].params.map((p) => p.name).join() === "SEND,RETURN,MIX" && cat.blocks[ub].types[1].params.map((p) => p.name).join() === "LEVEL",
+     "catalogue (beta 56): block 6 is USB, LOOP (SEND, RETURN, MIX), SEND and RETURN (LEVEL)");
+} else {
   const wav = (sr, bits, ch, frames) => {        // a WAV file of `frames` (arrays of channel samples, -1..1)
     const bps = bits >> 3, n = frames.length, b = new ArrayBuffer(44 + n * ch * bps), v = new DataView(b);
     const str = (o, t) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, t.charCodeAt(i)); };

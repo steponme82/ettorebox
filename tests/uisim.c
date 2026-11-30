@@ -348,20 +348,44 @@ static int overhaul(const char *d)
     { int n, at = ui_list_place(PX_B_AMP, PX_NAM_N, PX_NAM_NFACT + 2, &n); CHECK(n == 13 && at == 13, "F7: its place: 13 of 13"); }
     for (int i = 0; i < 40; i++) ui_turn(-1, 1);
     CHECK(px_nam_model(PRESET.p[PX_B_AMP][0]) == 0, "F7: back to the first model, and no further");
+#if !PX_OWN_FX   /* (ettorebox beta 56: no IR in the Bluetooth image: the USB block in its place, tested in quick_wins' usb_block) */
     PRESET.type[PX_B_CAB] = PX_CAB_IR; PRESET.on[PX_B_CAB] = 1; PRESET.p[PX_B_CAB][0] = (uint8_t)px_ir_knob(1); PRESET.p[PX_B_CAB][1] = 30; PRESET.p[PX_B_CAB][2] = 0;
     ui_blk = PX_B_CAB; ui_mode = M_EDIT; ui_item = 2; full(); shot(d, "edit_user_ir_list");
     ui_turn(1, 0); CHECK(px_ir_slot(PRESET.p[PX_B_CAB][0]) == 4, "F7: USER IR: the next filled slot");
     ui_turn(1, 0); CHECK(px_ir_slot(PRESET.p[PX_B_CAB][0]) == 4, "F7: USER IR: stops at the last filled slot");
+#else
+    {   /* ettorebox beta 56: the CAB's place is the USB block: its models and settings by name, its levels in dB */
+        char t[16];
+        CHECK(!strcmp(px_block_label(PX_B_CAB), "USB") && px_ntypes(PX_B_CAB) == PX_USB_COUNT && !strcmp(px_type_name(PX_B_CAB, PX_USB_LOOP), "USB LOOP") &&
+              px_nparams(PX_B_CAB, PX_USB_LOOP) == 3 && px_nparams(PX_B_CAB, PX_USB_SEND) == 1 && !strcmp(px_param_name(PX_B_CAB, PX_USB_LOOP, 2), "MIX"),
+              "USB block: LOOP (SEND, RETURN, MIX), SEND and RETURN (LEVEL)");
+        CHECK(px_param_text(PX_B_CAB, PX_USB_LOOP, 0, 80, t) && !strcmp(t, "0 DB"), "USB block: 80 is 0 DB");
+        CHECK(px_param_text(PX_B_CAB, PX_USB_LOOP, 0, 71, t) && !strcmp(t, "-4.5 DB"), "USB block: half a dB a step");
+        CHECK(px_param_text(PX_B_CAB, PX_USB_SEND, 0, 0, t) && !strcmp(t, "OFF"), "USB block: 0 is OFF");
+        CHECK(px_param_text(PX_B_CAB, PX_USB_LOOP, 2, 35, t) && !strcmp(t, "35%"), "USB block: MIX in %");
+        px_preset_t q; px_preset_factory(&q, 3);
+        CHECK(!q.on[PX_B_CAB] && q.type[PX_B_CAB] == PX_USB_LOOP && q.p[PX_B_CAB][4] == PX_USB_MARK, "USB block: off in a preset made here");
+        q.on[PX_B_CAB] = 1; q.type[PX_B_CAB] = 4; q.p[PX_B_CAB][4] = 0;   /* (a 4x12 V30 saved before 56) */
+        px_usb_fix(&q);
+        CHECK(!q.on[PX_B_CAB] && q.type[PX_B_CAB] == PX_USB_LOOP && q.p[PX_B_CAB][0] == 80 && q.p[PX_B_CAB][2] == 100,
+              "USB block: a cabinet saved before 56 comes back as the block, off");
+        PRESET.type[PX_B_CAB] = PX_USB_LOOP; PRESET.on[PX_B_CAB] = 1; PRESET.p[PX_B_CAB][4] = PX_USB_MARK;
+        ui_blk = PX_B_CAB; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "usb_block_page");
+        PRESET.on[PX_B_CAB] = 0;
+    }
+#endif
     {   /* F17: the cut frequencies with their unit */
         char b[16];
         strcpy(b, "89"); ui_hz_text(b, 0); CHECK(!strcmp(b, "89 HZ"), "F17: Hz");
         strcpy(b, "6325"); ui_hz_text(b, 0); CHECK(!strcmp(b, "6.3 KHZ"), "F17: kHz");
         strcpy(b, "20000"); ui_hz_text(b, 1); CHECK(!strcmp(b, "OFF"), "F17: HIGH CUT at 0 is off");
+#if !PX_OWN_FX   /* (the IR's cuts: no IR in the Bluetooth image, beta 56) */
         for (int v = 0; v <= 100; v++)
             for (int k = 1; k <= 2; k++) {
                 px_param_text(PX_B_CAB, PX_CAB_IR, k, v, b); ui_hz_text(b, k == 2 && v == 0);
                 CHECK(ft_width(&FT_MD, b) <= 90u, "F17: a cut frequency does not fit its box");
             }
+#endif
     }
     /* F14: on PLAY, the line under the tiles names a NAM amp's model and a user IR */
     ui_home(); ui_blk = PX_B_AMP; full();

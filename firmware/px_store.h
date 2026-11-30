@@ -408,7 +408,13 @@ static uint8_t st_tempo_byte(const px_preset_t *p)  /* (what SAVE puts there) */
 /* the preset in slot k: the saved one, else the factory one */
 static void st_get(uint32_t k, px_preset_t *p)
 {
-    if (st_saved(k)) { memcpy(p, st_slot[k], sizeof *p); if (!px_order_valid(p->order)) px_order_default(p->order); }
+    if (st_saved(k)) {
+        memcpy(p, st_slot[k], sizeof *p);
+        if (!px_order_valid(p->order)) px_order_default(p->order);
+#if PX_OWN_FX
+        px_usb_fix(p);                                 /* (ettorebox beta 56: a cabinet saved before 56: the USB block, off) */
+#endif
+    }
     else px_preset_factory(p, (int)k);
 }
 

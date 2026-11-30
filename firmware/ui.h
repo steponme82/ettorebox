@@ -135,11 +135,19 @@ static const char *ui_block_name(int b) { return b == PX_B_SYN ? "SYNTH" : px_bl
 static int ui_list_n(int b, int t, int k)              /* the list's length, 0: not a list */
 {
     if (k != 0) return 0;
+#if PX_OWN_FX   /* (ettorebox beta 56: no IR any more: the NAM models' list only) */
+    return b == PX_B_AMP && t == PX_AMP_NAM ? PX_NAM_N : 0;
+}
+static int ui_list_of(int b, int v) { (void)b; return px_nam_model(v); }
+static int ui_list_val(int b, int i) { (void)b; return px_nam_knob(i); }
+static int ui_list_name(int b, int i, char *nm12) { (void)b; return px_nam_name(i, nm12); }
+#else
     return b == PX_B_AMP && t == PX_AMP_NAM ? PX_NAM_N : b == PX_B_CAB && t == PX_CAB_IR ? PX_IR_N : 0;
 }
 static int ui_list_of(int b, int v) { return b == PX_B_AMP ? px_nam_model(v) : px_ir_slot(v); }
 static int ui_list_val(int b, int i) { return b == PX_B_AMP ? px_nam_knob(i) : px_ir_knob(i); }
 static int ui_list_name(int b, int i, char *nm12) { return b == PX_B_AMP ? px_nam_name(i, nm12) : px_ir_name(i, nm12); }
+#endif
 static int ui_list_place(int b, int n, int cur, int *count)   /* cur's place among the filled items (1..), 0: an empty one */
 {
     char nm[12];
@@ -893,12 +901,21 @@ static void draw_play_top(int force)
         ft_box(94, P_NUM_Y + 4u, 142, ao ? an : "NO AMP", &FT_MD, ao && !ald ? BLK_COL[PX_B_AMP] : UI_DIM, UI_BG, 0);
         uc.amp_t = at; uc.amp_on = ao; uc.amp_m = am; uc.amp_ld = ald;
     }
+#if PX_OWN_FX
+    int cm = -1;                                       /* (beta 56: the USB block's model, when it is on) */
+#else
     int cm = ct == PX_CAB_IR ? px_ir_slot(PRESET.p[PX_B_CAB][0]) : -1;   /* v38: a user IR shows its name */
+#endif
     if (force || ct != uc.cab_t || co != uc.cab_on || cm != uc.cab_m) {
         char nm[12];
         const char *cn = px_type_name(PX_B_CAB, ct);
+#if PX_OWN_FX
+        (void)nm;
+        ft_box(94, P_NUM_Y + 29u, 88, co ? cn : "", &FT_SM, UI_DIM, UI_BG, 0);
+#else
         if (cm >= 0) { px_ir_name(cm, nm); cn = nm; }
         ft_box(94, P_NUM_Y + 29u, 88, co ? cn : "NO CAB", &FT_SM, UI_DIM, UI_BG, 0);
+#endif
         uc.cab_t = ct; uc.cab_on = co; uc.cab_m = cm;
     }
     int d = ui_dirty();                                /* EDITED: the sound differs from its saved slot */
@@ -1297,7 +1314,9 @@ static void draw_bar(int k)            /* value + bar: the only thing that moves
         return;
     }
     if (!px_param_text((int)ui_blk, t, k, (int)v, b)) num3(b, v);   /* "+5TH", "440 MS"... */
+#if !PX_OWN_FX
     else if (ui_blk == PX_B_CAB && t == PX_CAB_IR && k >= 1) ui_hz_text(b, k == 2 && v == 0u);
+#endif
     ft_box(140, y + 1u, 90, b, &FT_MD, vc, bg, 2);
     uint32_t w = v * BAR_W / 100u;
     if (w) lcd_rect(BAR_X, y + UI_BAR_DY, w, 4, fc);

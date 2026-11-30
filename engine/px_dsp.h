@@ -274,6 +274,9 @@ typedef struct {
     /* fine structure (v27: same response as v25's 128-tap FIR, ~4x cheaper): sparse taps + breakup resonators */
     float cab_rb[64], cab_ms[PX_CABM][2];
     px_cabd cd; int cab_rw, cab_firon;
+#if PX_OWN_FX
+    float usb_sg, usb_rg, usb_mx;                      /* ettorebox beta 56: the USB block's send, return and mix (rc_usb) */
+#endif
     int   ir_slot;                                     /* v38: the IR loaded (-1: none; its spectra: px_dsp.c) */
     px_bq ir_lo, ir_hi;                                /* its LOW CUT and HIGH CUT */
     /* eq */
@@ -464,6 +467,21 @@ void px_engine_out(px_engine *e, int mode, float *r);
  * with the computer's sound alone (LOW OCTAVE's octave and STEREO's side made before that point go with the guitar) */
 enum { PX_RT_NONE = -1, PX_RT_IN = PX_NBLK, PX_RT_END };
 void px_engine_ret(px_engine *e, int part, const float *x, int at, int cut);
+/* ettorebox beta 56: the CAB's place in the chain is the USB block (block PX_B_CAB, label USB): no cabinet and no IR in this
+ * image any more. Where it sits, the send to the computer taps the chain and the computer's sound comes back:
+ *   USB LOOP    the send, and the return mixed in: MIX 0 the guitar alone, 100 the computer's sound alone (an insert)
+ *   USB SEND    the send only
+ *   USB RETURN  the computer's sound added
+ * Its settings: SEND and RETURN levels (80 = 0 dB, half a dB a step, 0 off), MIX in %. With no sound from the computer (USB
+ * AUDIO off, nothing playing) the guitar goes on as it is. px_engine_snd(e, part, x), before each px_engine_part as
+ * px_engine_ret: x[0..n) takes the send where the block runs in that part, at the recording's scale (16 bits, the input's
+ * full scale, the output's soft knee; 0: none); the return is px_engine_ret's x, given
+ * with at PX_RT_NONE while the block takes it. A preset from before 56 has a cabinet there (its fifth setting is not
+ * PX_USB_MARK): px_usb_fix turns it into the block, off */
+enum { PX_USB_LOOP, PX_USB_SEND, PX_USB_RET, PX_USB_COUNT };
+#define PX_USB_MARK 1u
+void px_usb_fix(px_preset_t *p);
+void px_engine_snd(px_engine *e, int part, int16_t *x);
 #endif
 void px_wet_swap(px_engine *e);
 int  px_wet_run(px_engine *e, uint32_t deadline, volatile const uint8_t *stop);

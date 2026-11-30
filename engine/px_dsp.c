@@ -367,11 +367,21 @@ static void bq_hp1(px_bq *b, float fs, float f)          /* first order (RC coup
 }
 
 /* ============================================================ catalog ===== */
+#if PX_OWN_FX   /* (ettorebox beta 56: the CAB's place is the USB block, px_dsp.h) */
+static const char *const BLK_LABEL[PX_NBLK] = {"GT", "CMP", "PIT", "SFX", "DRV", "AMP", "USB", "EQ", "MOD", "DLY", "REV",
+                                               "SYN"};
+static const char *const BLK_NAME[PX_NBLK] = {"NOISE GATE", "COMPRESSOR", "PITCH", "SPECIAL FX", "DRIVE",
+                                              "AMP", "USB AUDIO", "EQUALIZER", "MODULATION", "DELAY", "REVERB",
+                                              "INSTRUMENT"};
+#define PX_CABN PX_USB_COUNT
+#else
 static const char *const BLK_LABEL[PX_NBLK] = {"GT", "CMP", "PIT", "SFX", "DRV", "AMP", "CAB", "EQ", "MOD", "DLY", "REV",
                                                "SYN"};
 static const char *const BLK_NAME[PX_NBLK] = {"NOISE GATE", "COMPRESSOR", "PITCH", "SPECIAL FX", "DRIVE",
                                               "AMP", "CABINET", "EQUALIZER", "MODULATION", "DELAY", "REVERB",
                                               "INSTRUMENT"};
+#define PX_CABN PX_CAB_COUNT
+#endif
 /* default processing order (v29: each preset carries its own) */
 static const uint8_t ORDER_DEF[PX_NBLK] = {PX_B_GATE, PX_B_COMP, PX_B_PITCH, PX_B_SFX, PX_B_SYN, PX_B_DRIVE, PX_B_AMP,
                                            PX_B_CAB, PX_B_EQ, PX_B_MOD, PX_B_DELAY, PX_B_REVERB};
@@ -632,7 +642,7 @@ const char *px_block_name(int b)  { return (b >= 0 && b < PX_NBLK) ? BLK_NAME[b]
 int px_ntypes(int b)
 {
     static const uint8_t N[PX_NBLK] = {1, PX_CMP_COUNT, PX_PIT_COUNT, PX_SFX_COUNT, PX_DRV_COUNT, PX_AMP_NTYPES,
-                                       PX_CAB_COUNT, PX_EQ_COUNT, PX_MOD_COUNT, PX_DLY_COUNT, PX_REV_COUNT,
+                                       PX_CABN, PX_EQ_COUNT, PX_MOD_COUNT, PX_DLY_COUNT, PX_REV_COUNT,
                                        PX_SYN_COUNT};
     return (b >= 0 && b < PX_NBLK) ? N[b] : 1;
 }
@@ -656,7 +666,11 @@ const char *px_type_name(int b, int t)
     if (t < 0 || t >= px_ntypes(b)) t = 0;
     if (b == PX_B_DRIVE) return DV[t].name;
     if (b == PX_B_AMP) return t == PX_AMP_NAM ? "NAM" : AV[t].name;
+#if PX_OWN_FX
+    if (b == PX_B_CAB) { static const char *const UN[PX_USB_COUNT] = {"USB LOOP", "USB SEND", "USB RETURN"}; return UN[t]; }
+#else
     if (b == PX_B_CAB) return CV[t].name;
+#endif
     const tdef *d = tdef_of(b, t);
     return d ? d->name : "?";
 }
@@ -665,7 +679,11 @@ int px_nparams(int b, int t)
     if (t < 0 || t >= px_ntypes(b)) t = 0;
     if (b == PX_B_DRIVE) return DV[t].np;
     if (b == PX_B_AMP) return 5;
+#if PX_OWN_FX
+    if (b == PX_B_CAB) return t == PX_USB_LOOP ? 3 : 1;   /* (beta 56: LOOP's SEND, RETURN, MIX; the others' LEVEL) */
+#else
     if (b == PX_B_CAB) return t == PX_CAB_DI ? 0 : 3;
+#endif
     const tdef *d = tdef_of(b, t);
     return d ? d->np : 0;
 }
@@ -675,7 +693,11 @@ const char *px_param_name(int b, int t, int k)
     if (k < 0 || k >= px_nparams(b, t)) return "";
     if (b == PX_B_DRIVE) return ROLE_NAME[DV[t].role[k]];
     if (b == PX_B_AMP) return t == PX_AMP_NAM ? PN_NAM[k] : PN_AMP[k];
+#if PX_OWN_FX
+    if (b == PX_B_CAB) { static const char *const PN_USB[3] = {"SEND", "RETURN", "MIX"}; return t == PX_USB_LOOP ? PN_USB[k] : "LEVEL"; }
+#else
     if (b == PX_B_CAB) return t == PX_CAB_IR ? PN_CABIR[k] : PN_CAB[k];
+#endif
     return tdef_of(b, t)->pn[k];
 }
 
@@ -911,6 +933,19 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
         }
         break;
     case PX_B_CAB:
+#if PX_OWN_FX   /* (beta 56: the USB block's levels in dB, 80 = 0 dB, 0 OFF; LOOP's MIX in %) */
+        if (t == PX_USB_LOOP && k == 2) { put_int(buf, v, 0); int i = 0; while (buf[i]) i++; buf[i++] = '%'; buf[i] = 0; return 1; }
+        if (v == 0) { buf[0] = 'O'; buf[1] = 'F'; buf[2] = 'F'; buf[3] = 0; return 1; }
+        {
+            int d = (v - 80) * 5, a = d < 0 ? -d : d, i = 0;   /* (tenths of a dB) */
+            if (d < 0) buf[i++] = '-'; else if (d > 0) buf[i++] = '+';
+            if (a >= 100) buf[i++] = (char)('0' + a / 100);
+            buf[i++] = (char)('0' + (a / 10) % 10);
+            if (a % 10) { buf[i++] = '.'; buf[i++] = (char)('0' + a % 10); }
+            buf[i++] = ' '; buf[i++] = 'D'; buf[i++] = 'B'; buf[i] = 0;
+            return 1;
+        }
+#else
         if (t == PX_CAB_IR && k == 0) {                /* v38: the IR's name */
             char nm[12];
             px_ir_name(px_ir_slot(v), nm);
@@ -921,6 +956,7 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
         if (t == PX_CAB_IR && k == 1) { put_int(buf, (int)(ir_lo_hz(v) + 0.5f), 0); return 1; }
         if (t == PX_CAB_IR && k == 2) { put_int(buf, (int)(ir_hi_hz(v) + 0.5f), 0); return 1; }
         break;
+#endif
     case PX_B_AMP:
         if (t == PX_AMP_NAM && k == 0) {               /* the model's name */
             char nm[12];
@@ -1043,6 +1079,15 @@ enum { M_TWIN, M_AC15, M_SUPER59, M_SHIRLCL, M_JCM900, M_SHIRLEY, M_JCM2000, M_M
 #ifndef PX_FACTORY
 #define PX_FACTORY 1                                   /* (0: ettorebox beta 56's Bluetooth image, firmware/build.sh) */
 #endif
+#if PX_OWN_FX
+/* ettorebox beta 56: a preset from before 56 has a cabinet in the USB block's place (px_dsp.h): the block, off, as it starts */
+void px_usb_fix(px_preset_t *p)
+{
+    if (p->p[PX_B_CAB][4] == PX_USB_MARK && p->type[PX_B_CAB] < PX_USB_COUNT) return;
+    p->on[PX_B_CAB] = 0; p->type[PX_B_CAB] = PX_USB_LOOP;
+    p->p[PX_B_CAB][0] = 80; p->p[PX_B_CAB][1] = 80; p->p[PX_B_CAB][2] = 100; p->p[PX_B_CAB][3] = 0; p->p[PX_B_CAB][4] = PX_USB_MARK;
+}
+#endif
 PX_SMALL void px_preset_factory(px_preset_t *p, int idx)
 {
     base_preset(p);
@@ -1157,6 +1202,9 @@ PX_SMALL void px_preset_factory(px_preset_t *p, int idx)
         blk(p, PX_B_REVERB, 1, PX_REV_ROOM, 35, 50, 15, 0, 0);
     } break;
     }
+#endif
+#if PX_OWN_FX
+    px_usb_fix(p);                                     /* (beta 56: the USB block in the CAB's place, off) */
 #endif
 }
 #undef NAM
@@ -2049,6 +2097,19 @@ static int cab_key_is(float sr, const px_preset_t *p)
     return px_cab_key.ok && px_cab_key.sr == sr && px_cab_key.type == p->type[PX_B_CAB] &&
            !memcmp(px_cab_key.q, p->p[PX_B_CAB], 3);
 }
+#if PX_OWN_FX
+/* ettorebox beta 56: the USB block's gains from its settings (px_dsp.h): a level 80 = 0 dB, half a dB a step, 0 off */
+static float usb_gain(int v) { return v <= 0 ? 0.0f : powf(10.0f, (float)(v - 80) * 0.025f); }
+static void rc_usb(px_engine *e)
+{
+    const px_preset_t *p = &e->cur;
+    const int t = p->type[PX_B_CAB] % PX_USB_COUNT;
+    const uint8_t *const k = p->p[PX_B_CAB];
+    e->usb_sg = t == PX_USB_RET ? 0.0f : usb_gain(k[0]);
+    e->usb_rg = t == PX_USB_SEND ? 0.0f : usb_gain(t == PX_USB_LOOP ? k[1] : k[0]);
+    e->usb_mx = t == PX_USB_LOOP ? (float)(k[2] > 100u ? 100u : k[2]) * 0.01f : 1.0f;
+}
+#endif
 static void rc_cab(px_engine *e)
 {
     const px_preset_t *p = &e->cur;
@@ -2635,7 +2696,11 @@ static void px_recalc(px_engine *e)
     e->drv_os = (e->cur.on[PX_B_AMP] && e->cur.type[PX_B_AMP] == PX_AMP_NAM) ? 2 : PX_OVERSAMPLE;
     rc_drive(e);
     rc_amp(e);
+#if PX_OWN_FX
+    rc_usb(e);
+#else
     rc_cab(e);
+#endif
     rc_eq(e);
     rc_mod(e);
     rc_delay(e);
@@ -2643,8 +2708,12 @@ static void px_recalc(px_engine *e)
     rc_syn(e);
     /* v36: each type's level at noon, measured (px_trim.h): switching a block on keeps the loudness */
     const px_preset_t *p = &e->cur;
+#if PX_OWN_FX   /* (beta 56: the USB block has no level of its own to trim) */
+    static const float *const DB[PX_NBLK] = {0, CMP_DB, PIT_DB, SFX_DB, 0, 0, 0, 0, MOD_DB, DLY_DB, REV_DB, SYN_DB};
+#else
     static const float *const DB[PX_NBLK] = {0, CMP_DB, PIT_DB, SFX_DB, 0, 0, CAB_DB, 0, MOD_DB, DLY_DB, REV_DB, SYN_DB};
-    static const uint8_t NT[PX_NBLK] = {1, PX_CMP_COUNT, PX_PIT_COUNT, PX_SFX_COUNT, PX_DRV_COUNT, 1, PX_CAB_COUNT, 1,
+#endif
+    static const uint8_t NT[PX_NBLK] = {1, PX_CMP_COUNT, PX_PIT_COUNT, PX_SFX_COUNT, PX_DRV_COUNT, 1, PX_CABN, 1,
                                         PX_MOD_COUNT, PX_DLY_COUNT, PX_REV_COUNT, PX_SYN_COUNT};
     for (int b = 0; b < PX_NBLK; b++)
         e->btr[b] = DB[b] ? powf(10.0f, DB[b][p->type[b] % NT[b]] * 0.05f) : 1.0f;
@@ -2757,6 +2826,27 @@ static __attribute__((noinline)) void px_rt_mix(float *xb, float *lb, float *sd,
     }
     if (x) for (int k = 0; k < n; k++) xb[k] += x[k];
 }
+/* ettorebox beta 56: the USB block (px_dsp.h): the send taps the chain where the block runs, into that part's buffer
+ * (px_engine_snd); the computer's sound (px_engine_ret's x for that part) comes back. Out of the RAM code (noinline):
+ * a block's few multiplies */
+static int16_t *px_us_x[2];
+void px_engine_snd(px_engine *e, int part, int16_t *x) { (void)e; px_us_x[part == PX_PART_POST] = x; }
+static int16_t px_s16(float v)                         /* (the recording's 16 bits: the output's soft knee from 0.8) */
+{
+    float m = v < 0.0f ? -v : v;
+    if (m > 0.8f) { const float t = (m - 0.8f) * 5.0f; m = 0.8f + 0.2f * t / (1.0f + t); }
+    return (int16_t)((v < 0.0f ? -m : m) * 32767.0f);
+}
+static __attribute__((noinline)) void px_usb_run(px_engine *e, float *xb, int n, int rpi, int t)
+{
+    int16_t *const s = px_us_x[rpi];
+    const float *const r = px_rt_x[rpi];
+    if (t != PX_USB_RET && s) { const float g = 2.0f * e->usb_sg; for (int k = 0; k < n; k++) s[k] = px_s16(xb[k] * g); }   /* (the
+                                                       * chain at the input's scale, 0.5 its full scale: x 2, as USB SEND's DI) */
+    if (t == PX_USB_SEND || !r) return;                /* (no sound from the computer: the guitar as it is) */
+    const float dry = 1.0f - (t == PX_USB_LOOP ? e->usb_mx : 0.0f), wet = e->usb_rg * e->usb_mx;
+    for (int k = 0; k < n; k++) xb[k] = xb[k] * dry + r[k] * wet;
+}
 #endif
 void px_engine_init(px_engine *e, float sr)
 {
@@ -2868,8 +2958,10 @@ int px_engine_change(const px_engine *e, const px_preset_t *p)
         }
         if (memcmp(c->p[b], p->p[b], PX_NPAR)) {
             if (b == PX_B_AMP && nam && nam_model_of(c) != nam_model_of(p)) return PX_CH_FULL;   /* another network */
+#if !PX_OWN_FX
             if (b == PX_B_CAB && c->type[b] == PX_CAB_IR && px_ir_slot(c->p[b][0]) != px_ir_slot(p->p[b][0]))
                 return PX_CH_FULL;                     /* another IR (read from the flash) */
+#endif
             k = 1;
         }
     }
@@ -2877,6 +2969,9 @@ int px_engine_change(const px_engine *e, const px_preset_t *p)
 }
 void px_engine_prepare(const px_engine *e, const px_preset_t *p)
 {
+#if PX_OWN_FX
+    (void)e; (void)p; return;                          /* (beta 56: no cabinet to make ahead) */
+#endif
     if (cab_key_is(e->sr, p)) return;
     px_cab_key.ok = 0;
     cab_make(e->sr, p, &px_cab_st);
@@ -2905,7 +3000,11 @@ void px_engine_knobs(px_engine *e, const px_preset_t *p)
         case PX_B_SFX: rc_sfx(e); break;
         case PX_B_DRIVE: rc_drive(e); break;
         case PX_B_AMP: rc_amp(e); break;
+#if PX_OWN_FX
+        case PX_B_CAB: rc_usb(e); break;
+#else
         case PX_B_CAB: rc_cab(e); break;
+#endif
         case PX_B_EQ: rc_eq(e); break;
         case PX_B_MOD: rc_mod(e); break;
         case PX_B_DELAY: rc_delay(e); break;
@@ -5146,6 +5245,11 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
 #endif
         if (fading) for (int k = 0; k < n; k++) dryb[k] = xb[k];
         if (sblk == PX_B_CAB) {                          /* cabinet: its filters one after the other over the block */
+#if PX_OWN_FX   /* ettorebox beta 56: the USB block (px_dsp.h): the send taps the chain here, the computer's sound comes back */
+            if (p->on[PX_B_CAB]) px_usb_run(e, xb, n, rpi, p->type[PX_B_CAB] % PX_USB_COUNT);
+            for (int k = 0; k < n; k++) xb[k] *= strim;
+            goto faded;
+#endif
             if (p->on[PX_B_CAB] && p->type[PX_B_CAB] % PX_CAB_COUNT == PX_CAB_IR) {   /* v38: an impulse response */
                 if (ir_ok && n == IR_B) ir_run(xb);      /* (blocks of 64 as on the pedal; other sizes pass) */
                 bq_block2(&e->ir_lo, &e->ir_hi, xb, n);

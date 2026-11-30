@@ -136,6 +136,9 @@ static int ed_take_preset(const uint8_t *a, px_preset_t *q)
 {
     uint32_t i, k;
     memcpy(q, a, ED_P_SIZE);
+#if PX_OWN_FX
+    px_usb_fix(q);                                     /* (ettorebox beta 56: a cabinet from before 56: the USB block, off) */
+#endif
     for (i = 0; i < 14u; i++) {
         uint8_t c = (uint8_t)q->name[i];
         if (i >= ED_NAME_MAX || !c) { for (; i < 14u; i++) q->name[i] = 0; break; }
@@ -464,23 +467,35 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
     }
 #endif
     case ED_IR_LIST: {                                 /* v38: the cabinet IR slots */
+#if PX_OWN_FX   /* (ettorebox beta 56: no IR in this image: none) */
+        ed_b(0u);
+#else
         char nm[12];
         ed_b(PX_IR_N);
         for (k = 0; k < PX_IR_N; k++) { rc = px_ir_name((int)k, nm); ed_b(rc ? 1u : 0u); ed_str(nm, 11); }
+#endif
         break;
     }
     case ED_IR_WRITE:                                  /* piece (2 bytes, 7 bits each), then 128 packed bytes */
         if (n < 2u) return;
+#if PX_OWN_FX
+        ed_b(a[0]); ed_b(a[1]); ed_b(1u);              /* (beta 56: no IR in this image) */
+#else
         i = a[0] | (uint32_t)a[1] << 7;
         rc = ir_write_piece(i, a + 2, n - 2u);
         ed_b(a[0]); ed_b(a[1]); ed_b((uint32_t)rc);
+#endif
         break;
     case ED_IR_COMMIT:
     case ED_IR_ERASE:
         if (n < 1u) return;
+#if PX_OWN_FX
+        ed_b(a[0]); ed_b(1u);
+#else
         rc = cmd == ED_IR_COMMIT ? ir_commit(a[0]) : ir_erase(a[0]);
         ir_changed(a[0]);                              /* a sound playing that slot reloads it */
         ed_b(a[0]); ed_b((uint32_t)rc);
+#endif
         break;
     case ED_USB_AUDIO:                                 /* v42: the USB AUDIO setting (no argument: read), its streams */
 #if OP_UAUDIO

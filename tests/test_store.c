@@ -178,10 +178,17 @@ int main(void)
         reboot();
         st_get(27, &q);
         int ok = !strcmp(q.name, "OLD LEAD") && q.on[PX_B_SYN] == 0 && px_order_valid(q.order) && q.order[4] == PX_B_SYN;
-        for (int b = 0; b < 11; b++)                           /* amp / drive / cab: moved to the v34 set */
+        for (int b = 0; b < 11; b++) {                         /* amp / drive / cab: moved to the v34 set */
+#if PX_OWN_FX   /* (ettorebox beta 56: the cab's place is the USB block, off, px_usb_fix) */
+            if (b == PX_B_CAB) { ok &= !q.on[b] && q.type[b] == PX_USB_LOOP && q.p[b][4] == PX_USB_MARK; continue; }
+#endif
             ok &= q.on[b] == (b & 1) && q.type[b] == ((b == PX_B_AMP || b == PX_B_DRIVE || b == PX_B_CAB) ? px_type_v34(b, b) : b);
+        }
         for (int i = 0; i < 55; i++) {                         /* delay TIME: moved to the v35 2 s scale */
             int want = (uint8_t)(i + 27);
+#if PX_OWN_FX
+            if (i / 5 == PX_B_CAB) continue;
+#endif
             if (i == PX_B_DELAY * 5) want = px_dly_time_v35(q.type[PX_B_DELAY], want);
             if (i == PX_B_GATE * 5 + PX_PATCH_LEVEL) want = 50;          /* v36: preset LEVEL, 0 dB */
             ok &= ((uint8_t *)q.p)[i] == (uint8_t)want;
@@ -217,7 +224,11 @@ int main(void)
         reboot();
         st_get(5, &f);
         CHECK(st_saved(5) && !strcmp(f.name, "MY RECTO") && f.type[PX_B_AMP] == PX_AMP_5150 && f.type[PX_B_DRIVE] == PX_DRV_M77 &&
+#if PX_OWN_FX
+              !f.on[PX_B_CAB] && f.type[PX_B_CAB] == PX_USB_LOOP && f.type[PX_B_MOD] == 2, "format 2 store: RECTIFIED -> 5150, MUFF -> M77, the cab's place the USB block, off");
+#else
               f.type[PX_B_CAB] == PX_CAB_412V30 && f.type[PX_B_MOD] == 2, "format 2 store: RECTIFIED -> 5150, MUFF -> M77, H30 -> V30");
+#endif
         CHECK(px_type_v34(PX_B_AMP, 99) == 0 && px_type_v34(PX_B_DRIVE, -1) == 0, "an unknown old type -> the first one");
         loader_bytes_clear();
     }
