@@ -55,10 +55,10 @@ static uint32_t ft_box(uint32_t x, uint32_t y, uint32_t w, const char *s, const 
     /* ettorebox beta 56: each glyph 4 levels in a run-length stream (tools/mkfont_caps.py): 00 + 4 bits n = n + 1 blank pixels,
      * 01..11 one pixel of 5, 10, 15 sixteenths. The rows go across the glyphs, so each glyph keeps its own place in its stream
      * (bp, in bits) and the blank pixels still owed (z) from one row to the next */
-    uint16_t pal[4];
-    uint32_t bp[40]; uint8_t zr[40];
+    uint16_t pal[4], bp[40];                           /* (a font's stream is under 8 KB: its bits fit 16) */
+    uint8_t zr[40];
     for (uint32_t a = 0; a < 4u; a++) pal[a] = ft_mix(fg, bg, a * 5u);
-    for (uint32_t k = 0; k < n; k++) { bp[k] = (uint32_t)f->off[gi[k]] * 8u; zr[k] = 0; }
+    for (uint32_t k = 0; k < n; k++) { bp[k] = (uint16_t)(f->off[gi[k]] * 8u); zr[k] = 0; }
     lcd_win(x, y, w, f->h);
     for (uint32_t r = 0; r < f->h; r++) {
         for (uint32_t i = 0; i < lpad; i++) lcd_px(bg);
@@ -71,7 +71,7 @@ static uint32_t ft_box(uint32_t x, uint32_t y, uint32_t w, const char *s, const 
                 if (!v) { z = ft_bits(f->bits, p, 4u); p += 4u; lcd_px(bg); continue; }
                 lcd_px(pal[v]);
             }
-            bp[k] = p; zr[k] = (uint8_t)z;
+            bp[k] = (uint16_t)p; zr[k] = (uint8_t)z;
         }
         for (uint32_t i = 0; i < rpad; i++) lcd_px(bg);
         if ((r & 7u) == 7u) fm1_wdt_feed();

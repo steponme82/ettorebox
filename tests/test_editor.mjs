@@ -292,43 +292,18 @@ if (FX) {
   s.cc(80, 127); await sleep(150); s.cc(80, 0); await sleep(150);
   ok(got.length === 2 && got[0].type === "cc" && got[0].n1 === 80 && got[0].n2 === 127 && got[1].n2 === 0,
      `MIDI_IN: a controller's CC 80 = 127, then 0, pushed (${got.map((x) => `${x.n1}=${x.n2}`).join(" ")})`);
+  // ettorebox beta 56: nothing is learned any more (each scene's switches instead): entries sent are not kept, none come back
   m = await ed.setPedalMap(false, pedalLearn(m.entries, 80, { kind: "on", b: eq }, switchMode([127, 0])));
-  ok(m.rc === 0 && m.entries[0] && m.entries[0].src === 80 && m.entries[0].dst === 8 + eq && m.entries[0].mode === 0, "MAP: CC 80 learned as the EQ's flip, on its press");
-  let was = (await ed.state()).preset.on[eq];
-  s.cc(80, 127); await sleep(100);
-  const pressed = (await ed.state()).preset.on[eq];
-  s.cc(80, 0); await sleep(100);
-  const released = (await ed.state()).preset.on[eq];
-  ok(pressed === 1 - was && released === pressed, "a learned switch acts: CC 80's press flips the EQ, its release does nothing");
-  m = await ed.setPedalMap(false, pedalLearn(m.entries, 81, { kind: "on", b: dly }, switchMode([127])));
-  m = await ed.setPedalMap(false, pedalLearn(m.entries, 82, { kind: "preset", step: 1 }, switchMode([127, 0])));
-  m = await ed.setPedalMap(false, pedalLearn(m.entries, 4, { kind: "param", b: eq, k: 0 }, switchMode([30])));
-  ok(m.rc === 0 && m.entries.filter(Boolean).length === 4 && m.entries[1].mode === MAP_EACH && m.entries[2].dst === CC_NEXT && m.entries[3].mode === MAP_VALUE,
-     "MAP: four learned (a switch that alternates, the next preset, a knob as a setting)");
-  was = (await ed.state()).preset.on[dly];
-  s.cc(81, 127); await sleep(80); s.cc(81, 0); await sleep(80); s.cc(81, 127); await sleep(100);
-  ok((await ed.state()).preset.on[dly] === 1 - was, "EACH: three messages of CC 81 flip the delay three times");
-  const slot0 = (await ed.state()).slot;
-  s.cc(82, 127); await sleep(100); s.cc(82, 0); await sleep(100);
-  ok((await ed.state()).slot === (slot0 + 1) % 52, "CC 82 (learned as the next preset) steps one preset on");
-  s.cc(4, 127); await sleep(100);
-  ok((await ed.state()).preset.p[eq][0] === 100, "CC 4 (learned as the EQ's first setting) sets it by its value");
-  const bad = await ed.setPedalMap(false, [{ src: 90, dst: 3, mode: 0 }, null, null, null, null, null, null, null]);
-  const dup = await ed.setPedalMap(false, [{ src: 90, dst: 15, mode: 0 }, { src: 90, dst: 16, mode: 0 }, null, null, null, null, null, null]);
-  ok(bad.rc === 1 && dup.rc === 1 && bad.entries.filter(Boolean).length === 4, "MAP: a number the pedal does not read, or one controller number twice, is refused (the table kept)");
-  {   // ettorebox beta 55: HOLD, mode 3 (firmware/px_midi.h PXM_MAP_HOLD): one number may have a HOLD beside its other entry, not two
-    const hold = await ed.setPedalMap(false, [{ src: 90, dst: CC_SCENE0, mode: 3 }, { src: 90, dst: 8 + eq, mode: 0 }, null, null, null, null, null, null]);
-    const two = await ed.setPedalMap(false, [{ src: 90, dst: CC_SCENE0, mode: 3 }, { src: 90, dst: CC_SCENE0 + 1, mode: 3 }, null, null, null, null, null, null]);
-    const four = await ed.setPedalMap(false, [{ src: 90, dst: CC_SCENE0, mode: 4 }, null, null, null, null, null, null, null]);
-    ok(hold.rc === 0 && hold.entries[0].mode === 3 && hold.entries[1].src === 90 && two.rc === 1 && four.rc === 1,
-       "MAP (beta 55): a HOLD (mode 3) beside the press of one number; two HOLDs for it, or mode 4, refused");
-  }
+  ok(m.rc === 0 && m.entries.every((e) => !e), "MAP (beta 56): entries sent are not kept, nothing is learned");
+  const was = (await ed.state()).preset.on[eq];
+  s.cc(80, 127); await sleep(100); s.cc(80, 0); await sleep(100);
+  ok((await ed.state()).preset.on[eq] === was, "MAP (beta 56): a controller's CC 80 does nothing (not one of the pedal's numbers)");
   m = await ed.setPedalMap(true, m.entries, 4, true, 2, 1);
   ok(m.rc === 0 && m.each && m.inputDb === 4 && m.tails && m.btPower === 2 && m.outMode === 1, "MAP: SWITCH LATCH, INPUT +4 dB, TAILS on, BT POWER LOW, OUTPUT STEREO");
   // test build 43: USB audio's routing, the byte after the entries
   ok(m.usb && m.usb.send === 0 && m.usb.ret === 0 && !m.usb.cut, "MAP: USB audio's routing read, the default (USB SEND OUTPUT, USB RETURN OUTPUT, GUITAR MIX)");
   m = await ed.setPedalMap(true, m.entries, 4, true, 2, 1, { send: 2, ret: 2 + dly, cut: true });
-  ok(m.rc === 0 && m.usb.send === 2 && m.usb.ret === 2 + dly && m.usb.cut && m.outMode === 1 && m.entries.filter(Boolean).length === 4,
+  ok(m.rc === 0 && m.usb.send === 2 && m.usb.ret === 2 + dly && m.usb.cut && m.outMode === 1 && m.entries.every((e) => !e),
      "MAP: USB SEND DI + OUT, USB RETURN before DELAY, GUITAR CUT (the rest kept)");
   m = await ed.setPedalMap(true, m.entries, 4, true, 2, 1);
   ok(m.rc === 0 && m.usb.send === 2 && m.usb.ret === 2 + dly && m.usb.cut, "MAP: an editor that sends no routing leaves it as it is");
@@ -357,8 +332,8 @@ list = await ed.list();
 }
 if (FX) {
   const m = await ed.pedalMap();
-  ok(m.rc === 0 && m.each && m.inputDb === 4 && m.tails && m.btPower === 2 && m.outMode === 1 && m.entries.filter(Boolean).length === 4 && m.entries[0].src === 80,
-     "power cycle: the controls learned on the pedal, LATCH, INPUT, TAILS, BT POWER and OUTPUT are still there");
+  ok(m.rc === 0 && m.each && m.inputDb === 4 && m.tails && m.btPower === 2 && m.outMode === 1 && m.entries.every((e) => !e),
+     "power cycle: LATCH, INPUT, TAILS, BT POWER and OUTPUT are still there (beta 56: nothing learned)");
   ok(m.usb && m.usb.send === 2 && m.usb.cut && m.usb.ret === 2 + cat.blocks.findIndex((b) => b.label === "DLY"),
      "power cycle: USB SEND, USB RETURN and GUITAR are still there (test build 43)");
 }
@@ -521,87 +496,12 @@ if (FX) {
   }
   m = await ed.setPedalMap(m.each, m.entries, m.inputDb, m.tails, m.btPower, m.outMode, m.usb, { ...m.more, view: 2 }, { bass: 0, mid: 0, freq: 7, width: 2, treble: 0 });
   ok(m.rc === 0 && m.eq.bass === 0 && m.eq.treble === 0 && m.eq.freq === 7, "MAP: the EQ flat again");
-  // PL: a preset's own controls
+  // PL: a preset's own controls. Ettorebox beta 56: none any more (each scene's switches instead): PL answers with none, refuses one
   const slot = (await ed.state()).slot, other = (slot + 7) % 52;
   let pl = await ed.presetMap(slot);
-  ok(pl.rc === 0 && pl.slot === slot && pl.used === 0 && pl.places === PRESET_MAP_N && !pl.entries.length, "PL: none in this preset, 64 places for all the presets");
+  ok(pl.rc === 0 && pl.slot === slot && pl.used === 0 && !pl.entries.length, "PL (beta 56): none in a preset, nothing learned");
   pl = await ed.presetPut(slot, { ...presetEntry(30, { kind: "param", b: eq, k: 0 }, MAP_PRESS), lo: 20, hi: 80 });
-  ok(pl.rc === 0 && pl.used === 1 && pl.entries.length === 1 && pl.entries[0].src === 30 && pl.entries[0].dst === ccParam(eq, 0) &&
-     pl.entries[0].mode === MAP_VALUE && pl.entries[0].lo === 20 && pl.entries[0].hi === 80 && pl.entries[0].clo === 0 && pl.entries[0].chi === 127,
-     "PL: CC 30 learned as a pedal on the EQ's first setting, in this preset, 20 at the heel and 80 at the toe");
-  const at = async (v) => { s.cc(30, v); await sleep(100); return (await ed.state()).preset.p[eq][0]; };
-  const heel = await at(0), toe = await at(127), mid = await at(64);
-  ok(heel === 20 && toe === 80 && mid >= 49 && mid <= 51, `CC 30 drives it between the heel's and the toe's values (${heel}, ${mid}, ${toe})`);
-  pl = await ed.presetPut(slot, presetEntry(31, { kind: "on", b: dly }, MAP_PRESS));
-  pl = await ed.presetPut(slot, presetEntry(32, { kind: "scene", n: 2 }, MAP_PRESS));
-  ok(pl.rc === 0 && pl.entries.length === 3 && pl.used === 3 && pl.entries.some((e) => e.src === 32 && e.dst === CC_SCENE0 + 2),
-     "PL: CC 31 on the delay's ON, CC 32 on scene 3");
-  const was = (await ed.state()).preset.on[dly];
-  s.cc(31, 127); await sleep(80); s.cc(31, 0); await sleep(80);
-  ok((await ed.state()).preset.on[dly] === 1 - was, "CC 31's press flips the delay, its release does nothing");
-  pl = await ed.presetPut(slot, presetEntry(33, { kind: "on", b: dly }, MAP_EACH));
-  ok(pl.rc === 0 && pl.entries.length === 3 && !pl.entries.some((e) => e.src === 31) && pl.entries.some((e) => e.src === 33 && e.mode === MAP_EACH),
-     "PL: another control on the same row takes its place (one control a row)");
-  pl = await ed.presetPut(slot, { ...presetEntry(33, { kind: "param", b: eq, k: 0 }, MAP_PRESS), lo: 100, hi: 0 });
-  ok(pl.rc === 0 && pl.entries.length === 2 && pl.entries.find((e) => e.src === 33).dst === ccParam(eq, 0) && !pl.entries.some((e) => e.src === 30),
-     "PL: a control moved to another row leaves its old one, and that row's control goes (one row a control)");
-  const bad1 = await ed.presetPut(slot, { src: 40, dst: 3, mode: 0, lo: 0, hi: 100, clo: 0, chi: 127 });
-  const bad2 = await ed.presetPut(slot, { src: 40, dst: ccParam(eq, 1), mode: MAP_VALUE, lo: 0, hi: 101, clo: 0, chi: 127 });
-  ok(bad1.rc === 1 && bad2.rc === 1 && bad2.entries.length === 2, "PL: a number the pedal does not read, or a value out of range, is refused (the preset's kept)");
-  {   // test build 51 (protocol 7): a two-job pedal, mode bit 6 (0x40, 7 bits a byte on the wire): only a pedal on a block's
-      // setting (not the GT page's PRESET LVL), kept as sent
-    const gt = cat.blocks.findIndex((b) => b.label === "GT");
-    const two = await ed.presetPut(slot, { src: 41, dst: ccParam(dly, 2), mode: MAP_VALUE | 0x40, lo: 0, hi: 100, clo: 0, chi: 127 });
-    const e41 = two.entries.find((e) => e.src === 41);
-    const onGt = await ed.presetPut(slot, { src: 42, dst: ccParam(gt, 2), mode: MAP_VALUE | 0x40, lo: 0, hi: 100, clo: 0, chi: 127 });
-    const onSw = await ed.presetPut(slot, { ...presetEntry(42, { kind: "on", b: dly }, MAP_PRESS), mode: MAP_PRESS | 0x40 });
-    ok(two.rc === 0 && e41 && e41.mode === (MAP_VALUE | 0x40) && onGt.rc === 1 && onSw.rc === 1 && onSw.entries.length === 3,
-       "PL (protocol 7): a two-job pedal (mode bit 6) on the delay's setting kept as sent; on PRESET LVL or on a switch refused");
-    pl = await ed.presetForget(slot, 41);
-  }
-  {   // ettorebox beta 55: HOLD (mode 3) in a preset's own: beside the same control's press; forget's 4th byte, 1, forgets its HOLD only
-    let r = await ed.presetPut(slot, presetEntry(45, { kind: "on", b: dly }, MAP_PRESS));
-    r = await ed.presetPut(slot, { ...presetEntry(45, { kind: "scene", n: 1 }, MAP_PRESS), mode: 3 });
-    const both = r.rc === 0 && r.entries.filter((e) => e.src === 45).length === 2 && r.entries.some((e) => e.src === 45 && e.mode === 3 && e.dst === CC_SCENE0 + 1);
-    const dualHold = await ed.presetPut(slot, { src: 46, dst: ccParam(dly, 2), mode: 3 | 0x40, lo: 0, hi: 100, clo: 0, chi: 127 });
-    const f = ed._pl(await ed.request(32, [slot, 2, 45, 1], 4000));
-    const left = f.entries.filter((e) => e.src === 45);
-    ok(both && dualHold.rc === 1 && f.rc === 0 && left.length === 1 && left[0].mode === MAP_PRESS,
-       "PL (beta 55): CC 45's HOLD on scene 2 beside its press on the delay; a HOLD with two jobs refused; forget's 4th byte: the HOLD only");
-    pl = await ed.presetForget(slot, 45);
-  }
-  {   // the editor's "or VOLUME when ... is off" on a preset's own pedal (test build 51): set, one a preset, taken off
-    let r = await ed.presetPut(slot, { ...presetEntry(43, { kind: "param", b: eq, k: 1 }, MAP_PRESS), mode: MAP_VALUE | PL_DUAL });
-    const a43 = r.entries.find((e) => e.src === 43);
-    r = await ed.presetPut(slot, { ...presetEntry(44, { kind: "param", b: dly, k: 2 }, MAP_PRESS), mode: MAP_VALUE | PL_DUAL });
-    ok(a43 && a43.mode === (MAP_VALUE | PL_DUAL) && dualOk(a43) && r.entries.find((e) => e.src === 44).mode === (MAP_VALUE | PL_DUAL) &&
-       r.entries.find((e) => e.src === 43).mode === MAP_VALUE, "PL: +VOL on the EQ's pedal, then on the delay's: one two-job pedal a preset");
-    r = await ed.presetPut(slot, { ...r.entries.find((e) => e.src === 44), mode: MAP_VALUE });
-    ok(r.rc === 0 && r.entries.find((e) => e.src === 44).mode === MAP_VALUE && r.entries.find((e) => e.src === 44).dst === ccParam(dly, 2),
-       "PL: +VOL taken off again, the pedal kept on its setting");
-    await ed.presetForget(slot, 43); pl = await ed.presetForget(slot, 44);
-    // where the editor begins a learned pedal with two jobs: the catalogue's own names, as dualDefault reads them
-    const sfx = cat.blocks[B_SFX], pit = cat.blocks[B_PITCH];
-    const wah = sfx.types.find((t) => t.name === "WAH"), aw = sfx.types.find((t) => t.name === "AUTO WAH"), wh = pit.types.find((t) => t.name === "WHAMMY");
-    ok(cat.blocks[B_GATE].label === "GT" && sfx.label === "SFX" && pit.label === "PIT" && wah && aw && wh &&
-       wah.params[0].name === "PEDAL" && aw.params[3].name === "CENTER" && wh.params[3].name === "PEDAL" &&
-       dualDefault(B_SFX, wah.name, 0) && dualDefault(B_SFX, aw.name, 3) && dualDefault(B_PITCH, wh.name, 3) && !dualDefault(B_SFX, wah.name, 1),
-       "a pedal learned on WAH's PEDAL, AUTO WAH's CENTER or WHAMMY's PEDAL begins with two jobs, as on the pedal (the catalogue's names)");
-  }
-  pl = await ed.presetForget(slot, 33);
-  ok(pl.rc === 0 && pl.entries.length === 1 && pl.used === 1 && pl.entries[0].src === 32, "PL: CC 33 forgotten");
-  {   // the 64 places, all the presets together
-    const room = (slot + 20) % 52, rows = [];
-    for (let b = 0; b < 12; b++) for (let k = 0; k < 5; k++) if (!(b === B_GATE && k >= 3 && ed.hasInputPerPreset)) rows.push(ccParam(b, k));   // (53: GT's
-    // GTR TONE + PICKUP and INPUT take no controller)
-    for (let b = 0; b < 12; b++) rows.push(8 + b);
-    let r = null;
-    for (let i = 0; i < PRESET_MAP_N - 1; i++) r = await ed.presetPut(room, { src: 60 + i, dst: rows[i], mode: rows[i] < 20 ? MAP_PRESS : MAP_VALUE, lo: 0, hi: 100, clo: 0, chi: 127 });
-    const full = await ed.presetPut(room, { src: 124, dst: rows[PRESET_MAP_N], mode: MAP_PRESS, lo: 0, hi: 100, clo: 0, chi: 127 });
-    ok(r.rc === 0 && r.used === PRESET_MAP_N && full.rc === 3 && full.used === PRESET_MAP_N, "PL: 64 places for all the presets, the 65th refused (rc 3)");
-    for (let i = 0; i < PRESET_MAP_N - 1; i++) r = await ed.presetForget(room, 60 + i);
-    ok(r.rc === 0 && r.used === 1 && !r.entries.length, "PL: forgotten again, one by one");
-  }
+  ok(pl.rc === 1 && pl.used === 0 && !pl.entries.length, "PL (beta 56): a control sent is refused, none kept");
   // SCENE
   const onNow = async () => (await ed.state()).preset.on;
   const maskNow = async () => (await onNow()).reduce((a, v, b) => a | (v ? 1 << b : 0), 0);
@@ -620,9 +520,9 @@ if (FX) {
   s.cc(CC_SCENE0, 127); await sleep(150);
   sc = await ed.scenes();
   ok(sc.cur === 0 && await maskNow() === m0 && pushes > 0, "CC 65 from a controller recalls scene 1, the blocks as they played; the change pushed");
-  s.cc(32, 127); await sleep(80); s.cc(32, 0); await sleep(80);
+  s.cc(CC_SCENE0 + 2, 127); await sleep(150);
   sc = await ed.scenes();
-  ok(sc.cur === 2 && await maskNow() === 1 << dly, "the preset's own CC 32 recalls scene 3");
+  ok(sc.cur === 2 && await maskNow() === 1 << dly, "CC 67 recalls scene 3");
   ed.onState = null;
   ok(await ed.save(slot) === 0, "SAVE: the preset with its scenes");
   sc = await ed.sceneRecall(0);
@@ -666,9 +566,8 @@ if (FX) {
     sc = await ed.scenes();                     // (what SAVE below is compared with)
   }
   ok(await ed.save(other) === 0 && (await ed.state()).slot === other, "SAVE into another slot");
-  const pl2 = await ed.presetMap(other), sc2 = await ed.scenes();
-  ok(pl2.entries.length === 1 && pl2.entries[0].src === 32 && pl2.used === 2 && sc2.saved.set === sc.set && sc2.saved.masks[2] === 1 << dly,
-     "SAVE into another slot takes the preset's own controls and its scenes along");
+  const sc2 = await ed.scenes();
+  ok(sc2.saved.set === sc.set && sc2.saved.masks[2] === 1 << dly, "SAVE into another slot takes its scenes along");
   ok(sc2.saved.names[2] === "CHO" && sc2.saved.names[0] === "A" && !(await ed.state()).dirty, "SAVE keeps the scenes' names (test build 50)");
   if (ed.hasInputPerPreset) ok(sc2.saved.tones && sc2.saved.tones[1] === 2 && sc2.saved.steps && sc2.saved.steps[1] === 5 &&
                                (await ed.state()).preset.p[B_GATE][4] === 14,
@@ -685,9 +584,7 @@ if (FX) {
      "power cycle: GUITAR TONE, PICKUP, PLAY VIEW and the two scene rows are still there");
   ok(m.more.volAt === 1, "power cycle: VOL PEDAL still BEFORE DLY (test build 51)");
   ok((await ed.state()).slot === other, "power cycle: the pedal starts on the slot saved last");
-  pl = await ed.presetMap(other);
   sc = await ed.scenes();
-  ok(pl.entries.length === 1 && pl.entries[0].dst === CC_SCENE0 + 2 && pl.used === 2, "power cycle: the preset's own controls are still there");
   ok(sc.set === sc2.saved.set && sc.masks[2] === 1 << dly && sc.cur === sc2.saved.cur, "power cycle: the preset opens with its scenes, in the scene it was saved in");
   ok(sc.names && sc.names[2] === "CHO" && sc.names[0] === "A" && sc.names[1] === "", "power cycle: the scenes' names are still there (test build 50)");
   await ed.select(slot);

@@ -92,7 +92,7 @@ def main():
             k_bits.extend(int("".join(str(b) for b in stream[q:q + 8]), 2) for q in range(0, len(stream), 8))
             size_in += size
         k_bits.append(0)                                   # (ft_bits reads two bytes: the last glyph's stream ends before it)
-        assert len(k_bits) < 65536
+        assert len(k_bits) * 8 < 65536                   # (ui_text.h ft_box keeps each glyph's place in 16 bits)
         total_in += size_in; total_out += len(k_bits)
         out.append("/* %s: %d chars of %d (no a-z), %d bytes (4 levels, run-length) */" % (name, len(keep), n, len(k_bits)))
         out.append("static const uint8_t %s_adv[%d] = {%s};" % (name, len(k_adv), ", ".join(str(a) for a in k_adv)))

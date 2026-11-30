@@ -27,7 +27,7 @@
  */
 #pragma once
 
-enum { M_CHAIN, M_BLOCK, M_EDIT, M_TUNER, M_SAVE, M_MOVE, M_MIDI, M_LIST, M_DIAG, M_LEARN, M_GUIDE, M_GAIN };
+enum { M_CHAIN, M_BLOCK, M_EDIT, M_TUNER, M_SAVE, M_MOVE, M_MIDI, M_LIST, M_DIAG, M_LEARN, M_GUIDE, M_GAIN, M_SWED };
 #if PX_OWN_FX   /* test build 53: the pages' drawing compiled for size, not speed (the flash was 500 bytes short): they draw a few
                  * times a second at most, and the sound's code is elsewhere (the RAM). The release: as it was */
 #define UI_SMALL __attribute__((minsize, noinline))
@@ -215,6 +215,7 @@ static int ui_dirty(void)              /* the preset differs from what its slot 
         for (uint32_t i = 0; !d && i < PX_SC_N; i++) d = i != px_sc.cur && (px_sc.set >> i & 1u) && px_sc.mask[i] != t->mask[i];
         for (uint32_t i = 0; !d && i < PX_SC_N; i++)
             d = i != px_sc.cur && (sr_saved_flags >> i & 1u) && px_snap_hash(&px_sr.snap[i][0][0]) != sr_saved_h[i];
+        if (!d) d = px_sw_hash() != sr_saved_sw;      /* (beta 56: the scenes' switches) */
         return d;
     }
 #endif
@@ -270,7 +271,7 @@ static void ui_status(const char *s, int kind)
 {
     if (ui_mode == M_TUNER || ui_mode == M_SAVE || ui_mode == M_MIDI || ui_mode == M_LIST || ui_mode == M_DIAG) return;
 #if PX_OWN_FX
-    if (ui_mode == M_LEARN || ui_mode == M_GUIDE || ui_mode == M_GAIN) return;   /* (46: the preset's MIDI table, 48: the guided learn,
+    if (ui_mode == M_LEARN || ui_mode == M_GUIDE || ui_mode == M_GAIN || ui_mode == M_SWED) return;   /* (46: the preset's MIDI table, 48: the guided learn,
                                                             * pages of their own) */
 #endif
     int same = uc.status_kind == kind;
@@ -305,6 +306,9 @@ static void lt_open(void);                             /* (the preset's MIDI tab
 static void lt_draw(uint32_t now);
 static void lt_target(char *t, uint32_t dst);
 static int ui_live(void);                              /* (test build 47: PLAY's own view, below) */
+static void swe_open(void);                            /* (ettorebox beta 56: the SWITCHES page, below) */
+static void swe_draw(void);
+static void sw_exp_text(char *t);
 enum { UL_NONE, UL_DONE, UL_CLEARED, UL_FULL, UL_CANCEL, UL_NOCTL, UL_INSET, UL_FEET, UL_TAP };   /* (test build 53: UL_NOCTL a
                                                        * row with none, UL_INSET the input check's setting; beta 54: UL_FEET, the
                                                        * mode; beta 55: UL_TAP, the tempo a tap set) */
@@ -332,12 +336,11 @@ static int ui_row_nums(uint32_t item, uint32_t *dsw, uint32_t *dval)   /* a row'
     return -1;
 }
 static int ui_learn_nums(uint32_t *dsw, uint32_t *dval) { return ui_row_nums(ui_item, dsw, dval); }   /* the selected row's */
-static int ui_row_cc(uint32_t item)                    /* the control a row has in this preset, -1: none (its tag) */
+static int ui_row_cc(uint32_t item)                    /* the control a row has in this preset, -1: none (its tag). Beta 56: none,
+                                                        * nothing is learned on a row any more (the scenes' switches instead) */
 {
-    uint32_t dsw, dval;
-    if (ui_row_nums(item, &dsw, &dval) < 0) return -1;
-    const int i = px_midi_pl_row(cur_preset, dsw, dval);
-    return i < 0 ? -1 : (int)mid_pl[i].src;
+    (void)item;
+    return -1;
 }
 /* test build 48: the guided learn, a page of its own (46 and 47 asked in the footer, and any control but PUSH ended a pedal's
  * heel and toe with the whole range, saying LEARNED all the same). A step at a time, each saying what to do and with which
@@ -718,13 +721,8 @@ static void ui_learn_hold(uint32_t now)
 }
 static void ui_learn_tick(uint32_t now)               /* every pass: the guided learn's progress; the page's tags */
 {
-    uint32_t sig = cur_preset * 2654435761u;
     ul.now = now;
     ic_tick(now); ig_tick(now);                        /* (test build 53: the input check) */
-    for (uint32_t i = 0; i < PXM_PL_N; i++)            /* (this preset's own changed, or another preset: the page's tags) */
-        if (mid_pl[i].slot == cur_preset) sig = (sig ^ (uint32_t)mid_pl[i].src << 8 ^ mid_pl[i].dst) * 16777619u;
-    if (sig != ul.sig) { ul.sig = sig; if (UI_PAGE) ui_invalidate(); }
-    lg_tick(now);
     if (ul.note && now - ul.note_t >= 2500u) ul.note = UL_NONE;
 }
 static int ui_learn_line(char *t, uint16_t *c)        /* a block page's footer for the learn: 0 none, else *t in *c */
@@ -752,13 +750,7 @@ static int ui_learn_line(char *t, uint16_t *c)        /* a block page's footer f
         *c = GRN; return 1;
     }
     if (!UI_PAGE) return 0;
-    if (ui_item == 0u && px_midi_pl_count(cur_preset)) {   /* (MODEL, in a preset that has some: its table is there) */
-        b_num(t, px_midi_pl_count(cur_preset)); b_str(t, " LEARNED  HOLD FX"); *c = UI_ACC; return 1;
-    }
-    if (ui_learn_nums(&dsw, &dval) >= 0) {
-        const int i = px_midi_pl_row(cur_preset, dsw, dval);
-        if (i >= 0) { ui_src(t, mid_pl[i].src); b_str(t, "  HOLD FX: CLEAR"); *c = UI_ACC; return 1; }
-    }
+    (void)dsw; (void)dval;
     if (ui_gt_row((int)ui_item - 2) == UI_GT_ROWS - 1) { ic_text(t, c, 0, ST_X - 4u); return 1; }   /* (test build 53: INPUT: the
                                                                                                 * check) */
     return 0;
@@ -776,8 +768,12 @@ static void draw_hint(int force)
 #if PX_OWN_FX
     uint32_t note = alert ? 0u : PX_UI_NOTE();
     if (note > PXU_LOST || !UI_NOTE[note][0]) note = 0;
-    char lt[32]; uint16_t lc = UI_DIM; uint32_t lh = 0;   /* (test build 46: the learn's line, and its text in the key) */
-    const int ln = alert ? 0 : ui_learn_line(lt, &lc);
+    char lt[40]; uint16_t lc = UI_DIM; uint32_t lh = 0;   /* (test build 46: the learn's line, and its text in the key) */
+    int ln = alert ? 0 : ui_learn_line(lt, &lc);
+    if (!ln && !alert && !save && h == M_CHAIN && px_live == 1u && ui_live()) {   /* (beta 56: SWITCHES' view: the expression
+                                                        * pedal's job) */
+        lt[0] = 0; b_str(lt, "EXP: "); sw_exp_text(lt); lc = UI_DIM; ln = 1;
+    }
     for (int i = 0; ln && lt[i]; i++) lh = lh * 31u + (uint8_t)lt[i];
     int key = h | alert << 4 | save << 5 | (int)note << 6 | ln << 9 | (int)(lh & 0x7FFFFu) << 10 | scv << 29;
 #else
@@ -851,24 +847,22 @@ static void sc_snap_get(uint32_t n)
 }
 static void ui_scene_recall(uint32_t n)                /* (CC 65 to 68: px_midi_io.h; the footswitches; PUSH on a tile) */
 {
-    uint8_t to[128];
-    uint32_t own = 0xFFFu, a;
-    int k;
-    if (n >= PX_SC_N) return;
-    if (!px_sc_rule) {                                 /* SWITCH WINS: a block with its own switch is left to it */
-        sw_map(to); px_cc_build();
-        for (a = 0; a < 128u + PXM_PL_N; a++)          /* (beta 54: then every row of this preset's own: a footswitch's several) */
-            if ((k = sw_blk(a < 128u ? to[a] : mid_pl[a - 128u].slot == cur_preset ? mid_pl[a - 128u].dst : 0xFFu)) >= 0) own &= ~(1u << k);
-    }
+    if (n >= PX_SC_N) return;                          /* (beta 56: no SWITCH WINS: a scene sets every block's on and off) */
     px_sc.mask[px_sc.cur] = (uint16_t)((px_sc.mask[px_sc.cur] & ~PX_SC_BLOCKS) | sc_now());   /* (the one playing keeps its
                                                      * state; test build 53: and its tone) */
     px_sc.set |= (uint8_t)(1u << px_sc.cur);
     sc_snap_put(px_sc.cur);                            /* (beta 56: and its sound) */
+    const uint32_t was = px_sc.cur;
     px_sc.cur = (uint8_t)n;
-    if (!(px_sc.set >> n & 1u)) { px_sc.mask[n] = (uint16_t)sc_now(); px_sc.set |= (uint8_t)(1u << n); sc_snap_put(n); return; }
-                                                       /* (new: as things are) */
-    for (int b = 0; b < PX_NBLK; b++) if (own >> b & 1u) PRESET.on[b] = (uint8_t)(px_sc.mask[n] >> b & 1u);
+    if (!(px_sc.set >> n & 1u)) {                      /* (new: as things are; beta 56: the switches of the one left) */
+        px_sc.mask[n] = (uint16_t)sc_now(); px_sc.set |= (uint8_t)(1u << n); sc_snap_put(n);
+        memcpy(px_sr.sw[n], px_sr.sw[was], PX_SR_SW);
+        px_sr.flags = (uint8_t)((px_sr.flags & ~(0x10u << n)) | (px_sw_has(was) ? 0x10u << n : 0u));
+        return;
+    }
+    for (int b = 0; b < PX_NBLK; b++) PRESET.on[b] = (uint8_t)(px_sc.mask[n] >> b & 1u);
     sc_snap_get(n);                                    /* (beta 56: its models and settings) */
+    px_midi_dual_sync(cur_preset);                     /* (beta 56: its expression pedal's two jobs) */
 }
 static void sc_fold(void)                              /* (SAVE: the scene playing as it is now) */
 {
@@ -968,7 +962,12 @@ static uint32_t live_list(uint8_t *blk, uint8_t *cc)   /* (blk PX_NBLK + n: scen
     }
     return n;
 }
-static int ui_fs_any(void)                             /* (beta 54) this preset has a footswitch learned: else STOMP is EMPTY */
+static int ui_fs_any(void)                             /* (beta 56) the scene playing has a job for a footswitch: else STOMP is
+                                                        * EMPTY */
+{
+    return px_sw_job(px_sc.cur, 0) != PX_J_NONE || px_sw_job(px_sc.cur, 1) != PX_J_NONE || sw_is_boost(0) || sw_is_boost(1);
+}
+static int ui_fs_any_learned(void)                     /* (beta 54) this preset has a footswitch learned */
 {
     for (uint32_t i = 0; i < PXM_PL_N; i++) if (mid_pl[i].slot == cur_preset && mid_pl[i].src >= PXM_CC_FSL) return 1;
     return 0;
@@ -978,7 +977,66 @@ static int ui_live(void)
     uint8_t b[LV_MAX], c[LV_MAX];
     if (lv_peek && ul.now - lv_peek_t >= LV_PEEK) lv_peek = 0;
     if (!px_live || lv_peek || ui_mode != M_CHAIN) return 0;
-    return px_live == 2u || live_list(b, c) > 0u;      /* (49: SCENES' view always; SWITCHES' where the preset has some) */
+    (void)b; (void)c;
+    return 1;                                          /* (beta 56: both views always: SWITCHES' six tiles say what each does) */
+}
+/* ettorebox beta 56: PLAY's SWITCHES view, the scene playing's switches (px_midi.h px_sr.sw): FOOT L, FOOT R, A-D, three across:
+ * each its job (a block lit while on, its model under; the scene, lit while it plays; TAP and its tempo; the boost, dark red
+ * while on), its switch's letter at the right. The expression pedal's job in the footer. PUSH: the page that sets them */
+static const char *const SW_KEY[PX_SW_N] = {"L", "R", "A", "B", "C", "D"};
+static void lv_tile(uint32_t i, uint32_t x, uint32_t y, uint32_t w, uint32_t k, uint16_t bg, uint16_t fg, const char *l, const char *r,
+                    const char *u);
+static UI_SMALL void draw_sw(int force)
+{
+    if (force || lv_n != 0x200u) {
+        lcd_rect(0, T_Y0 - 2u, 240, F_Y - (T_Y0 - 2u), UI_BG);
+        lv_n = 0x200u;
+        for (uint32_t i = 0; i < LV_MAX; i++) lv_key[i] = ~0u;
+    }
+    for (uint32_t i = 0; i < PX_SW_N; i++) {
+        const uint32_t x = 5u + (i % 3u) * 78u, y = T_Y0 + 2u + (i / 3u) * 50u, j = px_sw_job(px_sc.cur, i);
+        const uint8_t *const s = px_sr.sw[px_sc.cur & 3u] + 3u * i;
+        const uint32_t b = s[0] & 15u;
+        char l[10] = "-", u[14] = "";
+        uint16_t bg = C_OFF, fg = UI_DIM;
+        uint32_t k = (uint32_t)i << 28 | j << 24;
+        if (sw_is_boost(i)) {
+            l[0] = 0; b_str(l, "+"); b_num(l, px_boost_db(cur_preset)); b_str(u, "BOOST");   /* ("+6", BOOST under: the key fits) */
+            bg = px_boost ? RED : C_OFF; fg = px_boost ? BLK : UI_DIM;   /* (lit: bright on the boost's dark red screen) */
+            k = (uint32_t)i << 28 | 0x0F000000u | (uint32_t)px_boost << 8 | px_boost_db(cur_preset);
+        } else if (j == PX_J_ON || j == PX_J_AB) {
+            const int on = PRESET.on[b] != 0, t = PRESET.type[b];
+            char nm[12];
+            const char *tn = px_type_name((int)b, t);
+            const int m = ui_list_n((int)b, t, 0) ? ui_list_of((int)b, PRESET.p[b][0]) : -1;
+            if (m >= 0 && ui_list_name((int)b, m, nm)) tn = nm;
+            l[0] = 0; b_str(l, px_block_label((int)b));
+            u[0] = 0; b_str(u, tn); u[11] = 0;
+            bg = on ? BLK_COL[b] : C_OFF; fg = on ? BLK : ft_mix(BLK_COL[b], C_OFF, 11);
+            k |= b << 20 | (uint32_t)on << 19 | (uint32_t)(t & 255) << 8 | PRESET.p[b][0];
+        } else if (j == PX_J_SCENE) {
+            const uint32_t n = s[1] & 3u, on = px_sc.cur == n;
+            const char *const nm = px_scn[n];
+            px_scene_label(l, n, 1);
+            bg = on ? UI_ACC : C_OFF; fg = on ? BLK : UI_TXT;
+            k |= n << 20 | on << 19 | (uint32_t)((nm[0] + 3 * nm[1] + 7 * nm[2]) & 0xFF);
+        } else if (j == PX_J_TAP) {
+            l[0] = 0; b_str(l, "TAP"); b_num(u, pxt_bpm()); b_str(u, " BPM"); fg = UI_TXT;
+            k |= pxt_bpm();
+        } else if (j == PX_J_NEXT || j == PX_J_PREV) {
+            l[0] = 0; b_str(l, j == PX_J_NEXT ? "NEXT" : "PREV"); b_str(u, "PRESET"); fg = UI_TXT;
+        }
+        lv_tile(i, x, y, 74u, k, bg, fg, l, SW_KEY[i], u);
+    }
+}
+static void sw_exp_text(char *t)                       /* the expression pedal's job in the scene playing, in words */
+{
+    const uint8_t *const e = px_sr.sw[px_sc.cur & 3u] + PX_SW_EXP;
+    const uint32_t j = px_sw_exp_job(px_sc.cur), b = e[0] & 15u, k = e[1] & 7u;
+    if (j == PX_E_NONE) { b_str(t, "NOTHING"); return; }
+    if (j == PX_E_AUTO) { b_str(t, "AUTO (WAH, WHAMMY, VOL)"); return; }
+    b_str(t, px_block_label((int)b)); b_str(t, " "); b_str(t, px_param_name((int)b, PRESET.type[b], (int)k));
+    if (e[1] & PX_E_DUAL) b_str(t, " + VOL");
 }
 static void lv_tile(uint32_t i, uint32_t x, uint32_t y, uint32_t w, uint32_t k, uint16_t bg, uint16_t fg, const char *l, const char *r,
                     const char *u)                     /* (a tile: its label, a number at the right, a line under) */
@@ -994,7 +1052,9 @@ static void lv_tile(uint32_t i, uint32_t x, uint32_t y, uint32_t w, uint32_t k, 
 static UI_SMALL void draw_live(int force)
 {
     uint8_t b[LV_MAX], c[LV_MAX];
-    const uint32_t sv = px_live == 2u, n = sv ? PX_SC_N : live_list(b, c), cols = n <= 4u ? 2u : 3u, w = cols == 2u ? 113u : 74u;
+    if (px_live == 1u) { draw_sw(force); return; }     /* (beta 56: the scene's switches) */
+    const uint32_t sv = 1u, n = PX_SC_N, cols = 2u, w = 113u;   /* (beta 56: SCENES' view; SWITCHES' is draw_sw) */
+    (void)b; (void)c;
     if (force || (n | sv << 8) != lv_n) {              /* (another layout: the area cleared, every tile drawn) */
         lcd_rect(0, T_Y0 - 2u, 240, F_Y - (T_Y0 - 2u), UI_BG);
         lv_n = n | sv << 8;
@@ -1012,12 +1072,10 @@ static UI_SMALL void draw_live(int force)
         }
         if (sv || b[i] >= PX_NBLK) {                   /* test build 49: a scene, lit while it plays; its switch's number */
             const uint32_t sn = sv ? i : b[i] - PX_NBLK, on = px_sc.cur == sn, sel = sv && sn == sc_sel;
-            const int e = px_midi_pl_row(cur_preset, PXM_CC_SCENE0 + sn, 0xFFu);
             const char *const nm = px_scn[sn];
             px_scene_label(l, sn, cols != 2u);          /* (its name; else "SCENE 2", "SC 2" three across) */
-            if (!sv || e >= 0) ui_src(u, sv ? mid_pl[e].src : c[i]);
-            lv_tile(i, x, y, w, 0x80000000u | sn << 24 | on << 23 | sel << 22 | (uint32_t)((nm[0] + 3 * nm[1] + 7 * nm[2]) & 0xFF) << 8 |
-                    (uint32_t)(e >= 0 ? mid_pl[e].src : 255),
+            b_str(u, "HOLD "); b_str(u, SW_KEY[PX_SW_A + (sn & 3u)]);   /* (beta 56: the Chocolate's button that recalls it) */
+            lv_tile(i, x, y, w, 0x80000000u | sn << 24 | on << 23 | sel << 22 | (uint32_t)((nm[0] + 3 * nm[1] + 7 * nm[2]) & 0xFF) << 8,
                     on ? UI_ACC : C_OFF, on ? BLK : UI_TXT, l, r, u);
             if (sv) {                                  /* (the knob's: a ring) */
                 const uint16_t rc = sel ? WHT : UI_BG;
@@ -1312,12 +1370,13 @@ static void draw_edit(int force)
  * engine is told the block here too, whatever changed it (a learn, a clear, the editor) */
 #define EXL_X 236u
 #define EXL_W 4u
-static int ui_exp_job(void) { const int b = px_midi_pl_dual(cur_preset); return b < 0 ? -1 : PRESET.on[b] ? 1 : 0; }
+static int ui_exp_job(void) { const int b = px_sw_dual(px_sc.cur); return b < 0 ? -1 : PRESET.on[b] ? 1 : 0; }   /* (beta 56: the
+                                                        * scene's two-job pedal) */
 static void draw_exl(int scr)
 {
     static int was = -1, wscr = -1, wb = -2;
     static uint32_t gen;
-    const int b = px_midi_pl_dual(cur_preset), j = ui_exp_job();
+    const int b = px_sw_dual(px_sc.cur), j = ui_exp_job();
     if (b != wb) { wb = b; px_midi_dual_sync(cur_preset); }
     if (j == was && scr == wscr && gen == lcd_gen) return;
     const uint32_t y0 = scr ? E_BAND + 4u : S_H + 4u, y1 = F_Y - 4u;
@@ -1333,9 +1392,8 @@ static UI_SMALL void ui_render(void)   /* (beta 55: for size, as the pages it dr
     if (ui_mode == M_MIDI) { midi_draw(); return; }
     if (ui_mode == M_LIST) { list_draw(); return; }
 #if PX_OWN_FX
-    if (ui_mode == M_LEARN) { lt_draw(ul.now); return; }
-    if (ui_mode == M_GUIDE) { lg_draw(); return; }
     if (ui_mode == M_GAIN) { ig_draw(); return; }     /* (test build 53) */
+    if (ui_mode == M_SWED) { swe_draw(); return; }    /* (ettorebox beta 56) */
 #endif
     int scr = UI_PAGE ? 1 : 0;
 #if PX_OWN_FX
@@ -1512,7 +1570,6 @@ static void save_confirm(void)
     if (sv_dest == SV_FACTORY) { rc = st_reset(cur_preset); }
     else {
 #if PX_OWN_FX
-        if (sv_dest != cur_preset) (void)px_midi_pl_copy(cur_preset, sv_dest);   /* (test build 46: its learned controls go with it) */
         sc_fold(); px_sc_tab[sv_dest] = px_sc;          /* (test build 49: its scenes, the one playing as it is) */
         px_si_put(sv_dest, px_si);                      /* (test build 53: and their INPUT steps) */
 #endif
@@ -1553,7 +1610,9 @@ static void save_confirm(void)
  * scrolls with the selected one, a bar at the right edge saying where. USB RETURN's knob moves the return along this preset's
  * chain: INPUT, before each block after the first, OUTPUT */
 #if PX_OWN_FX
-enum { MI_CHAN, MI_SEND, MI_CLOCK, MI_EACH, MI_LIVE, MI_SCRULE, MI_SCFEET, MI_VOLAT,
+enum { MI_CHAN, MI_SEND, MI_CLOCK, MI_EACH, MI_LIVE, MI_SCFEET, MI_VOLAT,   /* (beta 56: no SCENE+SWITCH, nothing is learned) */
+       MI_CHOCA, MI_CHOCB, MI_CHOCC, MI_CHOCD, MI_EXPCC, MI_EXPLO, MI_EXPHI,   /* (beta 56: the controller: the Chocolate's A-D,
+                                                   * the expression pedal's number and travel, px_midi.h px_g6) */
        MI_BSW, MI_BKEEP, MI_BDB,                 /* (ettorebox beta 56: the boost's switch, whether it stays, this preset's) */
        MI_INPUT, MI_INZ, MI_PICKUP,
        MI_EQB, MI_EQM, MI_EQF, MI_EQW, MI_EQT,   /* (ettorebox beta 53: the EQ, px_midi.h px_eq's order) */
@@ -1637,7 +1696,6 @@ static UI_SMALL void midi_draw(void)
                  (uint32_t)mid_last[0] << 13 | (uint32_t)mid_last[1] << 16 | (uint32_t)mid_last[2] << 23 | (uint32_t)mi_ua << 31;
     h ^= (uint32_t)mid_c1_off * 0x27D4EB2Fu;
 #if PX_OWN_FX
-    for (uint32_t i = 0; i < PXM_MAP_N; i++) h ^= ((uint32_t)mid_map[i].src << 16 | (uint32_t)mid_map[i].dst << 8 | mid_map[i].mode) * (0x9E3779B1u + i);
     h ^= (uint32_t)px_set_pack() * 0x85EBCA6Bu;
     h ^= ((uint32_t)px_usb_foot << 4 | px_uh.st) * 0xC2B2AE35u;   /* (test build 41: the row, and what the host sees) */
     h ^= (uint32_t)px_out_mode * 0x165667B1u;        /* (test build 42: OUTPUT) */
@@ -1662,7 +1720,8 @@ static UI_SMALL void midi_draw(void)
     mi_shown_hash = h;
 #if PX_OWN_FX   /* (beta 55: the clock sets the tempo, which the note values follow) */
     static const char *const NAME[MI_ROWS] = {"CHANNEL", "SEND", "CLOCK > TEMPO",
-                                              "SWITCH", "PLAY VIEW", "SCENE+SWITCH", "SCENE FOOTSW", "VOL PEDAL",
+                                              "SWITCH", "PLAY VIEW", "SCENE FOOTSW", "VOL PEDAL",
+                                              "CHOC A", "CHOC B", "CHOC C", "CHOC D", "EXP CC", "EXP HEEL", "EXP TOE",
                                               "BOOST SWITCH", "BOOST STAYS", "BOOST HERE", "INPUT", "GUITAR TONE",
                                               "PICKUP", "EQ BASS", "EQ MID", "EQ MID FREQ", "EQ MID WIDTH", "EQ TREBLE",
                                               "TAILS", "BT POWER", "OUTPUT", "USB PORT",
@@ -1702,15 +1761,22 @@ static UI_SMALL void midi_draw(void)
     {   /* test build 46: GUITAR TONE, the pickup's load (px_audio.h a_inz_apply), by its sound (47), and the pickup it assumes */
         static const char *const PU[3] = {"SINGLE", "HUMBUCK", "P90"};
         static const char *const LV[3] = {"CHAIN", "SWITCHES", "SCENES"};
-        v[MI_INZ][0] = v[MI_PICKUP][0] = v[MI_LIVE][0] = v[MI_SCRULE][0] = v[MI_SCFEET][0] = 0;
+        v[MI_INZ][0] = v[MI_PICKUP][0] = v[MI_LIVE][0] = v[MI_SCFEET][0] = 0;
         b_str(v[MI_INZ], PX_INZ_NAME[px_inz < PX_INZ_N ? px_inz : 0]);
         b_str(v[MI_PICKUP], PU[px_pickup <= 2u ? px_pickup : 0]);
         b_str(v[MI_LIVE], LV[px_live < 3u ? px_live : 0]);   /* (test build 47; 49: SCENES) */
-        b_str(v[MI_SCRULE], px_sc_rule ? "SCENE WINS" : "SWITCH WINS");   /* (test build 49) */
         b_str(v[MI_SCFEET], px_sc_feet ? "PRESETS" : "SCENES");
         v[MI_VOLAT][0] = 0;
         b_str(v[MI_VOLAT], px_vol_at ? "BEFORE DLY" : "AT INPUT");   /* (test build 51: the expression pedal's volume) */
     }
+    for (uint32_t k = 0; k < 5u; k++) {                /* ettorebox beta 56: the controller's numbers, "CC 1" or OFF */
+        const uint32_t c = k < 4u ? px_g6.choc[k] : px_g6.exp_cc;
+        char *const t = v[MI_CHOCA + k];
+        t[0] = 0;
+        if (c <= 127u) { b_str(t, "CC "); b_num(t, c); } else b_str(t, "OFF");
+    }
+    v[MI_EXPLO][0] = v[MI_EXPHI][0] = 0;
+    b_num(v[MI_EXPLO], px_g6.exp_lo); b_num(v[MI_EXPHI], px_g6.exp_hi);   /* (what it sends at the heel and at the toe) */
     {   /* ettorebox beta 56: the boost's switch, whether it stays from one preset to the next, this preset's amount */
         static const char *const BSW[7] = {"NONE", "FOOT L", "FOOT R", "CHOC A", "CHOC B", "CHOC C", "CHOC D"};
         v[MI_BSW][0] = v[MI_BKEEP][0] = v[MI_BDB][0] = 0;
@@ -1770,7 +1836,6 @@ static UI_SMALL void midi_draw(void)
 #if PX_OWN_FX
     {
         char u[48]; u[0] = 0;
-        const uint32_t nl = px_midi_map_count();
         uint16_t col = mid_usb_up ? GRN : UI_DIM;
         if (px_usb_foot) {               /* test build 41: the port is the footswitch's host: what it sees (STARTING: not yet) */
             static const char *const UST[PXU_LOST + 1] = {"STARTING", "NOTHING ATTACHED", "NO MIDI INTERFACE", "LOW SPEED DEVICE",
@@ -1778,21 +1843,11 @@ static UI_SMALL void midi_draw(void)
             const uint32_t s = px_uh.st <= PXU_LOST ? px_uh.st : PXU_OFF;
             b_str(u, "FOOTSW: "); b_str(u, UST[s]);
             col = s == PXU_OK ? GRN : s <= PXU_WAIT ? UI_ACC : RED;
-            if (nl) {                    /* (when it fits) */
-                char k[16]; k[0] = 0;
-                b_str(k, "  LEARNED "); b_num(k, nl);
-                if (ft_width(&FT_SM, u) + ft_width(&FT_SM, k) <= 236u) b_str(u, k);
-            }
         } else {
             b_str(u, mid_usb_up ? "USB: HOST CONNECTED" : "USB: NO HOST");
 #if OP_UAUDIO
             if (ust) b_str(u, ust == 5u ? "  REC + PLAY" : ust == 1u ? "  REC" : "  PLAY");   /* (test build 43: the streams open) */
 #endif
-            if (nl) {
-                char k[16]; k[0] = 0;
-                b_str(k, "  LEARNED "); b_num(k, nl);
-                if (ft_width(&FT_SM, u) + ft_width(&FT_SM, k) <= 236u) b_str(u, k);
-            }
         }
         ft_box(0, 162, 240, u, &FT_SM, col, UI_BG, 1);
     }
@@ -1803,6 +1858,11 @@ static UI_SMALL void midi_draw(void)
     char l[40]; l[0] = 0;                              /* (test build 53: the input check's line is longer) */
     uint16_t lc = UI_TXT;
     if (mi_row == MI_INPUT) ic_text(l, &lc, 1, 236u); /* (INPUT selected: the check, for the presets on SETTINGS) */
+    else if (mi_row >= MI_CHOCA && mi_row <= MI_EXPHI) {   /* (beta 56: the controller's rows: what holding FX takes) */
+        lc = UI_ACC;
+        if (mid_last[0] != PXM_CC) b_str(l, "PRESS IT, THEN HOLD FX");
+        else { b_str(l, "HOLD FX TAKES CC "); b_num(l, mid_last[1]); if (mi_row >= MI_EXPLO) { b_str(l, " = "); b_num(l, mid_last[2]); } }
+    }
     else
 #else
     char l[24]; l[0] = 0;
@@ -1834,6 +1894,30 @@ static void midi_frame_back(void)                     /* (test build 53: back fr
     ft_box(0, F_Y + 3u, 240, "KNOB: SET   PUSH: NEXT   HOME: OK", &FT_SM, UI_DIM, UI_PANEL, 1);
 }
 #endif
+#if PX_OWN_FX
+static uint8_t mi_cc_step(uint8_t c, int dd)          /* (beta 56: a controller's number by the knob: OFF, 0..125; 126 and 127 are
+                                                        * the footswitches') */
+{
+    const uint32_t i = c <= 125u ? c + 1u : 0u, n = (i + (dd > 0 ? 1u : 126u)) % 127u;
+    return n ? (uint8_t)(n - 1u) : 0xFFu;
+}
+static uint8_t mi_travel_step(uint8_t x, uint8_t other, int dd)   /* (the pedal's heel or toe: 0..127, never the other's) */
+{
+    int v = (int)x + (dd > 0 ? 1 : -1);
+    if (v == (int)other) v += dd > 0 ? 1 : -1;
+    return v >= 0 && v <= 127 ? (uint8_t)v : x;
+}
+static void mi_take(void)                              /* (beta 56: hold FX on a controller's row: the last message's number, or
+                                                        * the pedal's value) */
+{
+    const uint8_t c = mid_last[1], v = mid_last[2];
+    if (mid_last[0] != PXM_CC || c > 125u) return;
+    if (mi_row >= MI_CHOCA && mi_row <= MI_CHOCD) px_g6.choc[mi_row - MI_CHOCA] = c;
+    else if (mi_row == MI_EXPCC) px_g6.exp_cc = c;
+    else if (mi_row == MI_EXPLO && c == px_g6.exp_cc && v != px_g6.exp_hi) px_g6.exp_lo = v;
+    else if (mi_row == MI_EXPHI && c == px_g6.exp_cc && v != px_g6.exp_lo) px_g6.exp_hi = v;
+}
+#endif
 static void midi_close(void)
 {
     ui_mode = M_CHAIN; ui_item = 0;
@@ -1861,9 +1945,14 @@ static void midi_knob(int dd)
     else if (mi_row == MI_INZ) { px_inz_step(dd); a_inz_apply(); }   /* heard at once */
     else if (mi_row == MI_LIVE) px_live = (uint8_t)((px_live + (dd > 0 ? 1u : 2u)) % 3u);   /* (47: PLAY VIEW, at once, saved on
                                                        * leaving; 49: of three) */
-    else if (mi_row == MI_SCRULE) px_sc_rule ^= 1u;   /* (test build 49) */
     else if (mi_row == MI_SCFEET) px_sc_feet ^= 1u;
     else if (mi_row == MI_VOLAT) { px_vol_at ^= 1u; PX_EXP_PLACE(px_vol_at); }   /* (test build 51: heard at once, saved on leaving) */
+    else if (mi_row >= MI_CHOCA && mi_row <= MI_EXPCC) {   /* (beta 56: 0..125 or OFF; saved on leaving) */
+        uint8_t *const c = mi_row == MI_EXPCC ? &px_g6.exp_cc : &px_g6.choc[mi_row - MI_CHOCA];
+        *c = mi_cc_step(*c, dd);
+    }
+    else if (mi_row == MI_EXPLO) px_g6.exp_lo = mi_travel_step(px_g6.exp_lo, px_g6.exp_hi, dd);
+    else if (mi_row == MI_EXPHI) px_g6.exp_hi = mi_travel_step(px_g6.exp_hi, px_g6.exp_lo, dd);
     else if (mi_row == MI_BSW) px_g6.boost_sw = (uint8_t)((px_g6.boost_sw + (dd > 0 ? 1u : 6u)) % 7u);   /* (beta 56: saved on leaving) */
     else if (mi_row == MI_BKEEP) px_g6.flags ^= PX_G6_KEEP;
     else if (mi_row == MI_BDB && cur_preset < 52u) {   /* (this preset's boost, heard at once if it is on) */
@@ -1887,10 +1976,170 @@ static void midi_knob(int dd)
 }
 static void midi_push(void) { if (++mi_row >= MI_ROWS) midi_close(); }
 
+#if PX_OWN_FX
+/* ===================================================== SWITCHES page (ettorebox beta 56) ======== */
+/* PUSH in PLAY's SWITCHES view: what each switch does in the scene playing (px_midi.h px_sr.sw), and the expression pedal. KNOB
+ * picks a row; PUSH sets it: the knob steps its job (nothing, a block ON/OFF, a block's two MODELS in turn, SCENE 1-4, TAP,
+ * NEXT and PREV preset; the pedal: AUTO, nothing, a block's setting), PUSH goes on to its parts (the two models; the heel, the
+ * toe, the two jobs) and back to the rows; HOME: back to the rows, then PLAY. The preset is EDITED: SAVE keeps them. The boost's
+ * switch (SETTINGS) shows BOOST and keeps its own */
+#define SWE_ROWS (PX_SW_N + 1u)
+#define SWJ_N 32u                                      /* the switches' list: nothing, 12 ON/OFF, 12 MODELS, 4 SCENE, TAP, NEXT, PREV */
+static struct { uint8_t row, part, open; } swe;
+static uint32_t swe_shown;
+static const char *const SWE_NAME[SWE_ROWS] = {"FOOT L", "FOOT R", "CHOC A", "CHOC B", "CHOC C", "CHOC D", "EXP"};
+static uint32_t swj_at(const uint8_t *s)               /* a switch's job, as its place in the list */
+{
+    const uint32_t j = s[0] >> 4, b = s[0] & 15u;
+    return j == PX_J_ON ? 1u + b : j == PX_J_AB ? 13u + b : j == PX_J_SCENE ? 25u + (s[1] & 3u) :
+           j == PX_J_TAP ? 29u : j == PX_J_NEXT ? 30u : j == PX_J_PREV ? 31u : 0u;
+}
+static void swj_set(uint8_t *s, uint32_t x)            /* the list's place x as a switch's job (two models: this one and the next) */
+{
+    s[1] = s[2] = 0;
+    if (!x) s[0] = 0;
+    else if (x <= 12u) s[0] = (uint8_t)(PX_J_ON << 4 | (x - 1u));
+    else if (x <= 24u) {
+        const uint32_t b = x - 13u, n = (uint32_t)px_ntypes((int)b), t = PRESET.type[b] % n;
+        s[0] = (uint8_t)(PX_J_AB << 4 | b); s[1] = (uint8_t)t; s[2] = (uint8_t)((t + 1u) % n);
+    } else if (x <= 28u) { s[0] = (uint8_t)(PX_J_SCENE << 4); s[1] = (uint8_t)(x - 25u); }
+    else s[0] = (uint8_t)((x == 29u ? PX_J_TAP : x == 30u ? PX_J_NEXT : PX_J_PREV) << 4);
+}
+static uint32_t swx_n(void)                            /* the pedal's list: AUTO, nothing, then each block's settings (not the GT's) */
+{
+    uint32_t n = 2u;
+    for (int b = 1; b < PX_NBLK; b++) n += (uint32_t)px_nparams(b, PRESET.type[b]);
+    return n;
+}
+static uint32_t swx_at(const uint8_t *e)
+{
+    const uint32_t j = px_sw_exp_job(px_sc.cur), b = e[0] & 15u, k = e[1] & 7u;
+    uint32_t x = 2u;
+    if (j != PX_E_SET) return j == PX_E_NONE ? 1u : 0u;
+    for (uint32_t c = 1; c < b; c++) x += (uint32_t)px_nparams((int)c, PRESET.type[c]);
+    return k < (uint32_t)px_nparams((int)b, PRESET.type[b]) ? x + k : 0u;
+}
+static void swx_set(uint8_t *e, uint32_t x)
+{
+    if (x < 2u) { e[0] = (uint8_t)((x ? PX_E_NONE : PX_E_AUTO) << 4); return; }
+    x -= 2u;
+    for (int b = 1; b < PX_NBLK; b++) {
+        const uint32_t np = (uint32_t)px_nparams(b, PRESET.type[b]);
+        if (x < np) {
+            e[0] = (uint8_t)(PX_E_SET << 4 | (uint32_t)b); e[1] = (uint8_t)((e[1] & PX_E_DUAL) | x);
+            if (e[2] > 100u) e[2] = 0;
+            if (e[3] > 100u) e[3] = 100u;
+            return;
+        }
+        x -= np;
+    }
+}
+static uint32_t swe_parts(void)                        /* the row's job: how many parts after it */
+{
+    if (swe.row < PX_SW_N) return px_sw_job(px_sc.cur, swe.row) == PX_J_AB ? 2u : 0u;
+    return px_sw_exp_job(px_sc.cur) == PX_E_SET ? 3u : 0u;
+}
+static void swe_text(uint32_t r, char *t)              /* row r's job (the part being set, while one is) */
+{
+    const uint8_t *const s = px_sr.sw[px_sc.cur & 3u] + 3u * r;
+    const uint32_t b = s[0] & 15u, part = swe.open && swe.row == r ? swe.part : 0u;
+    t[0] = 0;
+    if (r == PX_SW_N) {
+        const uint8_t *const e = px_sr.sw[px_sc.cur & 3u] + PX_SW_EXP;
+        if (part == 1u) { b_str(t, "HEEL "); b_num(t, e[2]); }
+        else if (part == 2u) { b_str(t, "TOE "); b_num(t, e[3]); }
+        else if (part == 3u) b_str(t, (e[1] & PX_E_DUAL) ? "OFF: VOLUME" : "OFF: NOTHING");
+        else sw_exp_text(t);
+        return;
+    }
+    if (sw_is_boost(r)) { b_str(t, "BOOST"); return; }
+    switch (px_sw_job(px_sc.cur, r)) {
+    case PX_J_ON: b_str(t, px_block_label((int)b)); b_str(t, " ON/OFF"); break;
+    case PX_J_AB:
+        b_str(t, px_block_label((int)b)); b_str(t, part ? (part == 1u ? " A " : " B ") : " A/B");
+        if (part) b_str(t, px_type_name((int)b, s[part]));
+        break;
+    case PX_J_SCENE: { char l[10]; px_scene_label(l, s[1] & 3u, 0); b_str(t, l); break; }
+    case PX_J_TAP: b_str(t, "TAP"); break;
+    case PX_J_NEXT: b_str(t, "NEXT PRESET"); break;
+    case PX_J_PREV: b_str(t, "PREV PRESET"); break;
+    default: b_str(t, "-"); break;
+    }
+}
+static void swe_open(void)
+{
+    if (!px_sw_has(px_sc.cur)) px_sw_clear(px_sc.cur);   /* (the scene's own, from now on) */
+    ui_mode = M_SWED; swe.row = 0; swe.part = 0; swe.open = 0; swe_shown = ~0u;
+    lcd_rect(0, 0, 240, 240, UI_BG);
+    lcd_rect(0, 0, 240, 4, UI_ACC); lcd_rect(0, 27, 240, 3, UI_ACC); lcd_rect(0, 4, 8, 23, UI_ACC);
+    lcd_rect(0, F_Y, 240, 240u - F_Y, UI_PANEL);
+}
+static void swe_close(void)
+{
+    ui_mode = M_CHAIN; ui_item = 0;
+    lcd_rect(0, 0, 240, 240, UI_BG);
+    uc.screen = -1;
+    ui_invalidate();
+}
+static UI_SMALL void swe_draw(void)
+{
+    uint32_t h = (uint32_t)swe.row | (uint32_t)swe.part << 4 | (uint32_t)swe.open << 7 | px_sc.cur << 8 | (uint32_t)px_g6.boost_sw << 12;
+    h ^= px_sw_hash() * 0x9E3779B1u;
+    for (int b = 0; b < PX_NBLK; b++) h = (h ^ PRESET.type[b]) * 16777619u;
+    if (h == swe_shown) return;
+    swe_shown = h;
+    {
+        char t[24] = "SWITCHES  ";
+        px_scene_label(t + 10, px_sc.cur, 0);
+        ft_box(8, 4, 232, t, &FT_MD, BLK, UI_ACC, 0);
+    }
+    for (uint32_t r = 0; r < SWE_ROWS; r++) {
+        const uint32_t y = 36u + r * 22u, sel = r == swe.row;
+        const uint16_t bg = sel ? (swe.open ? UI_ACC : C_CARD) : UI_BG, fg = sel && swe.open ? BLK : sel ? UI_TXT : UI_DIM;
+        char t[28];
+        swe_text(r, t);
+        lcd_rect(0, y, 240, 21, bg);
+        lcd_rect(0, y + 21u, 240, 1, UI_BG);
+        ft_box(8, y + 3u, 64, SWE_NAME[r], &FT_SM, fg, bg, 0);
+        ft_box(72, y + 3u, 162, t, &FT_SM, sel ? fg : UI_TXT, bg, 2);
+    }
+    lcd_rect(0, 36u + SWE_ROWS * 22u, 240, F_Y - (36u + SWE_ROWS * 22u), UI_BG);
+    ft_box(0, F_Y + 3u, 240, swe.open ? "KNOB: SET   PUSH: NEXT   HOME: BACK" : "KNOB: ROW   PUSH: SET   HOME: OK",
+           &FT_SM, UI_DIM, UI_PANEL, 1);
+}
+static void swe_knob(int dd)
+{
+    uint8_t *const s = px_sr.sw[px_sc.cur & 3u];
+    if (!swe.open) { swe.row = (uint8_t)((swe.row + (dd > 0 ? 1u : SWE_ROWS - 1u)) % SWE_ROWS); return; }
+    if (swe.row < PX_SW_N) {
+        uint8_t *const w = s + 3u * swe.row;
+        if (!swe.part) swj_set(w, (swj_at(w) + (dd > 0 ? 1u : SWJ_N - 1u)) % SWJ_N);
+        else {                                         /* (a model of the two: the block's in turn) */
+            const uint32_t b = w[0] & 15u, n = (uint32_t)px_ntypes((int)b);
+            w[swe.part] = (uint8_t)((w[swe.part] + (dd > 0 ? 1u : n - 1u)) % n);
+        }
+        return;
+    }
+    {
+        uint8_t *const e = s + PX_SW_EXP;
+        const uint32_t n = swx_n();
+        if (!swe.part) swx_set(e, (swx_at(e) + (dd > 0 ? 1u : n - 1u)) % n);
+        else if (swe.part == 3u) e[1] ^= PX_E_DUAL;
+        else {
+            const int v = (int)e[swe.part + 1u] + (dd > 0 ? 1 : -1);
+            e[swe.part + 1u] = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
+        }
+        px_midi_dual_sync(cur_preset);
+    }
+}
+#endif
 /* v42: one unsaved edit survives a preset change by foot or from the list: stepping away keeps it, coming back to its slot
  * gives it back (still EDITED). An edit elsewhere takes its place; it is dropped if its slot was saved over meanwhile. */
 static px_preset_t ui_kept;
 static uint32_t ui_kept_slot = ~0u, ui_kept_sum;     /* (the sum of what the slot held when the edit was kept) */
+#if PX_OWN_FX
+static uint8_t ui_kept_sc;                           /* (beta 56: the scene it was made in: the sound is that scene's) */
+#endif
 static uint32_t ui_sum(const px_preset_t *p)
 {
     const uint8_t *b = (const uint8_t *)p;
@@ -1900,11 +2149,21 @@ static uint32_t ui_sum(const px_preset_t *p)
 }
 static void ui_goto(uint32_t n)
 {
-    if (ui_dirty()) { ui_kept = PRESET; ui_kept_slot = cur_preset; ui_kept_sum = ui_sum(&ui_ref); }
+    if (ui_dirty()) {
+        ui_kept = PRESET; ui_kept_slot = cur_preset; ui_kept_sum = ui_sum(&ui_ref);
+#if PX_OWN_FX
+        ui_kept_sc = px_sc.cur;
+#endif
+    }
     cur_preset = n;
     load_preset(n);
     if (ui_kept_slot == n) {
-        if (ui_sum(&PRESET) == ui_kept_sum) PRESET = ui_kept;
+        if (ui_sum(&PRESET) == ui_kept_sum) {
+            PRESET = ui_kept;
+#if PX_OWN_FX
+            if (px_sc.set >> ui_kept_sc & 1u) { px_sc.cur = ui_kept_sc; px_midi_dual_sync(n); }
+#endif
+        }
         ui_kept_slot = ~0u;
     }
 }
@@ -2382,31 +2641,39 @@ static struct {
     uint8_t fs_tog, feet, sc_back;     /* (beta 54: it switched its STOMP blocks, fs_on as they were; both down, the mode or the
                                         * tuner to come; the scene a footswitch's scene goes back to) */
     uint8_t fs_bst;                    /* (beta 56: it is the boost's switch and switched the boost) */
+    uint8_t fs_tb, fs_tt;              /* (beta 56: the block whose model it turned, 0xFF none, and its model before) */
     uint16_t fs_on;
 #endif
 } ug = {.fs = -1};
 #if PX_OWN_FX
-/* ettorebox beta 54: STOMP, the footswitches in SWITCHES' view: each one switches its own rows in this preset (px_midi.h
- * PXM_CC_FSL / FSR, learned as a controller's switch is): its blocks together, all on if the first is off, else all off; a
- * scene: to it, and back to the one before at the next press. 0: none here, it steps the presets as in CHAIN's view */
-static int ui_stomp(uint32_t src)
+/* ettorebox beta 56: switch i's job in the scene playing (px_midi.h px_sr.sw): FOOT L and FOOT R in SWITCHES' view (ui_stomp),
+ * the Chocolate's A-D at a tap (px_midi_io.h). A block on or off; a block's two models in turn; a scene; a tap of the tempo; the
+ * next or the previous preset */
+static void ui_sw_do(uint32_t i, uint32_t ms)
 {
-    int to = -1, k;
-    uint32_t i, n = 0;
-    px_cc_build();
-    ug.fs_on = (uint16_t)sc_now(); ug.fs_sc = (uint8_t)(1u + px_sc.cur);   /* (both footswitches take it all back) */
-    for (i = 0; i < PXM_PL_N; i++) {
-        const px_pl_t *e = &mid_pl[i];
-        const uint32_t s = e->dst - PXM_CC_SCENE0, at = px_sc.cur;
-        if (e->slot != cur_preset || e->src != src) continue;
-        n++;
-        if (s < PX_SC_N) { ui_scene_recall(at == s ? ug.sc_back : s); ug.sc_back = (uint8_t)at; sc_sel = px_sc.cur; }
-        else if (e->dst == PXM_CC_TAP) px_midi_tap(PXM_MS());   /* (beta 55: learned on TIME or RATE: a tap of the tempo, on
-                                                                  * MIDI's clock, px_midi.h PXM_MS) */
-        else if ((k = sw_blk(e->dst)) >= 0) { if (to < 0) to = !PRESET.on[k]; PRESET.on[k] = (uint8_t)to; }
+    const uint8_t *const s = px_sr.sw[px_sc.cur & 3u] + 3u * i;
+    const uint32_t b = s[0] & 15u;
+    switch (px_sw_job(px_sc.cur, i)) {
+    case PX_J_ON: PRESET.on[b] = (uint8_t)!PRESET.on[b]; break;
+    case PX_J_AB: PRESET.type[b] = PRESET.type[b] == s[1] ? s[2] : s[1]; break;
+    case PX_J_SCENE: ui_scene_recall(s[1] & 3u); sc_sel = px_sc.cur; break;
+    case PX_J_TAP: px_midi_tap(ms); break;
+    case PX_J_NEXT: ui_preset_step(1); break;
+    case PX_J_PREV: ui_preset_step(-1); break;
+    default: break;
     }
-    ug.fs_tog = (uint8_t)(n != 0);
-    return n != 0;
+}
+/* ettorebox beta 54: STOMP, the footswitches in SWITCHES' view; beta 56: each does its job in the scene playing (i: FOOT L 0, FOOT
+ * R 1). 0: none, it steps the presets as in CHAIN's view */
+static int ui_stomp(uint32_t i)
+{
+    const uint32_t j = px_sw_job(px_sc.cur, i), b = px_sr.sw[px_sc.cur & 3u][3u * i] & 15u;
+    if (j == PX_J_NONE) return 0;
+    ug.fs_on = (uint16_t)sc_now(); ug.fs_sc = (uint8_t)(1u + px_sc.cur);   /* (both footswitches take it all back) */
+    ug.fs_tb = (uint8_t)(j == PX_J_AB ? b : 0xFFu); ug.fs_tt = j == PX_J_AB ? PRESET.type[b] : 0u;
+    ui_sw_do(i, PXM_MS());                             /* (a tap of the tempo on MIDI's clock, px_midi.h PXM_MS) */
+    ug.fs_tog = (uint8_t)(j != PX_J_NEXT && j != PX_J_PREV);   /* (a preset step is taken back as the footswitches' own) */
+    return 1;
 }
 /* beta 54: both footswitches let go within 0.7 s (ui_buttons): their next mode, which is PLAY's next view, the three in turn in
  * every preset (the user's choice): CHAIN (the presets), SWITCHES (STOMP), SCENES. The footer says which; one this preset has
@@ -2419,6 +2686,15 @@ static void ui_feet_mode(void)
     ul.cc = (uint8_t)(v | ((v == 1u ? !ui_fs_any() : v == 2u && !px_sc.set) ? 4u : 0u));
     px_live = (uint8_t)v; lv_peek = 0; sc_sel = px_sc.cur;
     ui_home();
+}
+static void swe_action(int a)                          /* (ettorebox beta 56: the SWITCHES page) */
+{
+    if (a == UB_HOME) { if (swe.open) { swe.open = 0; swe.part = 0; } else swe_close(); return; }
+    if (a != UB_PUSH) return;
+    if (sw_is_boost(swe.row) && swe.row < PX_SW_N) return;   /* (the boost's switch: SETTINGS) */
+    if (!swe.open) { swe.open = 1; swe.part = 0; return; }
+    if (swe.part < swe_parts()) swe.part++;
+    else { swe.open = 0; swe.part = 0; }
 }
 static void ig_action(int a)                           /* (test build 53: the input check's page: HOME and PUSH) */
 {
@@ -2456,6 +2732,7 @@ static UI_SMALL void ui_action(int a)   /* (beta 55: for size) */
         if (a == UB_PUSH) midi_push(); else if (a == UB_HOME) midi_close();
         else if (a == UB_FSUP || a == UB_FSDN) mi_row = (mi_row + (a == UB_FSUP ? 1u : MI_ROWS - 1u)) % MI_ROWS;
         else if (a == UA_MIDI && mi_row == MI_INPUT) ig_open(1);   /* (test build 53: the input check sets it) */
+        else if (a == UA_MIDI) mi_take();              /* (beta 56: a controller's row takes the last message) */
         return;
 #else
     case M_MIDI: if (a == UB_PUSH) midi_push(); else if (a == UB_HOME) midi_close(); return;
@@ -2464,9 +2741,8 @@ static UI_SMALL void ui_action(int a)   /* (beta 55: for size) */
     case M_DIAG: if (a != UA_TUNER) diag_close(); return;
     case M_MOVE: if (a == UB_PUSH) ui_move_drop(); else if (a == UB_HOME) ui_move_cancel(); return;
 #if PX_OWN_FX
-    case M_LEARN: if (a == UA_MIDI) lt_clear(ug.now); else if (a == UB_HOME || a == UB_PUSH) lt_close(); return;   /* (test build 46) */
-    case M_GUIDE: lg_action(a); return;                /* (test build 48) */
     case M_GAIN: ig_action(a); return;                 /* (test build 53) */
+    case M_SWED: swe_action(a); return;                /* (ettorebox beta 56) */
 #endif
     }
 #if PX_OWN_FX
@@ -2478,17 +2754,12 @@ static UI_SMALL void ui_action(int a)   /* (beta 55: for size) */
         sc_sel = px_sc.cur;
         return;
     }
-    if ((a == UB_FSUP || a == UB_FSDN) && px_live == 1u && ui_stomp(a == UB_FSUP ? PXM_CC_FSR : PXM_CC_FSL)) return;   /* (54) */
+    if ((a == UB_FSUP || a == UB_FSDN) && px_live == 1u && ui_stomp(a == UB_FSUP ? 1u : 0u)) return;   /* (54; 56: the scene's) */
+    if (ui_mode == M_CHAIN && px_live == 1u && ui_live() && a == UB_PUSH) { swe_open(); return; }   /* (beta 56: the page that sets
+                                                       * the scene's switches) */
     if (ui_mode == M_CHAIN && px_live == 2u && ui_live()) {   /* (its tiles: the knob picks, PUSH recalls, hold FX learns) */
-        if (a == UB_PUSH) { ui_scene_recall(sc_sel); return; }
-        if (a == UA_MIDI) {
-            const int e = px_midi_pl_row(cur_preset, PXM_CC_SCENE0 + sc_sel, 0xFFu);
-            ul.note_t = ug.now;
-            if (e < 0) { lg_scene(sc_sel); return; }
-            ul.cc = mid_pl[e].src; memset(&mid_pl[e], 0xFF, sizeof mid_pl[e]); ul.note = UL_CLEARED;   /* (it had one: cleared) */
-            learn_persist();
-            return;
-        }
+        if (a == UB_PUSH) { ui_scene_recall(sc_sel); return; }   /* (beta 56: hold FX, SETTINGS as everywhere: the Chocolate's
+                                                       * A-D held recall the scenes, nothing is learned for one) */
     }
 #endif
     switch (a) {
@@ -2509,7 +2780,10 @@ static UI_SMALL void ui_action(int a)   /* (beta 55: for size) */
     case UA_MOVE: if (ui_mode == M_CHAIN) ui_move_start(); break;
     case UA_TUNER: case UA_FEET: tuner_open(); break;
 #if PX_OWN_FX
-    case UA_MIDI: if (UI_PAGE) ui_learn_hold(ug.now); else midi_open(); break;   /* test build 46: on a block page, LEARN */
+    case UA_MIDI:                                      /* beta 56: SETTINGS from every page (nothing learned on a row); the GT's
+                                                        * INPUT: the input check, as before */
+        if (UI_PAGE && ui_gt_row((int)ui_item - 2) == UI_GT_ROWS - 1) ig_open(0); else midi_open();
+        break;
 #else
     case UA_MIDI: midi_open(); break;
 #endif
@@ -2527,9 +2801,8 @@ static void ui_turn(int dd, int fast)  /* the PARA knob, one detent (fast: turne
     else if (ui_mode == M_MIDI) midi_knob(dd);
     else if (ui_mode == M_LIST) list_knob(dd);
 #if PX_OWN_FX
-    else if (ui_mode == M_LEARN) lt_knob(dd);
-    else if (ui_mode == M_GUIDE) lg_knob(dd, fast);
     else if (ui_mode == M_GAIN) ig_knob(dd);
+    else if (ui_mode == M_SWED) swe_knob(dd);
 #endif
     else if (ui_mode == M_DIAG) diag_turn();
     else if (ui_mode != M_TUNER) ui_knob(dd, fast);
@@ -2549,6 +2822,7 @@ static void ui_press(int b, uint32_t now)   /* a button's plain press: at its pr
             else if (ug.fs_tog) {                      /* STOMP: its blocks as they were, its scene back */
                 if (ug.fs_sc - 1u != px_sc.cur) { ui_scene_recall(ug.fs_sc - 1u); sc_sel = px_sc.cur; }
                 for (int k = 0; k < PX_NBLK; k++) PRESET.on[k] = (uint8_t)(ug.fs_on >> k & 1u);
+                if (ug.fs_tb < PX_NBLK) PRESET.type[ug.fs_tb] = ug.fs_tt;   /* (beta 56: its model back) */
             }
             else if (ug.fs_sc) { ui_scene_recall(ug.fs_sc - 1u); sc_sel = px_sc.cur; }   /* (49) */
             else if (ug.fs_bst) px_boost ^= 1u;        /* (beta 56: the boost as it was) */

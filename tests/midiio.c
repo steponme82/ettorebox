@@ -85,7 +85,21 @@ static int scene_last = -1, scene_n;                     /* test build 49: CC 65
 static px_blem_sx_t ed_bt_rx[2];                         /* (two LE links, test build 27) */
 static void ed_bt_write(uint32_t link, const uint8_t *p, uint32_t n) { if (link < 2u) px_blem_sysex(&ed_bt_rx[link], p, n); }
 #endif
+#if PX_OWN_FX
+static int sw_last = -1, sw_n;                           /* ettorebox beta 56: a Chocolate button's tap, its job (ui.h ui_sw_do) */
+#define PX_SW_DO(i, ms) (sw_last = (int)(i), sw_n++)
+#endif
 #include "px_midi_io.h"
+#if PX_OWN_FX
+static void exp_set(uint32_t sc, uint32_t b, uint32_t k, int dual, uint32_t heel, uint32_t toe)   /* (beta 56: scene sc's expression
+                                                        * pedal on block b's setting k) */
+{
+    uint8_t *const e = px_sr.sw[sc] + PX_SW_EXP;
+    if (!px_sw_has(sc)) px_sw_clear(sc);
+    e[0] = (uint8_t)(PX_E_SET << 4 | b); e[1] = (uint8_t)(k | (dual ? PX_E_DUAL : 0u)); e[2] = (uint8_t)heel; e[3] = (uint8_t)toe;
+    px_midi_dual_sync(cur_preset);
+}
+#endif
 
 static uint32_t cc(uint32_t ch, uint32_t n, uint32_t v) { return 0xBu | (0xB0u | ch) << 8 | n << 16 | v << 24; }
 static uint32_t pc(uint32_t ch, uint32_t n) { return 0xCu | (0xC0u | ch) << 8 | n << 16; }
@@ -95,6 +109,9 @@ static void reset(void)
     memset(&mid_cfg, 0, sizeof mid_cfg); mid_cfg.send = 1;
     memset(&mid_tx, 0, sizeof mid_tx); px_midi_clock_reset(&mid_clk);
     cur_preset = 5; load_preset(5);
+#if PX_OWN_FX
+    memset(&px_sr, 0, sizeof px_sr); px_sc.cur = 0; px_g6 = PX_G6_DEF; px_boost = 0; mh_src = 0xFFu;   /* (beta 56) */
+#endif
     px_midi_service();                              /* first look: the pedal learns what it is playing */
 }
 
@@ -350,13 +367,6 @@ int main(void)
            "CC 116 taps the tempo (release and bounce ignored, three intervals averaged, a pause starts over), TIME as it was");
         midi_enqueue(cc(0, 116, 127), 9000); midi_enqueue(cc(0, 116, 127), 10000); px_midi_service();
         ok(pxt.ms == 1000.0f && pxt_bpm() == 60u, "a tap at 60 BPM is 60 BPM: the tempo is not the delay's 780 ms (that halves itself)");
-        /* a switch learned on TIME (on the pedal: ui.h ui_row_nums gives TIME's rows 116 for a switch) taps too */
-        px_midi_pl_clear();
-        px_midi_pl_put(cur_preset, 30, PXM_CC_TAP, PXM_MAP_PRESS, px_cc_param(PX_B_DELAY, 0), 0u, 100u);
-        midi_enqueue(cc(0, 30, 127), 20000); midi_enqueue(cc(0, 30, 0), 20100); midi_enqueue(cc(0, 30, 127), 20400);
-        midi_enqueue(cc(0, 30, 0), 20500); px_midi_service();
-        ok(pxt.ms == 400.0f && pxt.down == 20400u, "a controller's switch learned as TAP taps the tempo (150 BPM), its release nothing");
-        px_midi_pl_clear();
         /* a note value goes out as 127: never a data byte past 127 */
         reset();
         PRESET.p[PX_B_DELAY][0] = 105; px_midi_service();
@@ -388,241 +398,25 @@ int main(void)
         ok(moment && a && b, "SWITCH LATCH: CC 15 flips the EQ on 127 and on 0 alike (MOMENT: only on 0)");
         ok(px_midi_cfg_pack(&(px_midi_cfg_t){ .send = 1, .each = 1 }) == PXM_CFG_EACH, "LATCH is bit 7 of the settings byte");
     }
-    {   /* test build 39: controls learned on the pedal: a controller's own number read as one of the pedal's */
+    {   /* test build 49: CC 65 to 68 recall SCENE 1 to 4, at any value (a switch that alternates 127 and 0: each press); not on
+         * SETTINGS' page */
         reset();
-        px_midi_map_clear();
-        mid_map[0] = (px_map_t){ 80, 8 + PX_B_EQ, PXM_MAP_PRESS };    /* a momentary switch on CC 80: the EQ flips on its press */
-        mid_map[1] = (px_map_t){ 81, 8 + PX_B_DELAY, PXM_MAP_EACH };  /* an alternating switch on CC 81: the delay flips each time */
-        mid_map[2] = (px_map_t){ 82, PXM_CC_NEXT, PXM_MAP_PRESS };    /* CC 82: the next preset */
-        mid_map[3] = (px_map_t){ 4, 117, PXM_MAP_VALUE };             /* an expression pedal on CC 4: the pedal's own, 117 */
-        mid_map[4] = (px_map_t){ 20 + PX_B_AMP, 8 + PX_B_MOD, PXM_MAP_PRESS };   /* a learned number wins over the map's own */
-        int eq = PRESET.on[PX_B_EQ], dl = PRESET.on[PX_B_DELAY], amp = PRESET.on[PX_B_AMP], mod = PRESET.on[PX_B_MOD];
-        uint32_t n0 = mid_in_n;
-        midi_enqueue(cc(0, 80, 127), 1); px_midi_service();
-        int press = PRESET.on[PX_B_EQ] == !eq;
-        midi_enqueue(cc(0, 80, 0), 2); px_midi_service();
-        int release = PRESET.on[PX_B_EQ] == !eq && mid_last[1] == 80 && mid_last[2] == 0;   /* (the MIDI page shows the controller's number) */
-        midi_enqueue(cc(0, 81, 127), 3); midi_enqueue(cc(0, 81, 0), 4); midi_enqueue(cc(0, 81, 127), 5); px_midi_service();
-        int each = PRESET.on[PX_B_DELAY] == !dl;          /* three presses: flipped three times */
-        steps = step_n = 0;
-        midi_enqueue(cc(0, 82, 127), 6); midi_enqueue(cc(0, 82, 0), 7); px_midi_service();
-        int next = step_n == 1 && steps == 1;
-        exp_n = 0;
-        midi_enqueue(cc(0, 4, 90), 8); px_midi_service();
-        int value = exp_n == 1 && exp_last == 90;
-        midi_enqueue(cc(0, 20 + PX_B_AMP, 127), 9); px_midi_service();
-        int over = PRESET.on[PX_B_AMP] == amp && PRESET.on[PX_B_MOD] == !mod;
-        ok(press && release, "learned PRESS: CC 80's press flips the EQ, its release (0) does nothing");
-        ok(each, "learned EACH: every message of CC 81 flips the delay");
-        ok(next && value, "learned: CC 82 steps to the next preset, CC 4's value moves the expression pedal");
-        ok(over, "a learned number wins over the pedal's own meaning of it (CC 25 flips MOD instead of switching the amp)");
-        ok(mid_in_n - n0 == 9, "every message received is counted (the editor's monitor)");
-        px_map_t bad = { 83, 3, PXM_MAP_PRESS }, empty = { 0xFF, 0xFF, 0xFF }, mode = { 83, 8, 4 };   /* (beta 55: 3 is HOLD) */
-        ok(!px_midi_map_valid(&bad) && px_midi_map_valid(&empty) && !px_midi_map_valid(&mode),
-           "an entry must name a number the pedal reads and a known mode (empty entries are valid)");
-        px_midi_map_clear();
-    }
-    {   /* test build 46: controls learned live, a preset's own (px_midi.h mid_learn, mid_pl). The screen (ui.h) arms a learn for
-         * one row of the preset playing; the next controller Control Change, and that control's messages for 1.2 s, are taken
-         * (not played) and tell what it is: a momentary switch (a press and its release), one that alternates (EACH), a pedal
-         * (values between 0 and 127) */
-        reset();
-        px_midi_map_clear(); px_midi_pl_clear();
-        cur_preset = 3; load_preset(3);
-        const uint32_t TEQ = PXM_CC_TOGGLE0 + PX_B_EQ, OEQ = PXM_CC_ON0 + PX_B_EQ, KDL = px_cc_param(PX_B_DELAY, 1);
-        uint32_t src = 0;
-        int eq = PRESET.on[PX_B_EQ];
-        px_learn_arm(3, TEQ, OEQ, 0, 1000u);
-        midi_enqueue(cc(0, 3, 127), 1); midi_enqueue(cc(0, 3, 0), 2); px_midi_service();
-        int taken = PRESET.on[PX_B_EQ] == eq;
-        int w1 = px_learn_poll(1100u, &src) == PXL_WAIT, w2 = px_learn_poll(2200u, &src) == PXL_WAIT;
-        int done = px_learn_poll(2400u, &src) == PXL_DONE && src == 3 && !mid_learn.on;
-        int e = px_midi_pl_row(3, TEQ, OEQ);
-        int press = e >= 0 && mid_pl[e].src == 3 && mid_pl[e].dst == TEQ && mid_pl[e].mode == PXM_MAP_PRESS;
-        ok(taken && w1 && w2 && done && press, "LEARN: a momentary switch on CC 3 (press, release) taken, not played; 1.2 s on: PRESS on the EQ's flip");
-        midi_enqueue(cc(0, 3, 127), 3); px_midi_service();
-        int flip = PRESET.on[PX_B_EQ] == !eq;
-        midi_enqueue(cc(0, 3, 0), 4); px_midi_service();
-        int rel = PRESET.on[PX_B_EQ] == !eq;
-        cur_preset = 4; load_preset(4);
-        int eq4 = PRESET.on[PX_B_EQ];
-        midi_enqueue(cc(0, 3, 127), 5); midi_enqueue(cc(0, 3, 0), 6); px_midi_service();
-        ok(flip && rel && PRESET.on[PX_B_EQ] == eq4, "learned in preset 4 (slot 3): CC 3 flips its EQ on the press; in preset 5 (slot 4) it does nothing");
-        /* a switch that alternates (one message a press): EACH; a pedal on a setting: its value; a pedal on ON: on / off */
-        cur_preset = 3; load_preset(3);
-        px_learn_arm(3, KDL, KDL, 1, 3000u);
-        midi_enqueue(cc(0, 4, 10), 7); midi_enqueue(cc(0, 4, 40), 8); midi_enqueue(cc(0, 4, 90), 9); px_midi_service();
-        (void)px_learn_poll(3010u, &src);
-        int knob = px_learn_poll(4300u, &src) == PXL_DONE && (e = px_midi_pl_row(3, KDL, KDL)) >= 0 && mid_pl[e].src == 4 && mid_pl[e].mode == PXM_MAP_VALUE;
-        midi_enqueue(cc(0, 4, 64), 10); px_midi_service();
-        int value = PRESET.p[PX_B_DELAY][1] == pxm_from_cc(64);
-        ok(knob && value, "LEARN on a setting: a pedal on CC 4 moves the delay's 2nd setting (64: 50)");
-        px_learn_arm(3, TEQ, OEQ, 0, 5000u);
-        midi_enqueue(cc(0, 5, 20), 11); midi_enqueue(cc(0, 5, 100), 12); px_midi_service();
-        (void)px_learn_poll(5010u, &src);
-        int pon = px_learn_poll(6300u, &src) == PXL_DONE && (e = px_midi_pl_row(3, TEQ, OEQ)) >= 0 && mid_pl[e].src == 5 && mid_pl[e].dst == OEQ;
-        int one = px_midi_pl_count(3) == 2;              /* (CC 3's switch on the same row went: one control a row) */
-        midi_enqueue(cc(0, 5, 100), 13); px_midi_service();
-        int on1 = PRESET.on[PX_B_EQ] == 1;
-        midi_enqueue(cc(0, 5, 10), 14); px_midi_service();
-        int off1 = PRESET.on[PX_B_EQ] == 0;
-        midi_enqueue(cc(0, 3, 127), 15); px_midi_service();
-        ok(pon && one && on1 && off1 && PRESET.on[PX_B_EQ] == 0, "LEARN on ON with a pedal (CC 5): on at 64 and up, off below; it replaced CC 3 on that row");
-        px_learn_arm(3, PXM_CC_TOGGLE0 + PX_B_MOD, PXM_CC_ON0 + PX_B_MOD, 0, 7000u);
-        midi_enqueue(cc(0, 6, 127), 16); px_midi_service();
-        (void)px_learn_poll(7010u, &src);
-        int each = px_learn_poll(8300u, &src) == PXL_WAIT &&   /* (beta 55: a switch still down is waited for, up to 3 s: a HOLD?) */
-                   px_learn_poll(10100u, &src) == PXL_DONE && (e = px_midi_pl_row(3, PXM_CC_TOGGLE0 + PX_B_MOD, 0xFFu)) >= 0 &&
-                   mid_pl[e].mode == PXM_MAP_EACH;
-        int mod = PRESET.on[PX_B_MOD];
-        midi_enqueue(cc(0, 6, 0), 17); midi_enqueue(cc(0, 6, 127), 18); px_midi_service();
-        ok(each && PRESET.on[PX_B_MOD] == mod, "LEARN: a switch that sends one message a press (CC 6): EACH, every message flips the MOD");
-        /* a preset's own wins over the editor's (which work in every preset); nothing heard: given up; the table full */
-        mid_map[0] = (px_map_t){ 5, PXM_CC_NEXT, PXM_MAP_PRESS };   /* the editor's: CC 5 steps the preset, in every preset */
-        steps = step_n = 0;
-        PRESET.on[PX_B_EQ] = 0;
-        midi_enqueue(cc(0, 5, 100), 19); px_midi_service();
-        int own = step_n == 0 && PRESET.on[PX_B_EQ] == 1;
-        cur_preset = 6; load_preset(6);
-        midi_enqueue(cc(0, 5, 127), 20); midi_enqueue(cc(0, 5, 0), 21); px_midi_service();
-        ok(own && step_n == 1, "a preset's own control wins over the editor's: CC 5 switches slot 3's EQ, steps the preset in slot 6");
-        cur_preset = 3; load_preset(3);
-        px_learn_arm(3, KDL, KDL, 1, 9000u);
-        int silent = px_learn_poll(18000u, &src) == PXL_WAIT && px_learn_poll(19001u, &src) == PXL_SILENT && !mid_learn.on;
-        for (uint32_t i = 0; i < PXM_PL_N; i++) if (mid_pl[i].slot == 0xFFu) mid_pl[i] = (px_pl_t){ 20, (uint8_t)(i & 127u), (uint8_t)KDL, PXM_MAP_VALUE, 0, 100 };
-        const uint32_t KRV = px_cc_param(PX_B_REVERB, 0);   /* (a row slot 3 has nothing on: no entry of its own to replace) */
-        px_learn_arm(3, KRV, KRV, 1, 20000u);
-        midi_enqueue(cc(0, 9, 64), 23); px_midi_service();
-        (void)px_learn_poll(20010u, &src);
-        int full = px_learn_poll(21300u, &src) == PXL_FULL;
-        ok(silent && full, "LEARN: nothing in 10 s: given up; with all 48 in use: FULL");
-        px_pl_t bad1 = { 52, 3, (uint8_t)OEQ, 0 }, bad2 = { 3, 3, 3, 0 }, bad3 = { 3, 3, (uint8_t)OEQ, 4 }, empty = { 0xFF, 0xFF, 0xFF, 0xFF };
-        ok(!px_midi_pl_valid(&bad1) && !px_midi_pl_valid(&bad2) && !px_midi_pl_valid(&bad3) && px_midi_pl_valid(&empty),
-           "a preset's entry must name a slot, a number the pedal reads and a known mode (empty entries are valid)");
-        {   /* a sound saved into another slot takes its own controls along (px_midi_pl_copy), in place of that slot's */
-            px_midi_pl_clear();
-            px_midi_pl_put(3, 30, PXM_CC_TOGGLE0 + PX_B_EQ, PXM_MAP_PRESS, PXM_CC_ON0 + PX_B_EQ, 0u, 100u);
-            px_midi_pl_put(3, 31, KDL, PXM_MAP_VALUE, KDL, 0u, 100u);
-            px_midi_pl_put(7, 40, PXM_CC_TOGGLE0 + PX_B_MOD, PXM_MAP_EACH, PXM_CC_ON0 + PX_B_MOD, 0u, 100u);
-            const uint32_t lost = px_midi_pl_copy(3, 7);
-            int e1 = px_midi_pl_row(7, PXM_CC_TOGGLE0 + PX_B_EQ, 0xFFu), e2 = px_midi_pl_row(7, KDL, 0xFFu);
-            ok(lost == 0 && px_midi_pl_count(7) == 2 && px_midi_pl_count(3) == 2 && e1 >= 0 && e2 >= 0 && mid_pl[e1].src == 30 &&
-               mid_pl[e2].mode == PXM_MAP_VALUE && px_midi_pl_row(7, PXM_CC_TOGGLE0 + PX_B_MOD, 0xFFu) < 0,
-               "saved into another slot: its two controls copied there, the slot's own one gone, the original kept");
-            for (uint32_t i = 0; i < PXM_PL_N; i++) if (mid_pl[i].slot == 0xFFu) mid_pl[i] = (px_pl_t){ 20, (uint8_t)(i & 127u), (uint8_t)KDL, PXM_MAP_VALUE, 0, 100 };
-            px_midi_pl_drop_slot(20);
-            for (uint32_t i = 0, k = 0; i < PXM_PL_N && k < PXM_PL_N - 5u; i++) if (mid_pl[i].slot == 0xFFu) { mid_pl[i] = (px_pl_t){ 21, (uint8_t)k, (uint8_t)KDL, PXM_MAP_VALUE, 0, 100 }; k++; }
-            const uint32_t lost2 = px_midi_pl_copy(3, 9);   /* (one place left after slot 3's, 7's and 21's: one of two copied) */
-            ok(lost2 == 1 && px_midi_pl_count(9) == 1 && px_midi_pl_count(PXM_PL_SLOTS) == PXM_PL_N, "no room for all: as many as fit copied, the others counted");
-            ok(px_midi_pl_copy(3, 3) == 0 && px_midi_pl_count(3) == 2, "saved onto its own slot: nothing to copy");
-        }
-        px_midi_pl_drop_slot(3);
-        ok(px_midi_pl_count(3) == 0 && px_midi_pl_count(21) > 0, "a slot back to its factory sound drops its own controls, the others stay");
-        {   /* test build 47: a pedal's heel and toe on a setting (the screen asks them, ui.h ui_range_end): 0 at the heel, 127 at
-             * the toe, in proportion between, either way round; the control set aside while they are being set (mid_learn.hold) */
-            px_midi_pl_clear(); cur_preset = 3; load_preset(3);
-            px_midi_pl_put(3, 31, KDL, PXM_MAP_VALUE, KDL, 30u, 70u);
-            midi_enqueue(cc(0, 31, 0), 30); px_midi_service();
-            const int h0 = PRESET.p[PX_B_DELAY][1];
-            midi_enqueue(cc(0, 31, 127), 31); px_midi_service();
-            const int t0 = PRESET.p[PX_B_DELAY][1];
-            midi_enqueue(cc(0, 31, 64), 32); px_midi_service();
-            const int m0 = PRESET.p[PX_B_DELAY][1];
-            ok(h0 == 30 && t0 == 70 && m0 >= 49 && m0 <= 51, "a pedal's range: 30 at the heel, 70 at the toe, 50 halfway");
-            px_midi_pl_put(3, 31, KDL, PXM_MAP_VALUE, KDL, 90u, 10u);
-            midi_enqueue(cc(0, 31, 0), 33); px_midi_service();
-            const int h1 = PRESET.p[PX_B_DELAY][1];
-            midi_enqueue(cc(0, 31, 127), 34); px_midi_service();
-            ok(h1 == 90 && PRESET.p[PX_B_DELAY][1] == 10, "a pedal's range the other way round: 90 at the heel, 10 at the toe");
-            px_midi_pl_put(3, 31, KDL, PXM_MAP_VALUE, KDL, 0u, 100u);
-            for (int v = 0; v <= 127; v++) {   /* (the whole range: every value as 46 had it) */
-                midi_enqueue(cc(0, 31, (uint32_t)v), 35); px_midi_service();
-                if (PRESET.p[PX_B_DELAY][1] != (v * 100 + 63) / 127 && PRESET.p[PX_B_DELAY][1] != (v * 100) / 127) { ok(0, "the whole range as before"); break; }
-            }
-            const int before = PRESET.p[PX_B_DELAY][1];
-            mid_learn.hold = 31;
-            midi_enqueue(cc(0, 31, 3), 36); px_midi_service();
-            const int held = PRESET.p[PX_B_DELAY][1] == before;
-            mid_learn.hold = 0xFFu;
-            midi_enqueue(cc(0, 31, 3), 37); px_midi_service();
-            ok(held && PRESET.p[PX_B_DELAY][1] != before, "a control whose range is being set moves nothing; after, it does again");
-            px_midi_pl_clear();
-        }
-        {   /* test build 48: the pedal's own travel, taken at the heel and the toe (a pedal that sends 3 to 120): its heel gives
-             * the heel's value, its toe the toe's, past either the same; reversed (120 at the heel) too */
-            px_midi_pl_clear(); cur_preset = 3; load_preset(3);
-            px_midi_pl_put(3, 31, KDL, PXM_MAP_VALUE, KDL, 30u, 70u);
-            const int e = px_midi_pl_row(3, KDL, 0xFFu);
-            mid_pl[e].clo = 3; mid_pl[e].chi = 120;
-            static const uint8_t IN[5] = {3, 0, 120, 127, 62};
-            int got[5];
-            for (int i = 0; i < 5; i++) { midi_enqueue(cc(0, 31, IN[i]), 40 + i); px_midi_service(); got[i] = PRESET.p[PX_B_DELAY][1]; }
-            ok(got[0] == 30 && got[1] == 30 && got[2] == 70 && got[3] == 70 && got[4] >= 49 && got[4] <= 51,
-               "a pedal's own travel: 3 at its heel gives 30, 120 at its toe 70, past them the same, 62 halfway");
-            mid_pl[e].clo = 120; mid_pl[e].chi = 3;
-            midi_enqueue(cc(0, 31, 120), 46); px_midi_service();
-            const int r0 = PRESET.p[PX_B_DELAY][1];
-            midi_enqueue(cc(0, 31, 3), 47); px_midi_service();
-            ok(r0 == 30 && PRESET.p[PX_B_DELAY][1] == 70, "a pedal's own travel the other way round: 120 at the heel, 3 at the toe");
-            mid_pl[e].clo = 64; mid_pl[e].chi = 64;
-            midi_enqueue(cc(0, 31, 127), 48); px_midi_service();
-            ok(PRESET.p[PX_B_DELAY][1] == 70, "a pedal not moved between the heel and the toe: its whole 0..127");
-            px_midi_pl_clear();
-        }
-        {   /* test build 48: the guided learn: a pedal is taken at its first message, the entry left to the screen; while held,
-             * where it is (mid_learn.last) */
-            uint32_t s2 = 0;
-            px_learn_arm(3, KDL, KDL, 1, 50000u); mid_learn.pedal = 1; mid_learn.keep = 1;
-            midi_enqueue(cc(0, 33, 90), 49); px_midi_service();
-            const int r = px_learn_poll(50010u, &s2);
-            ok(r == PXL_DONE && s2 == 33 && mid_learn.rdst == KDL && mid_learn.rmode == PXM_MAP_VALUE && mid_learn.last == 90 &&
-               px_midi_pl_count(3) == 0, "guided: a pedal at its first message, VALUE on the setting, nothing put yet");
-            mid_learn.hold = 33;
-            const int dl = PRESET.p[PX_B_DELAY][1];
-            midi_enqueue(cc(0, 33, 7), 50); px_midi_service();
-            ok(mid_learn.last == 7 && PRESET.p[PX_B_DELAY][1] == dl, "guided: held, the pedal's place kept, nothing moved");
-            mid_learn.hold = 0xFFu; mid_learn.pedal = 0; mid_learn.keep = 0;
-        }
-        px_midi_map_clear(); px_midi_pl_clear();
-    }
-    {   /* test build 49: CC 65 to 68 recall SCENE 1 to 4, at any value (a switch that alternates 127 and 0: each press); a
-         * controller's switch learned on a scene in a preset recalls it there; not on SETTINGS' page */
-        reset();
-        px_midi_map_clear(); px_midi_pl_clear();
         scene_n = 0; scene_last = -1;
         midi_enqueue(cc(0, 66, 127), 1); px_midi_service();
         const int a = scene_n == 1 && scene_last == 1;
         midi_enqueue(cc(0, 68, 0), 2); px_midi_service();
         const int b = scene_n == 2 && scene_last == 3;
-        px_midi_pl_put(cur_preset, 20, 65, PXM_MAP_EACH, 65, 0u, 100u);   /* (a Chocolate switch on CC 20 learned on SCENE 1) */
-        const uint8_t eq = PRESET.on[PX_B_EQ];
-        midi_enqueue(cc(0, 20, 127), 3); midi_enqueue(cc(0, 20, 0), 4); px_midi_service();
-        const int c = scene_n == 4 && scene_last == 0 && PRESET.on[PX_B_EQ] == eq;
         ui_mode = M_MIDI;
         midi_enqueue(cc(0, 67, 127), 5); px_midi_service();
         ui_mode = M_BLOCK;
-        ok(a && b && c && scene_n == 4 && px_midi_known(65) && px_midi_known(68) && !px_midi_known(69),
-           "CC 65 to 68: SCENE 1 to 4 at any value, through a switch learned on one, not on SETTINGS' page");
-        px_midi_pl_clear();
+        ok(a && b && scene_n == 2 && px_midi_known(65) && px_midi_known(68) && !px_midi_known(69),
+           "CC 65 to 68: SCENE 1 to 4 at any value, not on SETTINGS' page");
     }
-    {   /* ettorebox beta 54: 126 and 127 are the pedal's own footswitches (learned for STOMP, ui.h ui_stomp): a controller's CC 126
-         * or 127 is dropped, learned or not, and never taken by a learn; a footswitch keeps several rows in a preset */
+    {   /* ettorebox beta 54: 126 and 127 are the pedal's own footswitches (ui.h): a controller's CC 126 or 127 is dropped */
         reset();
-        px_midi_map_clear(); px_midi_pl_clear();
-        px_midi_pl_put(cur_preset, PXM_CC_FSL, PXM_CC_TOGGLE0 + PX_B_EQ, PXM_MAP_EACH, PXM_CC_ON0 + PX_B_EQ, 0u, 100u);
-        px_midi_pl_put(cur_preset, PXM_CC_FSL, PXM_CC_TOGGLE0 + PX_B_MOD, PXM_MAP_EACH, PXM_CC_ON0 + PX_B_MOD, 0u, 100u);
-        const int two = px_midi_pl_count(cur_preset) == 2u;
-        px_midi_pl_put(cur_preset, 30, PXM_CC_TOGGLE0 + PX_B_MOD, PXM_MAP_EACH, PXM_CC_ON0 + PX_B_MOD, 0u, 100u);   /* (MOD's row: CC 30) */
-        const int row = px_midi_pl_count(cur_preset) == 2u && px_midi_pl_row(cur_preset, PXM_CC_TOGGLE0 + PX_B_EQ, 0xFFu) >= 0;
         px_preset_t before = PRESET;
         midi_enqueue(cc(0, 126, 127), 1); midi_enqueue(cc(0, 126, 0), 2); midi_enqueue(cc(0, 127, 127), 3); px_midi_service();
-        const int none = !memcmp(&before, &PRESET, sizeof before);
-        px_learn_arm(cur_preset, PXM_CC_TOGGLE0 + PX_B_DRIVE, PXM_CC_ON0 + PX_B_DRIVE, 0, 0u);
-        midi_enqueue(cc(0, 127, 127), 4); px_midi_service();
-        const int unheard = !mid_learn.got;
-        px_learn_cancel();
-        ok(two && row && none && unheard, "CC 126 / 127: the footswitches' own, two rows on one; a controller's dropped, not learned");
-        px_midi_pl_clear();
+        ok(!memcmp(&before, &PRESET, sizeof before), "CC 126 / 127: the footswitches' own numbers, a controller's dropped");
     }
     {   /* CC 117 is the expression pedal (test build 25): every value goes to the engine, on any page, and the preset stays */
         reset();
@@ -635,36 +429,49 @@ int main(void)
         ui_mode = M_BLOCK;
         ok(all && exp_n == 4 && exp_last == 30, "CC 117 sends every position to the expression pedal (the tuner too), the preset unchanged");
     }
-    {   /* test build 51: a two-job pedal (px_midi.h PXM_PL_DUAL): its block off, the volume (CC 117, along the pedal's own
-         * travel); on, a WAH's sweep as the expression pedal (from the setting's heel and toe), another setting as itself */
+    {   /* test build 51, beta 56: a two-job pedal, the scene's (px_midi.h px_sr.sw, PX_E_DUAL): its block off, the volume (CC 117,
+         * along the pedal's own travel: SETTINGS' EXP HEEL and EXP TOE); on, a WAH's sweep as the expression pedal (from the
+         * setting's heel and toe), another setting as itself */
         reset();
         cur_preset = 3; load_preset(3);
         PRESET.type[PX_B_SFX] = PX_SFX_WAH; PRESET.on[PX_B_SFX] = 0;
-        const uint32_t KW = px_cc_param(PX_B_SFX, 0), KM = px_cc_param(PX_B_MOD, 0);
-        px_midi_pl_put(3, 7, KW, PXM_MAP_VALUE | PXM_PL_DUAL, 0xFFu, 20u, 80u);
-        const int e = px_midi_pl_row(3, KW, 0xFFu);
-        mid_pl[e].clo = 3; mid_pl[e].chi = 120;        /* (a pedal that sends 3 to 120) */
+        exp_set(0, PX_B_SFX, 0, 1, 20, 80);
+        px_g6.exp_lo = 3; px_g6.exp_hi = 120;          /* (a pedal that sends 3 to 120) */
         px_preset_t before = PRESET; exp_n = 0; exp_last = -1;
-        midi_enqueue(cc(0, 7, 3), 1); px_midi_service();
+        midi_enqueue(cc(0, 117, 3), 1); px_midi_service();
         const int heel = exp_last;
-        midi_enqueue(cc(0, 7, 120), 2); px_midi_service();
+        midi_enqueue(cc(0, 117, 120), 2); px_midi_service();
         ok(exp_n == 2 && heel == 0 && exp_last == 127 && !memcmp(&before, &PRESET, sizeof before),
            "a two-job pedal, its block off: the volume (CC 117 to the engine), its heel silence, its toe full, the preset unchanged");
         PRESET.on[PX_B_SFX] = 1; before = PRESET;
-        midi_enqueue(cc(0, 7, 3), 3); px_midi_service();
+        midi_enqueue(cc(0, 117, 3), 3); px_midi_service();
         const int w0 = exp_last;
-        midi_enqueue(cc(0, 7, 120), 4); px_midi_service();
+        midi_enqueue(cc(0, 117, 120), 4); px_midi_service();
         ok(exp_n == 4 && w0 == pxm_to_cc(20) && exp_last == pxm_to_cc(80) && !memcmp(&before, &PRESET, sizeof before),
            "its block on (a WAH): the wah's sweep as the expression pedal, from the heel's 20 to the toe's 80, the preset unchanged");
-        px_midi_pl_put(3, 7, KM, PXM_MAP_VALUE | PXM_PL_DUAL, 0xFFu, 0u, 100u);
+        exp_set(0, PX_B_MOD, 0, 1, 0, 100);
         PRESET.on[PX_B_MOD] = 1; exp_n = 0;
-        midi_enqueue(cc(0, 7, 127), 5); px_midi_service();
+        midi_enqueue(cc(0, 117, 120), 5); px_midi_service();
         const int set = PRESET.p[PX_B_MOD][0] == 100 && exp_n == 0;
         PRESET.on[PX_B_MOD] = 0;
-        midi_enqueue(cc(0, 7, 0), 6); px_midi_service();
-        ok(set && exp_n == 1 && exp_last == 0 && PRESET.p[PX_B_MOD][0] == 100 && px_midi_pl_dual(3) == PX_B_MOD && px_midi_pl_count(3) == 1,
-           "on another setting (MOD's): on, the setting itself; off, the volume; the same pedal learned again takes the first's place");
-        px_midi_pl_clear();
+        midi_enqueue(cc(0, 117, 3), 6); px_midi_service();
+        ok(set && exp_n == 1 && exp_last == 0 && PRESET.p[PX_B_MOD][0] == 100 && px_sw_dual(0) == PX_B_MOD,
+           "on another setting (MOD's): on, the setting itself; off, the volume");
+        exp_set(0, PX_B_DELAY, 2, 0, 30, 70);          /* (one job: DELAY's third setting, 30 at the heel, 70 at the toe) */
+        PRESET.on[PX_B_DELAY] = 0; exp_n = 0;
+        midi_enqueue(cc(0, 117, 3), 7); px_midi_service();
+        const int lo = PRESET.p[PX_B_DELAY][2] == 30;
+        midi_enqueue(cc(0, 117, 120), 8); px_midi_service();
+        ok(lo && PRESET.p[PX_B_DELAY][2] == 70 && exp_n == 0 && px_sw_dual(0) < 0,
+           "a setting, one job: 30 at the heel, 70 at the toe, its block off or not, never the volume");
+        px_sr.sw[1][PX_SW_EXP] = (uint8_t)(PX_E_NONE << 4); px_sr.flags |= 0x20u;   /* (scene 2: the pedal does nothing) */
+        px_sc.cur = 1; before = PRESET;
+        midi_enqueue(cc(0, 117, 60), 9); px_midi_service();
+        const int none = exp_n == 0 && !memcmp(&before, &PRESET, sizeof before);
+        px_sc.cur = 2;                                 /* (scene 3, none of its own: the pedal's own, the volume here) */
+        midi_enqueue(cc(0, 117, 60), 10); px_midi_service();
+        ok(none && exp_n == 1 && exp_last == px_midi_travel(60, 3, 120), "scene 2's pedal: nothing; scene 3 without its own: the pedal's own");
+        px_sc.cur = 0;
     }
     {   /* ettorebox beta 55: the WAH's AUTO OFF (px_midi.h px_aw_*). Switched on with AUTO OFF set, a move of the pedal (3 or more of
          * its own value) brings the wah in at once; still for the time, it rests (the main loop's px_aw_tick); a jitter of 1 or 2
@@ -672,7 +479,6 @@ int main(void)
          * that is on, or a two-job pedal that is another block's, keeps the pedal. Never a change to the preset itself */
         reset();
         cur_preset = 3; load_preset(3);
-        px_midi_pl_clear();
         PRESET.type[PX_B_SFX] = PX_SFX_WAH; PRESET.on[PX_B_SFX] = 1; PRESET.p[PX_B_SFX][4] = 10;   /* (1.0 S) */
         PRESET.on[PX_B_PITCH] = 0;
         aw_live = aw_kick = 0; aw_ref = 0xFFu;
@@ -706,21 +512,20 @@ int main(void)
         const int wham = !aw_live;
         PRESET.on[PX_B_PITCH] = 0;
         ok(off && noauto && wham, "AUTO OFF: the wah switched off, nothing (the pedal is the volume); on OFF, nothing; a WHAMMY on keeps the pedal");
-        const uint32_t KW = px_cc_param(PX_B_SFX, 0);
-        px_midi_pl_put(3, 7, KW, PXM_MAP_VALUE, 0xFFu, 0u, 100u);
-        midi_enqueue(cc(0, 7, 20), 8000); px_midi_service();
+        exp_set(0, PX_B_SFX, 0, 0, 0, 100);            /* (the scene's pedal on the WAH's PEDAL) */
+        midi_enqueue(cc(0, 117, 20), 8000); px_midi_service();
         const int plain = aw_live && aw_t == 8000u;
         aw_live = 0;
-        px_midi_pl_put(3, 7, KW, PXM_MAP_VALUE | PXM_PL_DUAL, 0xFFu, 20u, 80u);
+        exp_set(0, PX_B_SFX, 0, 1, 20, 80);
         before = PRESET; exp_n = 0;
-        midi_enqueue(cc(0, 7, 60), 8100); px_midi_service();
+        midi_enqueue(cc(0, 117, 60), 8100); px_midi_service();
         const int dual = aw_live && aw_t == 8100u && exp_n == 1 && !memcmp(&before, &PRESET, sizeof before);
         aw_live = 0;
-        px_midi_pl_put(3, 8, px_cc_param(PX_B_MOD, 0), PXM_MAP_VALUE | PXM_PL_DUAL, 0xFFu, 0u, 100u);
+        exp_set(0, PX_B_MOD, 0, 1, 0, 100);
         midi_enqueue(cc(0, 117, 100), 8200); px_midi_service();
-        const int other = !aw_live && px_midi_pl_dual(3) == PX_B_MOD;
-        ok(plain && dual && other, "AUTO OFF: a pedal learned on PEDAL acts so, plain or two-job; a two-job pedal on another block keeps it");
-        px_midi_pl_clear();
+        const int other = !aw_live && px_sw_dual(0) == PX_B_MOD;
+        ok(plain && dual && other, "AUTO OFF: the scene's pedal on PEDAL acts so, plain or two-job; a two-job pedal on another block keeps it");
+        memset(&px_sr, 0, sizeof px_sr); px_midi_dual_sync(cur_preset);
         midi_enqueue(cc(0, 117, 20), 9000); px_midi_service();
         const int live9 = aw_live;
         cur_preset = 4;
@@ -733,71 +538,41 @@ int main(void)
         ok(live9 && other_slot && !aw_live, "AUTO OFF: another preset starts at rest; a preset without that WAH rests it at the next pass");
         aw_live = aw_kick = 0; aw_ref = 0xFFu;
     }
-    {   /* ettorebox beta 55: a switch held (px_midi.h PXM_MAP_HOLD, px_midi_io.h px_mh_*). The editor's: CC 20 pressed flips SFX,
-         * held 600 ms recalls scene 1; CC 21 only held, scene 2. Let go in time: the flip, on the release; held: the scene once, at
-         * 600 ms, the release nothing; only a HOLD: a short press nothing; the preset's own HOLD before the editor's; a HOLD beside
-         * a press for one number, a new HOLD in the old one's place; the learn: held 700 ms and let go a HOLD, a tap a PRESS, a
-         * switch not let go in 3 s EACH */
+    {   /* ettorebox beta 56: the Chocolate's A-D (SETTINGS' CHOC A-D, CC 1-4 at first; px_midi_io.h). A press waits: let go
+         * within 600 ms, a tap: its job in the scene playing (ui.h ui_sw_do), at the release; held 600 ms, scene 1-4 once, the
+         * release nothing. A release without its press, nothing; on SETTINGS' page, nothing; A on another number: that number
+         * is A's, before the pedal's own, and the old one nothing of A's */
         reset();
-        px_midi_map_clear(); px_midi_pl_clear();
-        scene_n = 0; scene_last = -1;
-        mid_map[0] = (px_map_t){ 20, PXM_CC_TOGGLE0 + PX_B_SFX, PXM_MAP_PRESS };
-        mid_map[1] = (px_map_t){ 20, PXM_CC_SCENE0, PXM_MAP_HOLD };
-        mid_map[2] = (px_map_t){ 21, PXM_CC_SCENE0 + 1, PXM_MAP_HOLD };
-        const uint8_t sfx0 = PRESET.on[PX_B_SFX];
-        fake_ms = 1000; midi_enqueue(cc(0, 20, 127), 1000); px_midi_service();
-        const int waits = PRESET.on[PX_B_SFX] == sfx0 && scene_n == 0;
-        fake_ms = 1200; midi_enqueue(cc(0, 20, 0), 1200); px_midi_service();
-        ok(waits && PRESET.on[PX_B_SFX] != sfx0 && scene_n == 0,
-           "HOLD: a press of a switch that has one waits; let go in time, its press acts (SFX flipped), no scene");
-        const uint8_t sfx1 = PRESET.on[PX_B_SFX];
-        fake_ms = 2000; midi_enqueue(cc(0, 20, 127), 2000); px_midi_service();
+        scene_n = 0; scene_last = -1; sw_n = 0; sw_last = -1;
+        const px_preset_t before = PRESET;
+        fake_ms = 1000; midi_enqueue(cc(0, 1, 127), 1000); px_midi_service();
+        const int waits = sw_n == 0 && scene_n == 0;
+        fake_ms = 1200; midi_enqueue(cc(0, 1, 0), 1200); px_midi_service();
+        ok(waits && sw_n == 1 && sw_last == (int)PX_SW_A && scene_n == 0 && !memcmp(&before, &PRESET, sizeof before),
+           "CHOC A: a press waits; let go in time, a tap: A's job, at the release; no scene");
+        fake_ms = 2000; midi_enqueue(cc(0, 4, 127), 2000); px_midi_service();
         fake_ms = 2599; px_midi_service();
         const int early = scene_n == 0;
         fake_ms = 2600; px_midi_service();
-        const int held = scene_n == 1 && scene_last == 0;
+        const int held = scene_n == 1 && scene_last == 3;
         fake_ms = 2700; px_midi_service();
-        fake_ms = 3000; midi_enqueue(cc(0, 20, 0), 3000); px_midi_service();
-        ok(early && held && scene_n == 1 && PRESET.on[PX_B_SFX] == sfx1, "HOLD: held 600 ms, scene 1, once; the release nothing (SFX as it was)");
-        fake_ms = 4000; midi_enqueue(cc(0, 21, 127), 4000); midi_enqueue(cc(0, 21, 0), 4100); px_midi_service();
-        const int shortnil = scene_n == 1;
-        midi_enqueue(cc(0, 21, 127), 5000); px_midi_service(); fake_ms = 5650; px_midi_service();
-        midi_enqueue(cc(0, 21, 0), 5700); px_midi_service();
-        ok(shortnil && scene_n == 2 && scene_last == 1, "HOLD: a switch with only a HOLD: a short press nothing, held scene 2");
-        px_midi_pl_put(cur_preset, 21, PXM_CC_SCENE0 + 3, PXM_MAP_HOLD, 0xFFu, 0u, 100u);
-        fake_ms = 6000; midi_enqueue(cc(0, 21, 127), 6000); px_midi_service(); fake_ms = 6600; px_midi_service();
-        midi_enqueue(cc(0, 21, 0), 6700); px_midi_service();
-        ok(scene_last == 3 && scene_n == 3, "HOLD: the preset's own HOLD before the editor's (scene 4)");
-        px_midi_pl_clear();
-        const px_map_t ma = { 20, PXM_CC_SCENE0, PXM_MAP_HOLD };
-        const px_pl_t pb = { 3, 20, PXM_CC_SCENE0, PXM_MAP_HOLD, 0, 100, 0, 127 };
-        px_pl_t pc = pb; pc.mode = PXM_MAP_HOLD | PXM_PL_DUAL;
-        px_midi_pl_put(3, 30, PXM_CC_TOGGLE0 + PX_B_MOD, PXM_MAP_PRESS, PXM_CC_ON0 + PX_B_MOD, 0u, 100u);
-        px_midi_pl_put(3, 30, PXM_CC_SCENE0 + 2, PXM_MAP_HOLD, 0xFFu, 0u, 100u);
-        const int both = px_midi_pl_row(3, PXM_CC_TOGGLE0 + PX_B_MOD, 0xFFu) >= 0 && px_midi_pl_row(3, PXM_CC_SCENE0 + 2, 0xFFu) >= 0;
-        px_midi_pl_put(3, 30, PXM_CC_SCENE0 + 1, PXM_MAP_HOLD, 0xFFu, 0u, 100u);
-        const int replaced = px_midi_pl_row(3, PXM_CC_SCENE0 + 2, 0xFFu) < 0 && px_midi_pl_row(3, PXM_CC_SCENE0 + 1, 0xFFu) >= 0 &&
-                             px_midi_pl_row(3, PXM_CC_TOGGLE0 + PX_B_MOD, 0xFFu) >= 0;
-        ok(px_midi_map_valid(&ma) && px_midi_pl_valid(&pb) && !px_midi_pl_valid(&pc) && both && replaced,
-           "HOLD: valid in MAP and PL (not with two jobs); a switch keeps its press beside its HOLD, a new HOLD replaces the old");
-        px_midi_pl_clear();
-        uint32_t src = 0;
-        px_learn_arm(3, PXM_CC_SCENE0, PXM_CC_SCENE0, 0, 10000u);
-        px_learn_feed(40, 127); const int r0 = px_learn_poll(10010u, &src);
-        px_learn_feed(40, 0); const int r1 = px_learn_poll(10720u, &src);
-        const int r2 = px_learn_poll(11300u, &src);
-        const int e = px_midi_pl_row(3, PXM_CC_SCENE0, 0xFFu);
-        const int learned = r0 == PXL_WAIT && r1 == PXL_WAIT && r2 == PXL_DONE && e >= 0 && PXM_IS_HOLD(mid_pl[e].mode) && mid_pl[e].src == 40;
-        px_learn_arm(3, PXM_CC_SCENE0 + 1, PXM_CC_SCENE0 + 1, 0, 12000u);
-        px_learn_feed(41, 127); (void)px_learn_poll(12010u, &src); px_learn_feed(41, 0); (void)px_learn_poll(12110u, &src);
-        const int tapped = px_learn_poll(13300u, &src) == PXL_DONE && (e >= 0) &&
-                           mid_pl[px_midi_pl_row(3, PXM_CC_SCENE0 + 1, 0xFFu)].mode == PXM_MAP_PRESS;
-        px_learn_arm(3, PXM_CC_SCENE0 + 2, PXM_CC_SCENE0 + 2, 0, 14000u);
-        px_learn_feed(42, 127); (void)px_learn_poll(14010u, &src);
-        const int waited = px_learn_poll(15300u, &src) == PXL_WAIT;
-        const int latch = px_learn_poll(17100u, &src) == PXL_DONE && mid_pl[px_midi_pl_row(3, PXM_CC_SCENE0 + 2, 0xFFu)].mode == PXM_MAP_EACH;
-        ok(learned && tapped && waited && latch, "HOLD: learned on the pedal: held 700 ms a HOLD, a tap a PRESS, not let go in 3 s EACH");
-        px_midi_pl_clear(); px_midi_map_clear(); fake_ms = 0;
+        fake_ms = 3000; midi_enqueue(cc(0, 4, 0), 3000); px_midi_service();
+        ok(early && held && scene_n == 1 && sw_n == 1, "CHOC D held 600 ms: scene 4, once; the release nothing");
+        midi_enqueue(cc(0, 2, 0), 3100); px_midi_service();
+        const int orphan = sw_n == 1;
+        ui_mode = M_MIDI;
+        fake_ms = 4000; midi_enqueue(cc(0, 2, 127), 4000); midi_enqueue(cc(0, 2, 0), 4100); px_midi_service();
+        midi_enqueue(cc(0, 3, 127), 4200); px_midi_service(); fake_ms = 4900; px_midi_service();
+        midi_enqueue(cc(0, 3, 0), 5000); px_midi_service();
+        ui_mode = M_CHAIN;
+        ok(orphan && sw_n == 1 && scene_n == 1, "a release without its press: nothing; on SETTINGS' page a tap and a hold: nothing");
+        px_g6.choc[0] = 20u + PX_B_EQ;                 /* (A on the EQ's ON number: A's, not the EQ's) */
+        const uint8_t eq = PRESET.on[PX_B_EQ];
+        fake_ms = 6000; midi_enqueue(cc(0, 20 + PX_B_EQ, 127), 6000); midi_enqueue(cc(0, 20 + PX_B_EQ, 0), 6100); px_midi_service();
+        const int took = sw_n == 2 && sw_last == (int)PX_SW_A && PRESET.on[PX_B_EQ] == eq;
+        midi_enqueue(cc(0, 1, 127), 6200); midi_enqueue(cc(0, 1, 0), 6300); px_midi_service();
+        ok(took && sw_n == 2, "CHOC A on another number: that number is A's, before the pedal's own; CC 1 is not A any more");
+        fake_ms = 0;
     }
     {   /* test build 41: the Chocolate by cable (SETTINGS' USB PORT on FOOTSW). chip/usb_host.c puts its packets in usb.c's ring
          * (source 1), so they act as a computer's, the controls learned on the pedal with them; nothing is sent to it; while it is
@@ -805,15 +580,14 @@ int main(void)
          * read again; back on COMPUTER the pedal's changes go out as before */
         reset();
         px_usb_foot = 1; px_uh.st = PXU_OK;
-        px_midi_map_clear();
-        mid_map[0] = (px_map_t){ 80, 8 + PX_B_EQ, PXM_MAP_PRESS };
         midi_enqueue(pc(0, 11), 1); px_midi_service();
-        int pcok = cur_preset == 11, eq = PRESET.on[PX_B_EQ];
-        midi_enqueue(cc(0, 80, 127), 2); midi_enqueue(cc(0, 80, 0), 3); px_midi_service();
-        int learned = PRESET.on[PX_B_EQ] == !eq;
+        int pcok = cur_preset == 11;
+        sw_n = 0;
+        midi_enqueue(cc(0, 1, 127), 2); midi_enqueue(cc(0, 1, 0), 3); px_midi_service();
+        int tapped = sw_n == 1;
         steps = step_n = 0;
         midi_enqueue(cc(0, PXM_CC_NEXT, 127), 4); midi_enqueue(cc(0, PXM_CC_NEXT, 0), 5); px_midi_service();
-        ok(pcok && learned && step_n == 1 && steps == 1, "FOOTSW: the cable's Program Change, a learned switch and CC 118 act as a computer's");
+        ok(pcok && tapped && step_n == 1 && steps == 1, "FOOTSW: the cable's Program Change, a Chocolate button and CC 118 act as a computer's");
         cur_preset = 9; load_preset(9); PRESET.on[PX_B_DELAY] ^= 1;   /* the pedal's own changes, SEND on */
         px_midi_service();
         ok(pop_out() == 0 && mid_usb_up == 0, "FOOTSW: nothing is sent to the footswitch, and no computer is shown on SETTINGS");
@@ -829,13 +603,11 @@ int main(void)
         cur_preset = 12; load_preset(12);
         px_midi_service();
         ok(pop_out() == pc(0, 12) && pop_out() == 0, "COMPUTER again: a preset change on the pedal is sent, as before");
-        px_midi_map_clear();
     }
     {   /* ettorebox beta 56: the boost from MIDI: CC 69 on at 64 and up, off below, on every page; the Chocolate's button that is
-         * the boost's switch (SETTINGS' BOOST SWITCH on CHOC A: CC 1) switches it at its press, its release nothing, and it is
-         * no learned control's any more; another button is not it */
+         * the boost's switch (SETTINGS' BOOST SWITCH on CHOC A: CC 1) switches it at a tap, at the release, and its job in the scene
+         * is not done; held, scene 1, the boost as it was; another button is not it */
         reset();
-        px_boost = 0; px_g6 = PX_G6_DEF;
         midi_enqueue(cc(0, PXM_CC_BOOST, 127), 1); px_midi_service();
         const int on = px_boost;
         ui_mode = M_MIDI;
@@ -843,21 +615,23 @@ int main(void)
         ok(on && !px_boost, "boost: CC 69 at 127 on, at 0 off (also on the SETTINGS page)");
         ui_mode = M_CHAIN;
         px_g6.boost_sw = 3u;                              /* (CHOC A, on CC 1) */
-        mid_map[0] = (px_map_t){ 1, 8 + PX_B_EQ, PXM_MAP_PRESS };
-        const uint8_t eq = PRESET.on[PX_B_EQ];
-        midi_enqueue(cc(0, 1, 127), 3); px_midi_service();
-        const int pressed = px_boost;
-        midi_enqueue(cc(0, 1, 0), 4); px_midi_service();
-        ok(pressed && px_boost && PRESET.on[PX_B_EQ] == eq, "boost: CHOC A its switch: on at the press, the release nothing, the learned EQ not flipped");
-        midi_enqueue(cc(0, 1, 127), 5); midi_enqueue(cc(0, 1, 0), 6); px_midi_service();
-        ok(!px_boost, "boost: a second press, off");
-        midi_enqueue(cc(0, 2, 127), 7); midi_enqueue(cc(0, 2, 0), 8); px_midi_service();
-        ok(!px_boost, "boost: CHOC B (CC 2) is not its switch");
+        sw_n = 0; scene_n = 0; scene_last = -1;
+        fake_ms = 3; midi_enqueue(cc(0, 1, 127), 3); px_midi_service();
+        const int waits = !px_boost;
+        fake_ms = 4; midi_enqueue(cc(0, 1, 0), 4); px_midi_service();
+        ok(waits && px_boost && sw_n == 0 && scene_n == 0, "boost: CHOC A its switch: on at the tap's release, A's job not done");
+        fake_ms = 5; midi_enqueue(cc(0, 1, 127), 5); midi_enqueue(cc(0, 1, 0), 6); px_midi_service();
+        ok(!px_boost, "boost: a second tap, off");
+        fake_ms = 1000; midi_enqueue(cc(0, 1, 127), 1000); px_midi_service(); fake_ms = 1600; px_midi_service();
+        midi_enqueue(cc(0, 1, 0), 1700); px_midi_service();
+        ok(!px_boost && scene_n == 1 && scene_last == 0, "boost: CHOC A held: scene 1, the boost as it was");
+        midi_enqueue(cc(0, 2, 127), 1800); midi_enqueue(cc(0, 2, 0), 1900); px_midi_service();
+        ok(!px_boost && sw_n == 1 && sw_last == (int)PX_SW_A + 1, "boost: CHOC B (CC 2) is not its switch: its tap, its own job");
         px_boost = 1; px_g6.flags = 0; PX_BOOST_KEEP();
         const int gone = !px_boost;
         px_boost = 1; px_g6.flags = PX_G6_KEEP; PX_BOOST_KEEP();
         ok(gone && px_boost, "boost: a preset loaded switches it off, unless BOOST STAYS is on");
-        px_boost = 0; px_g6 = PX_G6_DEF; px_midi_map_clear();
+        px_boost = 0; px_g6 = PX_G6_DEF; fake_ms = 0;
     }
 #endif
     printf("\n%s\n", failed ? "MIDI glue tests FAILED" : "all MIDI glue tests passed");

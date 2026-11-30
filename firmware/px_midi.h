@@ -332,9 +332,10 @@ static const px_g6_t PX_G6_DEF = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0x
 static px_g6_t px_g6 = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu}, {0} };
 static int px_g6_valid(const px_g6_t *g)
 {
-    for (uint32_t i = 0; i < 4u; i++) if (g->choc[i] > 127u || (g->start[i] >= 52u && g->start[i] != 0xFFu)) return 0;
+    for (uint32_t i = 0; i < 4u; i++) if ((g->choc[i] > 125u && g->choc[i] != 0xFFu) || (g->start[i] >= 52u && g->start[i] != 0xFFu)) return 0;
     for (uint32_t i = 0; i < 52u; i++) if (g->boost[i] > 13u) return 0;
-    return g->exp_cc <= 127u && g->exp_lo < g->exp_hi && g->exp_hi <= 127u && g->boost_sw <= 6u;
+    return (g->exp_cc <= 125u || g->exp_cc == 0xFFu) && g->exp_lo != g->exp_hi && g->exp_lo <= 127u && g->exp_hi <= 127u &&
+           g->boost_sw <= 6u;   /* (a number OFF: 0xFF; a pedal may send more at the heel than at the toe) */
 }
 /* ettorebox beta 56: the boost, the preset's last fader pushed up: on or off for every preset (PX_G6_KEEP: it stays as it is
  * from one preset to the next, else a preset loaded starts without it); its amount the preset's own, 0..12 dB (6 by default).
@@ -371,6 +372,14 @@ static void px_sr_load(uint32_t slot);                 /* (px_scstore.h: the slo
 static uint32_t sr_saved_h[PX_SC_N];                   /* (each scene's sound as its slot has it, hashed, and which are stored:
                                                         * EDITED, ui.h ui_dirty) */
 static uint8_t sr_saved_flags;
+static uint32_t sr_saved_sw;                           /* (the four scenes' switches as the slot has them, hashed) */
+static uint32_t px_sw_hash(void)
+{
+    const uint8_t *b = &px_sr.sw[0][0];
+    uint32_t h = 2166136261u ^ (uint32_t)(px_sr.flags >> 4);
+    for (uint32_t i = 0; i < sizeof px_sr.sw; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
 static void px_snap_of(const px_preset_t *p, uint8_t *s)   /* a sound's blocks' models and settings, as a scene keeps them: all
                                                         * but the GT's GTR TONE + PICKUP and INPUT, the guitar's, the preset's
                                                         * for every scene (a scene's own tone and step go over them: PX_SC_TONE,
@@ -391,9 +400,10 @@ static void px_sr_loaded(void)                         /* (px_sr_load, after rea
 {
     for (uint32_t i = 0; i < PX_SC_N; i++) sr_saved_h[i] = px_snap_hash(&px_sr.snap[i][0][0]);
     sr_saved_flags = px_sr.flags;
+    sr_saved_sw = px_sw_hash();
 }
 #define PX_SC_LOAD(i) (px_sc = px_sc_tab[(i) < 52u ? (i) : 0u], px_si = (uint16_t)px_si_get(i), px_scn_load(i), \
-                      px_midi_dual_sync(i), pxt_slot(st_tempo(i)), px_sr_load(i), PX_BOOST_KEEP())   /* (51: its pedal; 53:
+                      px_sr_load(i), px_midi_dual_sync(i), pxt_slot(st_tempo(i)), PX_BOOST_KEEP())   /* (51: its pedal; 53:
                                                    * its scenes' INPUT steps; beta 55: its own tempo, if it has one; beta 56: its
                                                    * scene record, and the boost off unless it stays from one preset to the next) */
 static void px_scene_label(char *t, uint32_t n, int narrow)   /* scene n's name, else "SCENE 2" ("SC 2" where narrow) */
@@ -569,7 +579,8 @@ static int px_midi_pl_dual(uint32_t slot)              /* test build 51: the blo
             return px_cc_tab[mid_pl[i].dst].blk;
     return -1;
 }
-static void px_midi_dual_sync(uint32_t slot) { PX_EXP_DUAL(px_midi_pl_dual(slot)); }
+static int px_sw_dual(uint32_t sc);
+static void px_midi_dual_sync(uint32_t slot) { (void)slot; PX_EXP_DUAL(px_sw_dual(px_sc.cur)); }   /* (beta 56: the scene's) */
 static int px_midi_pl_row(uint32_t slot, uint32_t d1, uint32_t d2)   /* this preset's entry driving a row (either of its two
                                                                       * numbers: ON's flip and its on/off), or -1 */
 {
@@ -736,6 +747,73 @@ static int px_midi_map_in(uint32_t *cc, uint32_t *val, uint32_t slot, const px_p
     }
     return 1;
 }
+/* ettorebox beta 56: each scene's switches, in place of the controls learned (px_sr.sw[scene], PX_SR_SW bytes; px_sr.flags bit
+ * 4 + s: scene s has its own). Six switches, 3 bytes each: the pedal's FOOT L and FOOT R (in PLAY's SWITCHES view) and the
+ * Chocolate's A-D (px_g6.choc; a tap: held 0.6 s, A-D recall scenes 1-4 in every preset, px_midi_io.h). Byte 0: the job (its
+ * high 4 bits) and its block (low 4); bytes 1 and 2: A/B's two models, SCENE's scene. Then the expression pedal (px_g6.exp_cc),
+ * 4 bytes: its job and block; the setting (bits 0-2; bit 7: two jobs, the volume while the block is off); the setting at the
+ * heel and at the toe (0..100). A scene without its own: no switch does anything, the expression pedal is the pedal's own
+ * (AUTO, as CC 117: a WHAMMY when on, else a WAH or AUTO WAH when on, else the volume) */
+#define PX_SW_N 6u                                     /* FOOT L, FOOT R, A, B, C, D */
+#define PX_SW_A 2u
+#define PX_SW_EXP (PX_SW_N * 3u)
+enum { PX_J_NONE, PX_J_ON, PX_J_AB, PX_J_SCENE, PX_J_TAP, PX_J_NEXT, PX_J_PREV, PX_J_N };
+enum { PX_E_AUTO, PX_E_NONE, PX_E_SET, PX_E_N };
+#define PX_E_DUAL 0x80u
+static int px_sw_has(uint32_t sc) { return (px_sr.flags >> (4u + (sc & 3u)) & 1u) != 0u; }
+static int sw_is_boost(uint32_t i) { return px_g6.boost_sw && px_g6.boost_sw == i + 1u; }   /* (switch i the boost's: FOOT L 0,
+                                                        * FOOT R 1, A-D 2..5; px_g6.boost_sw 1..6) */
+static int px_choc(uint32_t cc)                        /* which of the Chocolate's A-D sends cc (0..3), -1 none */
+{
+    for (uint32_t i = 0; i < 4u; i++) if (px_g6.choc[i] == cc) return (int)i;
+    return -1;
+}
+static uint32_t px_sw_job(uint32_t sc, uint32_t i)    /* switch i's job in scene sc (PX_J_NONE: none, or one no build writes) */
+{
+    const uint8_t *const s = px_sr.sw[sc & 3u] + 3u * i;
+    const uint32_t j = s[0] >> 4, b = s[0] & 15u;
+    if (i >= PX_SW_N || !px_sw_has(sc) || j >= PX_J_N) return PX_J_NONE;
+    if ((j == PX_J_ON || j == PX_J_AB) && b >= PX_NBLK) return PX_J_NONE;
+    if (j == PX_J_AB && (s[1] >= (uint32_t)px_ntypes((int)b) || s[2] >= (uint32_t)px_ntypes((int)b))) return PX_J_NONE;
+    if (j == PX_J_SCENE && s[1] >= PX_SC_N) return PX_J_NONE;
+    return j;
+}
+static uint32_t px_sw_exp_job(uint32_t sc)            /* the expression pedal's (PX_E_AUTO: the pedal's own) */
+{
+    const uint8_t *const e = px_sr.sw[sc & 3u] + PX_SW_EXP;
+    const uint32_t j = e[0] >> 4, b = e[0] & 15u;
+    if (!px_sw_has(sc) || j >= PX_E_N) return PX_E_AUTO;
+    if (j == PX_E_SET && (b >= PX_NBLK || b == PX_B_GATE || (e[1] & 7u) >= PX_NPAR || e[2] > 100u || e[3] > 100u)) return PX_E_AUTO;
+    return j;
+}
+static void px_sw_clear(uint32_t sc)                  /* scene sc's own switches: none, the pedal its own */
+{
+    uint8_t *const s = px_sr.sw[sc & 3u];
+    memset(s, 0, PX_SR_SW);
+    s[PX_SW_EXP + 3u] = 100u;
+    px_sr.flags |= (uint8_t)(0x10u << (sc & 3u));
+}
+static int px_sw_dual(uint32_t sc)                    /* scene sc's two-job pedal's block, or -1 */
+{
+    const uint8_t *const e = px_sr.sw[sc & 3u] + PX_SW_EXP;
+    return px_sw_exp_job(sc) == PX_E_SET && (e[1] & PX_E_DUAL) ? (int)(e[0] & 15u) : -1;
+}
+/* the expression pedal's message, as the scene playing has it: 1 = go on with *cc / *val (the pedal's own numbers), 0 = none */
+static int px_sw_exp_in(uint32_t *cc, uint32_t *val, const px_preset_t *pr)
+{
+    const uint8_t *const e = px_sr.sw[px_sc.cur & 3u] + PX_SW_EXP;
+    const uint32_t j = px_sw_exp_job(px_sc.cur), b = e[0] & 15u, k = e[1] & 7u;
+    if (j == PX_E_NONE) return 0;
+    if (j == PX_E_AUTO || ((e[1] & PX_E_DUAL) && !pr->on[b])) {   /* (its own; a two-job pedal's block off: the volume) */
+        *val = px_midi_travel(*val, px_g6.exp_lo, px_g6.exp_hi); *cc = PXM_CC_EXP;
+        return 1;
+    }
+    px_cc_build();
+    (void)px_midi_map_dst(px_cc_param(b, k), PXM_MAP_VALUE, e[2], e[3], px_g6.exp_lo, px_g6.exp_hi, cc, val);
+    if ((e[1] & PX_E_DUAL) && px_midi_dual_engine(pr, b, k)) *cc = PXM_CC_EXP;   /* (the engine's wah or whammy, from the heel
+                                                        * and the toe) */
+    return 1;
+}
 /* ettorebox beta 55: the WAH's AUTO OFF (its fifth setting, tenths of a second; 0 OFF). Switched on, the WAH is heard only while
  * the pedal moves: still for that long, it rests, and the next move brings it back. The preset keeps it on as switched (no
  * EDITED, SAVE as it is): px_audio.h ui_to_px hands the engine the WAH off while it rests, and the engine keeps the pedal the
@@ -747,7 +825,7 @@ static uint32_t aw_t, aw_slot;                         /* that move's time (ms);
 static PXM_SMALL uint32_t px_aw_ms(uint32_t slot, const px_preset_t *p)   /* how long still before it rests (ms); 0: out */
 {
     if (!p->on[PX_B_SFX] || p->type[PX_B_SFX] % PX_SFX_COUNT != PX_SFX_WAH) return 0u;
-    const int d = px_midi_pl_dual(slot);               /* (who has the pedal, in the engine's order: a two-job pedal's block, */
+    const int d = px_sw_dual(px_sc.cur);               /* (who has the pedal, in the engine's order: a two-job pedal's block, */
     if (d >= 0 ? d != PX_B_SFX : p->on[PX_B_PITCH] && p->type[PX_B_PITCH] % PX_PIT_COUNT == PX_PIT_WHAMMY) return 0u;   /* else a
                                                         * WHAMMY that is on) */
     return p->p[PX_B_SFX][4] * 100u;

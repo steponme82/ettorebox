@@ -60,7 +60,7 @@ static void st_map_pack(uint8_t *b)
 {
     uint32_t c;
     b[0] = ST_MAP_MAGIC & 0xFFu; b[1] = (ST_MAP_MAGIC >> 8) & 0xFFu; b[2] = (ST_MAP_MAGIC >> 16) & 0xFFu; b[3] = ST_MAP_MAGIC >> 24;
-    memcpy(b + 4, mid_map, PXM_MAP_N * 3u);
+    memset(b + 4, 0xFF, PXM_MAP_N * 3u);               /* (ettorebox beta 56: nothing learned, the entries empty; the routing kept) */
     c = ota_crc16(b + 4, PXM_MAP_N * 3u, 0);
     b[4u + PXM_MAP_N * 3u] = (uint8_t)c; b[5u + PXM_MAP_N * 3u] = (uint8_t)(c >> 8);
     b[6u + PXM_MAP_N * 3u] = px_ua_route; b[7u + PXM_MAP_N * 3u] = (uint8_t)(px_ua_route ^ 0x5Au);   /* (test build 43) */
@@ -69,7 +69,6 @@ static void st_map_load(uint32_t base)                 /* the copy's learned con
 {
     uint8_t b[ST_MAP_LEN];
     uint32_t i, c;
-    px_midi_map_clear();
     px_ua_route = 0;
     if (!base || ota_fread(base + ST_MAP_OFF, b, ST_MAP_LEN)) return;
     if ((b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24) != ST_MAP_MAGIC) return;
@@ -79,8 +78,7 @@ static void st_map_load(uint32_t base)                 /* the copy's learned con
         const uint8_t r = b[6u + PXM_MAP_N * 3u];
         if ((uint8_t)(r ^ 0x5Au) == b[7u + PXM_MAP_N * 3u] && px_ua_route_valid(r)) px_ua_route = r;
     }
-    for (i = 0; i < PXM_MAP_N; i++) if (!px_midi_map_valid((const px_map_t *)(b + 4u + i * 3u))) return;
-    memcpy(mid_map, b + 4, PXM_MAP_N * 3u);
+    (void)i;                                           /* (beta 56: the entries are not read: nothing is learned) */
 }
 /* test build 46: each preset's own learned controls (px_midi.h mid_pl), right after the learned map. Test build 48's record:
  * "OPP3", PXM_PL_N entries of 8 bytes (slot, controller's number, the pedal's number, mode, a pedal's setting at the heel and
@@ -238,17 +236,17 @@ static void st_sc_load(uint32_t base)                  /* the copy's scenes, or 
 }
 static void st_pl_pack(uint8_t *b)
 {
-    const uint32_t T = 4u + PXM_PL_N * 8u, c = ota_crc16((const uint8_t *)mid_pl, PXM_PL_N * 8u, 0);
+    memset(b + 4, 0xFF, PXM_PL_N * 8u);                /* (ettorebox beta 56: nothing learned, the entries empty; the input kept) */
+    const uint32_t T = 4u + PXM_PL_N * 8u, c = ota_crc16(b + 4, PXM_PL_N * 8u, 0);
     b[0] = ST_PL_MAGIC & 0xFFu; b[1] = (ST_PL_MAGIC >> 8) & 0xFFu; b[2] = (ST_PL_MAGIC >> 16) & 0xFFu; b[3] = ST_PL_MAGIC >> 24;
-    memcpy(b + 4, mid_pl, PXM_PL_N * 8u);
     b[T] = (uint8_t)c; b[T + 1u] = (uint8_t)(c >> 8);
     b[T + 2u] = px_inz_pack(); b[T + 3u] = (uint8_t)(px_inz_pack() ^ 0x5Au);
 }
-static void st_pl_load(uint32_t base)                  /* the copy's preset-own learned controls, or none */
+static void st_pl_load(uint32_t base)                  /* the copy's GUITAR TONE and PICKUP, in the record's last bytes (ettorebox
+                                                        * beta 56: its learned controls are not read any more) */
 {
     uint8_t *const b = st_pl_buf;
-    uint32_t i, m, w, T;
-    px_midi_pl_clear();
+    uint32_t m, w, T;
     px_inz_unpack(0);
     if (!base || ota_fread(base + ST_PL_OFF, b, ST_PL_LEN)) return;
     m = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
@@ -256,12 +254,6 @@ static void st_pl_load(uint32_t base)                  /* the copy's preset-own 
     if (!w) return;
     T = 4u + PXM_PL_N * w;
     if ((uint8_t)(b[T + 2u] ^ 0x5Au) == b[T + 3u]) px_inz_unpack(b[T + 2u]);
-    if ((b[T] | b[T + 1u] << 8) != (ota_crc16(b + 4, PXM_PL_N * w, 0) & 0xFFFFu)) return;
-    for (i = 0; i < PXM_PL_N; i++) {
-        px_pl_t e = { 0, 0, 0, 0, 0, 0, 0u, 127u };    /* (47's: the pedal's whole travel) */
-        memcpy(&e, b + 4u + i * w, w);
-        if (e.slot != 0xFFu && px_midi_pl_valid(&e)) mid_pl[i] = e;
-    }
 }
 #endif
 
@@ -531,7 +523,6 @@ static int st_reset(uint32_t k)
     if (k >= ST_NSLOT) return -1;
     memset(st_slot[k], 0xFF, ST_SLOT);
 #if PX_OWN_FX
-    px_midi_pl_drop_slot(k);                      /* test build 46: its own learned controls go with its sound */
     memset(&px_sc_tab[k], 0, sizeof px_sc_tab[k]);   /* test build 49: and its scenes */
     st_sn_drop = (uint8_t)k;                      /* test build 50: and their names */
     px_si_put(k, 0);                              /* test build 53: and their INPUT steps */
@@ -548,7 +539,7 @@ static void px_store_boot(void)
     st_ok = px_flash_ok;
     if (st_ok) st_load();
 #if PX_OWN_FX
-    else { px_midi_map_clear(); px_midi_pl_clear(); px_inz_unpack(0); }   /* (test build 39: nothing learned without a store) */
+    else px_inz_unpack(0);                        /* (the input as it is without a store) */
 #endif
     ST_IRQ_OFF();                                 /* (ota_fread turned them on) */
     cur_preset = st_last;

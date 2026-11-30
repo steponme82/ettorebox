@@ -22,6 +22,9 @@
 #if PX_OWN_FX && !defined(PXM_SCENE)
 #define PXM_SCENE(n) ui_scene_recall(n)    /* test build 49: CC 65 to 68, a scene (ui.h) */
 #endif
+#if PX_OWN_FX && !defined(PX_SW_DO)
+#define PX_SW_DO(i, ms) ui_sw_do(i, ms)    /* ettorebox beta 56: a switch's job in the scene playing (ui.h) */
+#endif
 
 static px_midi_tx_t mid_tx;
 static px_midi_clock_t mid_clk;
@@ -79,22 +82,12 @@ static void px_midi_ble_write(const uint8_t *p, uint32_t n) { px_midi_ble_write_
 
 /* one received event packet, from either road; *touched: the sound changed */
 #if PX_OWN_FX
-/* ettorebox beta 55: a switch held (px_midi.h PXM_MAP_HOLD). The press of a switch that has a HOLD entry (the preset's own, else
- * the editor's) waits: let go within PXM_HOLD_MS, its other entry acts (that press, then the release, as they came); held that
- * long, the HOLD entry's row acts once, as a press (px_midi_service), and the release is nothing. One switch held at a time */
-static uint8_t mh_src = 0xFFu, mh_dst, mh_fired, mh_pass;   /* the switch held (0xFF none), its HOLD row, done; 1 replaying its
-                                                        * press, 2 its row (the pedal's own number: no map) */
-static uint32_t mh_t, mh_pkt;                          /* the press's time (PXM_MS) and message */
-static PXM_SMALL int px_mh_dst(uint32_t c)             /* the HOLD entry's row for controller number c, else -1 */
-{
-    uint32_t i;
-    for (i = 0; i < PXM_PL_N; i++)
-        if (mid_pl[i].slot == cur_preset && mid_pl[i].src == c && PXM_IS_HOLD(mid_pl[i].mode) && px_midi_known(mid_pl[i].dst))
-            return mid_pl[i].dst;
-    for (i = 0; i < PXM_MAP_N; i++)
-        if (mid_map[i].src == c && PXM_IS_HOLD(mid_map[i].mode) && px_midi_known(mid_map[i].dst)) return mid_map[i].dst;
-    return -1;
-}
+/* ettorebox beta 56: the Chocolate's A-D (px_midi.h px_g6.choc): a press waits; let go within PXM_HOLD_MS, a tap: its job in
+ * the scene playing (px_midi.h px_sr.sw), or the boost if it is the boost's switch; held that long, scene 1-4 once, in every
+ * preset (px_midi_service), and the release is nothing. One button held at a time. They must be momentary (127 pressed, 0 let
+ * go: the Chocolate's mode 4, Press-Release) */
+static uint8_t mh_src = 0xFFu, mh_dst, mh_fired;       /* the button held (its number, 0xFF none), its scene, done */
+static uint32_t mh_t;                                  /* the press's time (PXM_MS) */
 #endif
 static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)   /* (beta 55: out of line, PXM_SMALL) */
 {
@@ -124,27 +117,25 @@ static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *to
 #if !PX_OWN_FX
     mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2;
 #else
-    if (!mh_pass) { mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2; mid_in_n++; }   /* (the controller's own number:
+    { mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2; mid_in_n++; }   /* (the controller's own number:
                                                         * the MIDI page and the editor show it; beta 55: once, not a replay) */
-    if (m.type == PXM_CC && !mh_pass && px_g6.boost_sw >= 3u && m.d1 == px_g6.choc[px_g6.boost_sw - 3u]) {
-        if (m.d2 >= 64u) px_boost ^= 1u;               /* (beta 56: the boost's button of the Chocolate, at its press) */
-        return;
-    }
-    if (m.type == PXM_CC && mh_pass < 2u) {            /* test build 39: a control learned on the pedal, as the pedal's own */
+    if (m.type == PXM_CC) {                            /* test build 39: a control learned on the pedal, as the pedal's own */
         uint32_t c = m.d1, v = m.d2;
         if (c >= PXM_CC_FSL) return;                   /* (beta 54: 126 and 127 are the pedal's own footswitches, px_midi.h) */
-        if (!mh_pass) {
-            if (px_learn_feed(c, v)) return;           /* (test build 46: a learn on a block page takes it, not played) */
-            const int hd = px_mh_dst(c);               /* (beta 55: a switch with a HOLD entry) */
-            if (hd >= 0) {
-                if (v >= 64u) { mh_src = (uint8_t)c; mh_dst = (uint8_t)hd; mh_t = ms; mh_pkt = pkt; mh_fired = 0; return; }
-                if (mh_src != c) return;               /* (a release without its press) */
-                mh_src = 0xFFu;
-                if (mh_fired) return;                  /* (held: the release is nothing) */
-                mh_pass = 1; px_midi_in(mh_pkt, ms, free_ui, touched); mh_pass = 0;   /* (let go in time: its press, then this) */
-            }
+        const int bt = px_choc(c);
+        if (bt >= 0) {                                 /* ettorebox beta 56: the Chocolate's A-D. Held 0.6 s: scene 1-4, in every
+                                                        * preset (px_midi_service); let go sooner, a tap: its job in the scene
+                                                        * playing, or the boost if it is its switch. Both at the release */
+            if (v >= 64u) { mh_src = (uint8_t)c; mh_dst = (uint8_t)bt; mh_t = ms; mh_fired = 0; return; }
+            if (mh_src != c) return;                   /* (a release without its press) */
+            mh_src = 0xFFu;
+            if (mh_fired || !free_ui) return;          /* (held: the scene came at 0.6 s, the release is nothing) */
+            if (px_g6.boost_sw == 3u + (uint32_t)bt) px_boost ^= 1u;
+            else { PX_SW_DO(PX_SW_A + (uint32_t)bt, ms); *touched = 1; }
+            return;
         }
-        if (!px_midi_map_in(&c, &v, cur_preset, &PRESET)) return;   /* (a switch's release; 51: the sound, a two-job pedal's job) */
+        if (c == px_g6.exp_cc && !px_sw_exp_in(&c, &v, &PRESET)) return;   /* (beta 56: the expression pedal, as the scene playing
+                                                        * has it; nothing learned any more: the rest are the pedal's own numbers) */
         px_aw_feed(c, m.d2, ms, cur_preset, &PRESET);  /* (beta 55: the WAH's AUTO OFF, by the pedal's own value) */
         m.d1 = (uint8_t)c; m.d2 = (uint8_t)v;
     }
@@ -214,12 +205,10 @@ static void px_midi_service(void)
 #endif
 #endif
 #if PX_OWN_FX
-    if (mh_src != 0xFFu && !mh_fired && PXM_MS() - mh_t >= PXM_HOLD_MS) {   /* (beta 55: a switch held long enough: its HOLD row,
-                                                        * once, as a press: a flip number's at 0, the others' at 127) */
-        const uint32_t d = mh_dst, v = d >= PXM_CC_TOGGLE0 && d < PXM_CC_TOGGLE0 + PX_NBLK ? 0u : 127u;
-        mh_fired = 1; mh_pass = 2;
-        px_midi_in((mh_pkt & 0xFFFFu) | d << 16 | v << 24, PXM_MS(), free_ui, &touched);
-        mh_pass = 0;
+    if (mh_src != 0xFFu && !mh_fired && PXM_MS() - mh_t >= PXM_HOLD_MS) {   /* (beta 56: the Chocolate's A-D held long enough:
+                                                        * its scene, once) */
+        mh_fired = 1;
+        if (free_ui) { PXM_SCENE(mh_dst); touched = 1; }
     }
 #endif
     if (midi_in_overflow && mi_r == mi_w) midi_in_overflow = 0;   /* usb.c stopped queueing on overflow: start over */

@@ -321,97 +321,29 @@ int main(void)
         CHECK(!px_ua_on && !st_usb, "USB audio: off survives a power cycle");
     }
 #if PX_OWN_FX
-    /* test build 39: the controls learned on the pedal ride in each copy (sector 1, after its slots, own mark and CRC) */
+    /* test build 39: the controls learned on the pedal rode in each copy (sector 1, after its slots, own mark and CRC). Ettorebox
+     * beta 56: nothing is learned any more (each scene's switches instead, px_scstore.h): the two records that held them ("OPMP",
+     * "OPP3") are still written, their entries empty, for what else they carry (the USB route; GUITAR TONE and PICKUP); a copy
+     * written by beta 55 with entries in them: the entries are not read, the rest is; LATCH (the settings byte) as before */
     {
         px_preset_t q;
         px_preset_factory(&q, 6);
         reboot();
-        CHECK(px_midi_map_count() == 0, "learned: none in a store that never had them (a copy of an earlier firmware)");
-        mid_map[0] = (px_map_t){ 80, 8 + PX_B_EQ, PXM_MAP_PRESS };
-        mid_map[3] = (px_map_t){ 81, PXM_CC_NEXT, PXM_MAP_EACH };
         mid_cfg.each = 1; st_midi = px_midi_cfg_pack(&mid_cfg);
         CHECK(st_commit() == 0, "learned: a commit");
         reboot();
-        CHECK(px_midi_map_count() == 2 && mid_map[0].src == 80 && mid_map[0].dst == 8 + PX_B_EQ && mid_map[3].mode == PXM_MAP_EACH &&
-              mid_map[1].src == 0xFF && mid_cfg.each, "learned: two controls and LATCH survive a power cycle");
+        {
+            int empty = 1;
+            for (uint32_t i = 4; i < 4u + PXM_MAP_N * 3u; i++) if (nor[st_cur + ST_MAP_OFF + i] != 0xFFu) empty = 0;
+            for (uint32_t i = 4; i < 4u + PXM_PL_N * 8u; i++) if (nor[st_cur + ST_PL_OFF + i] != 0xFFu) empty = 0;
+            CHECK(mid_cfg.each && !memcmp(nor + st_cur + ST_MAP_OFF, "OPMP", 4) && !memcmp(nor + st_cur + ST_PL_OFF, "OPP3", 4) && empty,
+                  "learned: LATCH survives a power cycle; both records written, their entries empty");
+        }
         CHECK(st_save(6, &q) == 0, "learned: a preset save");
         reboot();
-        CHECK(px_midi_map_count() == 2 && st_saved(6), "learned: still there after a preset save (each copy carries them)");
-        {   /* a damaged table (a bit flipped): nothing learned, the presets as they were */
-            nor[st_cur + ST_MAP_OFF + 5] ^= 0x01;
-            reboot();
-            CHECK(px_midi_map_count() == 0 && st_saved(6), "learned: a table whose CRC fails is dropped, the presets kept");
-            nor[st_cur + ST_MAP_OFF + 5] ^= 0x01;
-            reboot();
-            CHECK(px_midi_map_count() == 2, "learned: the same table read again once whole");
-        }
-        {   /* an earlier firmware writes its copy with nothing there: then nothing is learned, and its copy is read whole */
-            uint8_t blank[ST_MAP_LEN];
-            memset(blank, 0xFF, sizeof blank);
-            memcpy(nor + st_cur + ST_MAP_OFF, blank, sizeof blank);
-            reboot();
-            CHECK(px_midi_map_count() == 0 && st_saved(6), "learned: a copy without the table (written by an earlier firmware) = none");
-        }
-        {   /* a power cut while saving a new table: the old table or the new one, never a broken store */
-            uint32_t olds = 0, news = 0, bad = 0;
-            px_midi_map_clear();
-            mid_map[0] = (px_map_t){ 70, 8 + PX_B_DELAY, PXM_MAP_PRESS };
-            CHECK(st_commit() == 0, "learned: the old table");
-            for (int cut = 0; cut < 9000; cut += 11) {
-                uint8_t keep[0x100000];
-                memcpy(keep, nor, sizeof nor);
-                reboot();
-                px_midi_map_clear();
-                mid_map[0] = (px_map_t){ 71, 8 + PX_B_REVERB, PXM_MAP_EACH };
-                mid_map[1] = (px_map_t){ 72, 117, PXM_MAP_VALUE };
-                ops = 0; dead = 0; cut_at = cut;
-                st_commit();
-                cut_at = -1; dead = 0;
-                reboot();
-                if (px_midi_map_count() == 2 && mid_map[0].src == 71 && mid_map[1].dst == 117) news++;
-                else if (px_midi_map_count() == 1 && mid_map[0].src == 70) olds++;
-                else bad++;
-                if (!st_saved(6)) bad++;
-                memcpy(nor, keep, sizeof nor);
-            }
-            CHECK(bad == 0 && olds > 0 && news > 0, "learned: a power cut during a save leaves the old table or the new, never a broken one");
-        }
-        {   /* test build 46: each preset's own learned controls ("OPPL", right after the map): with the store, a slot reset to its
-             * factory sound drops its own, a copy without the record (builds before 46) has none, a bad entry is dropped alone */
-            px_midi_pl_clear();
-            CHECK(px_midi_pl_put(3, 80, 8 + PX_B_EQ, PXM_MAP_PRESS, 20 + PX_B_EQ, 0u, 100u) == 0 &&
-                  px_midi_pl_put(3, 4, px_cc_param(PX_B_DELAY, 1), PXM_MAP_VALUE, px_cc_param(PX_B_DELAY, 1), 0u, 100u) == 0 &&
-                  px_midi_pl_put(7, 80, 20 + PX_B_MOD, PXM_MAP_VALUE, 8 + PX_B_MOD, 0u, 100u) == 0, "a preset's own: three entries, two presets");
-            CHECK(st_commit() == 0, "a preset's own: a commit");
-            reboot();
-            CHECK(px_midi_pl_count(3) == 2 && px_midi_pl_count(7) == 1 && px_midi_pl_row(7, 20 + PX_B_MOD, 0xFF) >= 0 &&
-                  px_midi_map_count() == 2, "a preset's own: they survive a power cycle, the editor's learned controls with them");
-            CHECK(st_save(6, &q) == 0, "a preset's own: a preset save");
-            reboot();
-            CHECK(px_midi_pl_count(52) == 3, "a preset's own: still there after a preset save");
-            CHECK(st_reset(3) == 0, "a preset's own: slot 3 back to its factory sound");
-            reboot();
-            CHECK(px_midi_pl_count(3) == 0 && px_midi_pl_count(7) == 1, "a preset's own: its slot reset, its own go; slot 7's stay");
-            nor[st_cur + ST_PL_OFF + 4u + 1u] ^= 0x01;     /* a bit flipped in the record: its CRC fails */
-            reboot();
-            CHECK(px_midi_pl_count(52) == 0 && px_midi_map_count() == 2 && st_saved(6), "a preset's own: a record whose CRC fails is dropped, the rest kept");
-            nor[st_cur + ST_PL_OFF + 4u + 1u] ^= 0x01;
-            {
-                uint8_t blank[ST_PL_LEN];
-                memset(blank, 0xFF, sizeof blank);
-                memcpy(nor + st_cur + ST_PL_OFF, blank, sizeof blank);
-                reboot();
-                CHECK(px_midi_pl_count(52) == 0 && px_midi_map_count() == 2, "a preset's own: a copy without the record (builds before 46) = none");
-            }
-            px_midi_pl_clear();
-            CHECK(px_midi_pl_put(5, 81, 8 + PX_B_EQ, PXM_MAP_PRESS, 20 + PX_B_EQ, 0u, 100u) == 0 && st_commit() == 0, "a preset's own: one entry");
-            mid_pl[1] = (px_pl_t){ 60, 82, 8 + PX_B_EQ, PXM_MAP_PRESS, 0, 100 };   /* (a slot no store has: written as it is, read as bad) */
-            st_pl_pack(st_pl_buf);
-            memcpy(nor + st_cur + ST_PL_OFF, st_pl_buf, ST_PL_LEN);
-            reboot();
-            CHECK(px_midi_pl_count(52) == 1 && px_midi_pl_count(5) == 1, "a preset's own: a bad entry is dropped alone");
-            px_midi_pl_clear();
-        }
+        CHECK(st_saved(6) && mid_cfg.each, "learned: the presets and LATCH after a preset save");
+        mid_cfg.each = 0; st_midi = px_midi_cfg_pack(&mid_cfg);
+        CHECK(st_commit() == 0, "learned: LATCH off");
         {   /* test build 46: IN-Z and PICKUP, in the "OPPL" record's last two bytes (the value, the value ^ 0x5A), applied at boot;
              * the filter (px_inz_coefs) against the circuit it stands for: H(RL) / H(1 M), the lows' level kept, within 0.6 dB up to 5 kHz (the pickups'
              * resonances; test build 47's BRIGHT, a peak of its own at 3.7 to 6.1 kHz, 0.53 dB off at most there, the others 0.40),
@@ -454,8 +386,8 @@ int main(void)
             px_inz = 0; px_pickup = 0;
             CHECK(st_commit() == 0, "IN-Z: back to 1M");
         }
-        {   /* test build 48: 47's record ("OPP2": 6 bytes an entry) read with the pedal's whole travel, its GUITAR TONE and
-             * PICKUP kept, and written again as 48's ("OPP3", the travel with each entry) */
+        {   /* test build 48: 47's record ("OPP2": 6 bytes an entry), its GUITAR TONE and PICKUP kept; beta 56: its entries not read,
+             * and written again as "OPP3" with none */
             uint8_t r[4u + PXM_PL_N * 6u + 4u];
             const uint32_t T = 4u + PXM_PL_N * 6u, dl = px_cc_param(PX_B_DELAY, 1);
             memset(r, 0xFF, sizeof r);
@@ -468,46 +400,25 @@ int main(void)
             memset(nor + st_cur + ST_PL_OFF, 0xFF, ST_PL_LEN);
             memcpy(nor + st_cur + ST_PL_OFF, r, sizeof r);
             reboot();
-            int i = px_midi_pl_row(3, dl, 0xFFu);
-            CHECK(px_midi_pl_count(3) == 2 && i >= 0 && mid_pl[i].src == 4 && mid_pl[i].lo == 20 && mid_pl[i].hi == 70 && mid_pl[i].clo == 0 &&
-                  mid_pl[i].chi == 127 && px_inz == 5 && px_pickup == 2, "47's record: its entries and ranges, the pedal's whole travel, its GUITAR TONE (DARK) and PICKUP (P90)");
-            mid_pl[i].clo = 3; mid_pl[i].chi = 120;
+            CHECK(px_inz == 5 && px_pickup == 2, "47's record: its GUITAR TONE (DARK) and PICKUP (P90)");
             CHECK(st_commit() == 0, "47's record: a commit");
             reboot();
-            i = px_midi_pl_row(3, dl, 0xFFu);
-            CHECK(!memcmp(nor + st_cur + ST_PL_OFF, "OPP3", 4) && px_midi_pl_count(3) == 2 && i >= 0 && mid_pl[i].lo == 20 && mid_pl[i].hi == 70 &&
-                  mid_pl[i].clo == 3 && mid_pl[i].chi == 120 && px_inz == 5 && px_pickup == 2, "47's record: written again as 48's, the pedal's travel kept");
-            mid_pl[i].hi = 101;
-            CHECK(!px_midi_pl_valid(&mid_pl[i]), "a pedal's range past 100: not an entry");
-            mid_pl[i].hi = 70; mid_pl[i].chi = 128;
-            CHECK(!px_midi_pl_valid(&mid_pl[i]), "a pedal's travel past 127: not an entry");
-            memcpy(nor + st_cur + ST_PL_OFF, "OPPL", 4);
-            reboot();
-            CHECK(px_midi_pl_count(52) == 0, "46's record (OPPL) is no longer read: none");
-            px_midi_pl_clear(); px_inz_unpack(0);
+            int empty = 1;
+            for (uint32_t i = 4; i < 4u + PXM_PL_N * 8u; i++) if (nor[st_cur + ST_PL_OFF + i] != 0xFFu) empty = 0;
+            CHECK(!memcmp(nor + st_cur + ST_PL_OFF, "OPP3", 4) && empty && px_inz == 5 && px_pickup == 2,
+                  "47's record: written again as 48's, its entries gone, GUITAR TONE and PICKUP kept");
+            px_inz_unpack(0);
         }
-        {   /* test build 51: a two-job pedal (its mode's bit 6, px_midi.h PXM_PL_DUAL) kept in "OPP3" as it is; one on the GATE's
-             * PRESET LVL is not one (dropped alone); SETTINGS' VOL PEDAL in the USB settings byte's bit 1 */
-            px_midi_pl_clear();
-            CHECK(px_midi_pl_put(4, 7, px_cc_param(PX_B_SFX, 0), PXM_MAP_VALUE | PXM_PL_DUAL, 0xFFu, 10u, 90u) == 0 &&
-                  px_midi_pl_put(4, 8, px_cc_param(PX_B_DELAY, 1), PXM_MAP_VALUE, 0xFFu, 0u, 100u) == 0, "two jobs: two pedals in a preset");
-            mid_pl[px_midi_pl_row(4, px_cc_param(PX_B_SFX, 0), 0xFFu)].clo = 3;
-            mid_pl[2] = (px_pl_t){ 6, 9, (uint8_t)px_cc_param(PX_B_GATE, 2), PXM_MAP_VALUE | PXM_PL_DUAL, 0, 100, 0, 127 };   /* (not one) */
+        {   /* test build 51: SETTINGS' VOL PEDAL in the USB settings byte's bit 1 (beta 56: a two-job pedal is a scene's, px_scstore.h) */
             px_vol_at = 1;
-            CHECK(st_commit() == 0, "two jobs: a commit");
-            px_midi_pl_clear(); px_vol_at = 0;
-            reboot();
-            const int i = px_midi_pl_row(4, px_cc_param(PX_B_SFX, 0), 0xFFu);
-            CHECK(i >= 0 && mid_pl[i].mode == (PXM_MAP_VALUE | PXM_PL_DUAL) && mid_pl[i].lo == 10 && mid_pl[i].hi == 90 && mid_pl[i].clo == 3 &&
-                  px_midi_pl_dual(4) == PX_B_SFX && px_midi_pl_count(4) == 2 && px_midi_pl_count(6) == 0,
-                  "two jobs: kept through a power cycle, the GATE's dropped alone");
-            CHECK(px_vol_at == 1u && (st_usb & PX_ST_VOLAT), "two jobs: VOL PEDAL BEFORE DLY kept (bit 1)");
+            CHECK(st_commit() == 0, "VOL PEDAL: a commit");
             px_vol_at = 0;
-            CHECK(st_commit() == 0, "two jobs: VOL PEDAL back to AT INPUT");
             reboot();
-            CHECK(px_vol_at == 0u && !(st_usb & PX_ST_VOLAT), "two jobs: AT INPUT kept");
-            px_midi_pl_clear();
-            CHECK(st_commit() == 0, "two jobs: cleared");
+            CHECK(px_vol_at == 1u && (st_usb & PX_ST_VOLAT), "VOL PEDAL: BEFORE DLY kept (bit 1)");
+            px_vol_at = 0;
+            CHECK(st_commit() == 0, "VOL PEDAL: back to AT INPUT");
+            reboot();
+            CHECK(px_vol_at == 0u && !(st_usb & PX_ST_VOLAT), "VOL PEDAL: AT INPUT kept");
         }
         {   /* test build 49: the presets' scenes ("OPSC", after the learned controls): kept through a power cycle, a slot reset
              * to its factory sound loses its own, a record whose CRC fails is none, an entry that does not read right is
@@ -528,7 +439,7 @@ int main(void)
             CHECK(px_sc_tab[5].set == 0u && px_sc_tab[9].set == 0x03u, "scenes: its slot reset, its scenes go; slot 9's stay");
             nor[st_cur + ST_SC_OFF + 4u + 9u * 10u] ^= 0x01;   /* (a bit flipped: the CRC fails) */
             reboot();
-            CHECK(px_sc_tab[9].set == 0u && px_midi_map_count() == 2, "scenes: a record whose CRC fails: none, the rest kept");
+            CHECK(px_sc_tab[9].set == 0u, "scenes: a record whose CRC fails: none");
             nor[st_cur + ST_SC_OFF + 4u + 9u * 10u] ^= 0x01;
             px_sc_tab[3].cur = 7u;                     /* (a scene that is not one: dropped alone) */
             px_sc_tab[9] = (px_sc_t){ {0x001u, 0x003u, 0u, 0u}, 1u, 0x03u };
@@ -559,7 +470,7 @@ int main(void)
             CHECK(px_si_get(1) == 0u && px_si_get(0) == 0xFFFu && px_si_get(51) == 0xABCu, "scene steps: its slot reset, its steps go; the others stay");
             nor[st_cur + ST_SI_OFF + 4u] ^= 0x01;
             reboot();
-            CHECK(px_si_get(0) == 0u && px_si_get(51) == 0u && px_midi_map_count() == 2, "scene steps: a record whose CRC fails: none, the rest kept");
+            CHECK(px_si_get(0) == 0u && px_si_get(51) == 0u , "scene steps: a record whose CRC fails: none");
             nor[st_cur + ST_SI_OFF + 4u] ^= 0x01;
             memset(nor + st_cur + ST_SI_OFF, 0xFF, ST_SI_LEN);
             reboot();
@@ -599,7 +510,7 @@ int main(void)
                   "EQ: it survives a power cycle");
             nor[st_cur + ST_EQ_OFF + 4u] ^= 0x01;
             reboot();
-            CHECK(!memcmp(px_eq, PX_EQ_FLAT, sizeof px_eq) && px_midi_map_count() == 2, "EQ: a record whose CRC fails: flat, the rest kept");
+            CHECK(!memcmp(px_eq, PX_EQ_FLAT, sizeof px_eq), "EQ: a record whose CRC fails: flat");
             nor[st_cur + ST_EQ_OFF + 4u] ^= 0x01;
             reboot();
             CHECK(px_eq[PX_EQ_BASS] == 6, "EQ: the record read again");
@@ -656,7 +567,7 @@ int main(void)
             memset(px_scn, 0, sizeof px_scn);
             CHECK(st_commit() == 0, "names: cleared again");
         }
-        px_midi_map_clear(); mid_cfg.each = 0; st_midi = px_midi_cfg_pack(&mid_cfg);
+        mid_cfg.each = 0; st_midi = px_midi_cfg_pack(&mid_cfg);
         CHECK(st_commit() == 0, "learned: cleared again");
         /* INPUT (test build 39): the header's third spare byte, signed dB; applied at boot */
         reboot();
@@ -702,18 +613,17 @@ int main(void)
         /* test build 43: USB audio's routing in the map record's last two bytes (the value, the value ^ 0x5A) */
         {
             const uint32_t at = ST_MAP_OFF + ST_MAP_LEN - 2u;
-            mid_map[2] = (px_map_t){ 90, 8 + PX_B_MOD, PXM_MAP_PRESS };
             px_ua_route = 0;
             CHECK(st_commit() == 0, "USB routing: a commit with the default");
             nor[st_cur + at] = 0; nor[st_cur + at + 1u] = 0;        /* (as builds 39 to 42 wrote them) */
             px_ua_route = 0x55;
             reboot();
-            CHECK(px_ua_route == 0 && px_midi_map_count() == 1, "USB routing: a copy of builds 39 to 42 (0, 0) reads as the default, the learned controls kept");
+            CHECK(px_ua_route == 0, "USB routing: a copy of builds 39 to 42 (0, 0) reads as the default");
             px_ua_route = (uint8_t)(2u | 4u | (2u + PX_B_DELAY) << 3);   /* DI + OUT, GUITAR CUT, before DELAY */
             CHECK(st_commit() == 0, "USB routing: a commit");
             px_ua_route = 0;
             reboot();
-            CHECK(px_ua_route == (2u | 4u | (2u + PX_B_DELAY) << 3) && px_midi_map_count() == 1, "USB routing: DI + OUT, CUT, before DELAY survive a power cycle");
+            CHECK(px_ua_route == (2u | 4u | (2u + PX_B_DELAY) << 3), "USB routing: DI + OUT, CUT, before DELAY survive a power cycle");
             {
                 px_preset_t q;
                 px_preset_factory(&q, 9);
@@ -723,14 +633,14 @@ int main(void)
             }
             nor[st_cur + at + 1u] ^= 0x10;                  /* the pair no longer matches */
             reboot();
-            CHECK(px_ua_route == 0 && px_midi_map_count() == 1, "USB routing: a pair that does not match = the default (the learned controls kept)");
+            CHECK(px_ua_route == 0, "USB routing: a pair that does not match = the default");
             nor[st_cur + at] = (uint8_t)(15u << 3); nor[st_cur + at + 1u] = (uint8_t)((15u << 3) ^ 0x5Au);   /* RETURN 15: no such place */
             reboot();
             CHECK(px_ua_route == 0, "USB routing: a value no build writes (RETURN 15) = the default");
             nor[st_cur + at] = 3u; nor[st_cur + at + 1u] = (uint8_t)(3u ^ 0x5Au);   /* SEND 3: none */
             reboot();
             CHECK(px_ua_route == 0, "USB routing: SEND 3 = the default");
-            px_midi_map_clear(); px_ua_route = 0;
+            px_ua_route = 0;
             CHECK(st_commit() == 0, "USB routing: back to the default");
         }
         {   /* ettorebox beta 56: the switches' page's and the boost's globals ("OPG6", sector 1's last 128 bytes): the defaults

@@ -404,7 +404,6 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
     case ED_SAVE:
         if (n < 1u || a[0] >= ST_NSLOT) return;
 #if PX_OWN_FX
-        if (a[0] != cur_preset) (void)px_midi_pl_copy(cur_preset, a[0]);   /* (test build 46: its learned controls go with it) */
         sc_fold(); px_sc_tab[a[0]] = px_sc;            /* (test build 49: and its scenes) */
         px_si_put(a[0], px_si);                        /* (test build 53: and their INPUT steps) */
 #endif
@@ -518,17 +517,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
             if (!rc && n > want + 2u && ed_more_bad(a[want + 1u], a[want + 2u])) rc = 1;   /* (protocol 6) */
             if (!rc && n >= want + 3u + PX_EQ_N)       /* (ettorebox beta 53, protocol 8: then SETTINGS' EQ, each from 0) */
                 for (k = 0; k < PX_EQ_N; k++) if ((int)a[want + 3u + k] > PX_EQ_MAX[k] - px_eq_min(k)) rc = 1;
-            for (k = 0; !rc && k < PXM_MAP_N; k++) {
-                const uint8_t *e = a + 4u + k * 4u;
-                mq[k].src = e[0] ? e[1] : 0xFFu; mq[k].dst = e[2]; mq[k].mode = e[3];
-                if (!e[0]) mq[k].dst = mq[k].mode = 0xFFu;
-                if (!px_midi_map_valid(&mq[k])) rc = 1;
-            }
-            for (k = 0; !rc && k < PXM_MAP_N; k++)     /* one controller number, one meaning (beta 55: and one HOLD) */
-                for (i = k + 1u; !rc && i < PXM_MAP_N; i++)
-                    if (mq[k].src != 0xFFu && mq[k].src == mq[i].src && PXM_IS_HOLD(mq[k].mode) == PXM_IS_HOLD(mq[i].mode)) rc = 1;
+            (void)mq;                                  /* (ettorebox beta 56: nothing is learned any more: the entries are read
+                                                        * past and the reply has none; the scenes' switches instead) */
             if (!rc) {
-                memcpy(mid_map, mq, sizeof mid_map);
                 mid_cfg.each = a[1] ? 1u : 0u;
                 px_in_db = (int8_t)((int)a[2] + PX_IN_DB_MIN);
                 a_in_gain_apply();                     /* (heard at once) */
@@ -559,11 +550,7 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         ed_b((uint32_t)rc); ed_b(mid_cfg.each); ed_b((uint32_t)(px_in_db - PX_IN_DB_MIN));
         ed_b(px_tails | (uint32_t)px_bt_pwr << 1 | (uint32_t)px_out_mode << 3);
         ed_b(PXM_MAP_N);
-        for (k = 0; k < PXM_MAP_N; k++) {
-            const px_map_t *e = &mid_map[k];
-            const int on = e->src != 0xFFu;
-            ed_b(on ? 1u : 0u); ed_b(on ? e->src : 0u); ed_b(on ? e->dst : 0u); ed_b(on ? e->mode : 0u);
-        }
+        for (k = 0; k < PXM_MAP_N * 4u; k++) ed_b(0u);   /* (beta 56: 8 empty entries) */
 #if OP_UAUDIO
         ed_b(px_ua_route);                             /* (test build 43: after the entries, where builds 39 to 42 ended) */
 #else
@@ -578,25 +565,10 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                                                         * slot, 1, src, dst, mode, lo, hi, clo, chi (learn one, in place of the
                                                         * preset's for the same control or the same row); slot, 2, src (forget;
                                                         * beta 55: then 1 its HOLD only, 0 its other only) */
-        const uint32_t s = n ? a[0] : PXM_PL_SLOTS;
+        const uint32_t s = n ? a[0] : PXM_PL_SLOTS;   /* (ettorebox beta 56: none learned any more: a learn or a forget is
+                                                        * refused, 1; the list is empty) */
         if (s >= PXM_PL_SLOTS) return;
-        rc = 0;
-        if (n >= 9u && a[1] == 1u) {
-            const px_pl_t e = { (uint8_t)s, a[2], a[3], a[4], a[5], a[6], a[7], a[8] };
-            const uint32_t d = e.dst, o = d >= PXM_CC_TOGGLE0 && d < PXM_CC_ON0 ? d + PX_NBLK      /* (a block's ON: its flip */
-                                     : d >= PXM_CC_ON0 && d < PXM_CC_ON0 + PX_NBLK ? d - PX_NBLK : d;   /* and its on/off number) */
-            if (!px_midi_pl_valid(&e)) rc = 1;
-            else if (px_midi_pl_put(s, e.src, d, e.mode, o, e.lo, e.hi) < 0) rc = 3;
-            else for (k = 0; k < PXM_PL_N; k++) if (mid_pl[k].slot == s && mid_pl[k].src == e.src) { mid_pl[k].clo = e.clo; mid_pl[k].chi = e.chi; }
-        } else if (n >= 3u && a[1] == 2u) {
-            for (k = 0; k < PXM_PL_N; k++)
-                if (mid_pl[k].slot == s && mid_pl[k].src == a[2] && (n < 4u || PXM_IS_HOLD(mid_pl[k].mode) == (a[3] != 0u)))
-                    memset(&mid_pl[k], 0xFF, sizeof mid_pl[k]);
-        } else if (n >= 2u) rc = 1;
-        if (n >= 2u && !rc) { if (st_commit()) rc = 2; st_gen++; }   /* (as a save: an unsaved sound stays as it is) */
-        ed_b((uint32_t)rc); ed_b(s); ed_b(px_midi_pl_count(PXM_PL_SLOTS)); ed_b(PXM_PL_N); ed_b(px_midi_pl_count(s));
-        for (k = 0; k < PXM_PL_N; k++)
-            if (mid_pl[k].slot == s) { const uint8_t *b = &mid_pl[k].src; for (i = 0; i < 7u; i++) ed_b(b[i]); }
+        ed_b(n >= 2u ? 1u : 0u); ed_b(s); ed_b(0u); ed_b(PXM_PL_N); ed_b(0u);
         break;
     }
     case ED_SCENE:                                     /* protocol 6: the playing preset's scenes (px_midi.h px_sc): nothing
