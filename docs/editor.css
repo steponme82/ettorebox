@@ -259,6 +259,34 @@ body[data-view="sound"] #view-sound, body[data-view="models"] #view-models, body
 .tile.drag { opacity: 0.3; }
 .tile.ghost { position: fixed; z-index: 30; pointer-events: none; translate: -50% -50%; scale: 1.06; box-shadow: 0 12px 32px oklch(0 0 none / 0.6); }
 .tile .share { position: absolute; inset-block-end: 0; inset-inline-start: 0; block-size: 2px; inline-size: 0; background: var(--ink); opacity: 0.8; pointer-events: none; }
+/* ettorebox beta 56 (protocol 10): the chain as Helix draws it, as on the pedal's PLAY: two rows of six on a line from IN to
+   OUT, path B a third row under its half with a dot where it splits and a dot where it merges (edsound.js drawLines) */
+.chain-wrap.helix { grid-template-columns: minmax(0, 1fr); }
+.chain-wrap.helix .cap-io { display: none; }
+.chain.helix { position: relative; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: clamp(10px, 2.2cqi, 22px); row-gap: 22px; padding-block: 6px; }
+.chain.helix .tile { z-index: 1; box-shadow: 0 0 0 4px var(--bg); }
+.chain.helix .tile.pb { box-shadow: 0 0 0 4px var(--bg), inset 0 -3px 0 var(--ink); }
+.chain.helix .hx-wire { display: block; min-block-size: 70px; }
+.chain .hx-lines { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: visible; }
+.hx-lines path { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; }
+.hx-lines path.b { stroke: var(--dim); stroke-dasharray: 5 4; }
+.hx-dot { position: absolute; z-index: 2; inline-size: 14px; block-size: 14px; margin: -7px 0 0 -7px; padding: 0; border-radius: 50%; border: 2px solid var(--ink); background: var(--bg); cursor: pointer; }
+.hx-dot:hover, .hx-dot:focus-visible { background: var(--ink); }
+@media (pointer: coarse) { .chain.helix .hx-wire { min-block-size: 80px; } .hx-dot { inline-size: 22px; block-size: 22px; margin: -11px 0 0 -11px; } }
+/* ettorebox beta 56: path B (a section of the chain: the blocks beside each other; those on B marked) and the boost */
+.tile.ps { border-color: var(--dim); border-style: dashed; }
+.tile.pb { box-shadow: inset 0 -3px 0 var(--ink); }
+.tile .pbadge { position: absolute; inset-block-start: 2px; inset-inline-end: 3px; font-size: 0.625rem; font-weight: 900; color: var(--ink); pointer-events: none; }
+.pathb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-block: 4px 10px; font-size: 0.8125rem; }
+.pathb .pb-l { font-weight: 800; color: var(--dim); }
+.pathb .pb-f { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-weight: 700; }
+.pathb select { min-block-size: 32px; font-size: 0.8125rem; }
+.pathb .pb-on { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.pathb .tick { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; color: var(--ink); }
+.pathb .tick input { accent-color: var(--c); }
+.pboost { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.pbst.on { background: oklch(0.36 0.12 25); border-color: oklch(0.55 0.17 25); color: oklch(0.97 0.01 25); }
+#pbdb { min-block-size: 32px; min-inline-size: 7.5em; font-size: 0.8125rem; }
 @media (hover: hover) and (pointer: fine) { .tile:not(.on) .tsel:hover { color: var(--ink); background: var(--hover); } .tile .pw:hover { background: var(--hover); color: var(--ink); } }
 .tile .pw:active { background: var(--hover); }
 @container (max-width: 760px) {
@@ -589,6 +617,16 @@ a.tone-u[href] { text-decoration: underline; }
 .sc-grid input { inline-size: 20px; block-size: 20px; accent-color: var(--acc); }
 .sc-grid .sc-tone { min-block-size: 30px; padding-inline: 6px; font-size: 0.75rem; }   /* (test build 53: a scene's tone) */
 .sc-forget { display: flex; flex-wrap: wrap; gap: 6px; }
+/* ettorebox beta 56 (protocol 10): a scene's model where it differs, its sound taken, its switches */
+.sc-grid .sc-m { display: block; max-inline-size: 9ch; margin-inline: auto; font-size: 0.6875rem; font-weight: 700; color: var(--acc); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-grid .sc-swhead th { padding-block-start: 14px; text-align: start; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); border-inline-start: 0; }
+.sc-grid .sc-swrow th { border-inline-start: 3px solid var(--line); }
+.sc-sw { min-inline-size: 7ch; min-block-size: 32px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); font-size: 0.75rem; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.sc-sw.none { color: var(--faint); border-style: dashed; }
+.sc-sw.boost { color: oklch(0.7 0.17 25); border-color: oklch(0.5 0.15 25); }
+.sc-sws { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.sc-sws .sc-sw { display: grid; justify-items: start; gap: 1px; min-block-size: 44px; padding: 4px 10px; text-align: start; }
+.sc-sws .sc-sw small { font-size: 0.625rem; font-weight: 800; letter-spacing: 0.06em; color: var(--dim); }
 
 /* ---- phones (under 600 px wide): the Sound section one block a page, swiped (edphone.js) ----
    The header on one line, the scenes, the chain, the pages, the preset's level; nothing scrolls but the pages sideways.
@@ -732,6 +770,16 @@ body.phone .pacts .btn:not(.icon) { flex: none; }
 @keyframes lv-hit { from { box-shadow: 0 0 0 3px var(--acc); } }
 @keyframes lv-wait { to { background: var(--acc-soft); } }
 .lv-say { font-size: 0.75rem; color: var(--dim); }
+/* ettorebox beta 56 (protocol 10): the pedal's two footswitches beside the controller's four, and the boost */
+.lv-feet.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lv-feet.two .lv-ft { min-block-size: 64px; }
+.lv-boost { display: flex; align-items: baseline; gap: 10px; min-block-size: 48px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--raised); color: var(--dim); text-align: start; }
+.lv-boost b { font-size: 1rem; letter-spacing: 0.08em; }
+.lv-boost .lv-bdb { font-weight: 800; font-variant-numeric: tabular-nums; }
+.lv-boost small { margin-inline-start: auto; font-size: 0.6875rem; font-weight: 700; color: var(--faint); }
+.lv-boost.on { background: oklch(0.36 0.12 25); border-color: oklch(0.55 0.17 25); color: oklch(0.97 0.01 25); }
+.lv-boost.on small { color: oklch(0.85 0.05 25); }
 /* its dialog: a button's press and hold, the pedal's job; in this preset or in every one */
 .ph-livedlg .ph-dh { display: flex; align-items: center; gap: 10px; padding: 18px 20px 0; }
 .ph-livedlg .ph-dh h2 { flex: 1; padding: 0; }
@@ -755,3 +803,20 @@ body.phone .pacts .btn:not(.icon) { flex: none; }
   .lv-ft { min-block-size: 74px; padding-block: 6px; }
 }
 body.phone .num { flex: none; }
+
+/* ettorebox beta 56 (protocol 10): the MIDI section's settings in groups, one row each (its name, its controls, a short note);
+   the pedal's CC numbers and the controls this page learns folded below (edmidi.js renderMap10) */
+.set-intro { margin-block: -4px 4px; }
+.set-grp { display: grid; padding-block: 12px 6px; border-block-start: 1px solid var(--line-soft); }
+.set-grp > h3 { margin: 0 0 4px; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.set-row { display: grid; grid-template-columns: minmax(10em, 15em) minmax(0, 1fr); column-gap: 18px; align-items: center; padding-block: 7px; }
+.set-l { font-weight: 700; font-size: 0.875rem; }
+.set-c { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-inline-size: 0; }
+.set-c select { min-block-size: 34px; max-inline-size: 100%; }
+.set-n { grid-column: 2; margin: 3px 0 0; font-size: 0.75rem; line-height: 1.4; color: var(--faint); }
+.set-lab { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; font-weight: 700; color: var(--dim); }
+.set-lab input[type=number] { inline-size: 5.5em; min-block-size: 34px; }
+.cc-more { margin-block-start: 6px; padding-block-start: 10px; border-block-start: 1px solid var(--line-soft); }
+.cc-more > summary { cursor: pointer; padding-block: 6px; font-size: 0.875rem; font-weight: 800; color: var(--dim); }
+.cc-more[open] > summary { margin-block-end: 8px; color: var(--ink); }
+@media (max-width: 760px) { .set-row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; } .set-n { grid-column: 1; } }

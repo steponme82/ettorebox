@@ -51,6 +51,8 @@
       <h2 id="presets-h">Presets</h2>
       <label class="btn small" id="imp" for="file" role="button" tabindex="0" title="Import presets from a file">Import</label>
       <button type="button" class="btn small" id="expall" title="Save all 52 presets in one file">Back up all</button>
+      <!-- ettorebox beta 56 (editor protocol 10): a new preset from a starting point, into the first free place -->
+      <button type="button" class="btn small" id="pnew" title="A new preset from one of your starting points" hidden>New…</button>
       <!-- the file inputs: opened by their labels (a tap on a label is a tap on the input: in-app browsers such as MIDIWeb
            open no picker for a script's click), never redrawn, no accept filter (iOS greys out extensions it does not know) -->
       <input type="file" id="file" class="vh" tabindex="-1" aria-hidden="true">
@@ -95,6 +97,8 @@
         <span class="cap-io" aria-hidden="true">OUT</span>
       </div>
       <p class="hint" id="hint">Drag a block to move it. Arrow keys choose a block, Space switches it, Alt + arrows move it.</p>
+      <!-- ettorebox beta 56 (editor protocol 10): the parallel path, Helix's path B: built by edsound.js -->
+      <div class="pathb" id="pathb" role="group" aria-label="Path B, the parallel path" hidden></div>
       <!-- the preset's scenes (editor protocol 6): built by edscenes.js -->
       <div class="scenes" id="scenes" role="group" aria-label="Scenes" hidden></div>
 

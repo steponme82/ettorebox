@@ -25,6 +25,8 @@ let catching = null;                  // a control being learned through the ped
 // editor protocol 6 (test builds 46 to 49): the current preset's OWN controls learned on the pedal (px_midi.h mid_pl), which
 // its rows answer to before the ones above: { slot, used, places, entries }; null: this pedal has none
 let plist = null;
+// the pedal learns controls (protocol 5 to 9); from protocol 10 (ettorebox beta 56) each scene says what its switches do
+const pedalLearns = () => !!pmap && !(app.ed && app.ed.hasScenes10);
 
 function loadCfg() {
   try { const j = JSON.parse(localStorage.getItem(KEY) || "{}"); cfg = { mappings: cleanMappings(j.mappings), pc: j.pc !== false }; } catch (_) { }
@@ -138,12 +140,21 @@ function fromPedalIn(x) {
     }
     return;
   }
-  if (m.type === "cc" && learning && pmap) { startCatch(m); return; }
+  if (m.type === "cc" && learning && pedalLearns()) { startCatch(m); return; }
+  if (m.type === "cc" && app.ed && app.ed.hasScenes10) { note("Controller on the pedal", m, sceneMeaning(m), "pedal"); return; }
   // (beta 55) a switch's press and its hold, each the preset's own, else the pedal's for every preset (pxmidi.js switchJobs)
   const j = m.type === "cc" ? switchJobs(m.cc, plist && plist.entries, pmap && pmap.entries) : null;
   if (!j || !j.learned) { note("Controller on the pedal", m, pedalMeaning(m), "pedal"); return; }
   const does = [j.press ? `→ ${pedalName(j.press)}${j.press.mode & PL_DUAL ? " +VOL" : ""}` : `a press: ${pedalMeaning(m)}`, j.hold && `held: ${pedalName(j.hold)}`];
   note("Controller on the pedal", m, `${does.filter(Boolean).join("; ")} (learned on the pedal${j.own ? `, in ${slotName(plist.slot)}` : ""})`, "hit");
+}
+// (protocol 10) what a controller's message does on the pedal: the Chocolate's A to D (held: a scene; a tap: the scene's job),
+// the expression pedal (the scene's job), else the pedal's own numbers
+function sceneMeaning(m) {
+  const i = g6 ? g6.choc.indexOf(m.cc) : -1;
+  if (i >= 0) return `the Chocolate's ${"ABCD"[i]}: held 0.6 s, scene ${i + 1}; a tap, ${g6.boostSw === 3 + i ? "the boost" : "this scene's job (the scenes' Switches)"}`;
+  if (g6 && m.cc === g6.expCc) return "the expression pedal: this scene's job (the scenes' Switches)";
+  return pedalMeaning(m);
 }
 function startCatch(m) {
   const tgt = learning, d = pedalDst(tgt);
@@ -382,7 +393,9 @@ function renderConn() {
       ua && h("dd", { id: "uarow" }, h("span", { id: "uastate", text: uaText(ua) }), " ",
         h("button", { type: "button", class: "btn small", id: "uabtn", text: ua.on ? "Turn off" : "Turn on", onclick: uaToggle }))),
     ua && h("p", { class: "dim", id: "uanote", text: "With USB audio on, the pedal is also a USB sound card, with no driver to install (stereo, 16 bit, 44.1 kHz). The computer records the pedal's sound, and what the computer plays comes out of the pedal's output." }),
-    h("p", { class: "dim" }, "The pedal's own MIDI settings are on the pedal: ", h("b", { text: "hold FX for 0.8 s" }),
+    app.ed.hasScenes10 ? h("p", { class: "dim" }, "CHANNEL, SEND and CLOCK > TEMPO are set on the pedal (", h("b", { text: "hold FX for 0.8 s" }),
+      ": SETTINGS); the rest is under Settings below. ", h("a", { href: "https://github.com/steponme82/ettorebox/blob/main/docs/MIDI.md", target: "_blank", rel: "noopener" }, "The MIDI reference ", icon("ext")))
+    : h("p", { class: "dim" }, "The pedal's own MIDI settings are on the pedal: ", h("b", { text: "hold FX for 0.8 s" }),
       pmap ? ` (SETTINGS) for CHANNEL (OMNI or 1 to 16), SEND and CLOCK > ${app.ed.hasTempo ? "TEMPO" : "DELAY"}. SWITCH, INPUT, TAILS, BT POWER, OUTPUT${pmap.more ? `, GUITAR TONE, PICKUP, PLAY VIEW${app.ed.hasTwoJobs ? ", the two scene rows and VOL PEDAL" : " and the two scene rows"}` : ""} are also under Controls below; the editor cannot read or change the first three. `
         : " for CHANNEL (OMNI or 1 to 16), SEND and CLOCK > DELAY. The editor cannot read or change them. ",
       h("a", { href: "https://github.com/isod89/openpocket/blob/main/docs/MIDI.md", target: "_blank", rel: "noopener" }, "The MIDI reference ", icon("ext"))));
@@ -393,7 +406,7 @@ const learnedFor = (tgt) => cfg.mappings.filter((m) => sameTgt(m.tgt, tgt) && (m
 function cell(tgt, title, cc, extra) {
   const key = `${tgt.kind}:${tgt.b}:${tgt.k ?? 0}`, on_ = learning && sameTgt(learning, tgt), got = learnedFor(tgt);
   return h("button", { type: "button", class: `cc-cell${on_ ? " learning" : ""}${got.length ? " has" : ""}`, "data-t": key, "aria-pressed": on_ ? "true" : "false",
-    title: on_ ? "Waiting for a control. Click again to stop." : `Click, then ${pmap ? "press a switch of the footswitch linked to the pedal, or " : ""}move a control on your controller: it will drive ${tgtName(tgt)}.`, onclick: () => startLearn(tgt) },
+    title: on_ ? "Waiting for a control. Click again to stop." : `Click, then ${pedalLearns() ? "press a switch of the footswitch linked to the pedal, or " : ""}move a control on your controller: it will drive ${tgtName(tgt)}.`, onclick: () => startLearn(tgt) },
     h("span", { class: "cc-n", text: title }),
     h("span", { class: "cc-c", text: on_ ? "Move a control…" : `CC ${cc}${extra ? ` · ${extra}` : ""}` }),
     got.map((m) => h("span", { class: "cc-l", text: `← ${srcName(m.src)}` })));
@@ -442,72 +455,120 @@ function renderMap() {
       }));
   });
   const learned = cfg.mappings;
+  const learnedEl = learned.length ? h("div", { class: "learned", id: "learned" }, learned.map((m) => {
+    const where = h("select", { "aria-label": `Where ${srcName(m.src)} works`, onchange: () => { m.slot = where.value === "all" ? null : +where.value; saveCfg(); renderMap(); } },
+      h("option", { value: "all", text: "Every preset" }),
+      m.slot !== null && m.slot !== app.st.slot && h("option", { value: m.slot, text: `Only ${slotName(m.slot)} ${app.slots[m.slot] ? app.slots[m.slot].name : ""}` }),
+      h("option", { value: app.st.slot, text: `Only ${cur}` }));
+    where.value = m.slot === null ? "all" : String(m.slot);
+    const mode = m.tgt.kind === "on" && h("select", { "aria-label": "How the switch acts", onchange: () => { m.tgt.mode = mode.value; saveCfg(); } },
+      h("option", { value: "toggle", text: "Each press flips it" }), h("option", { value: "follow", text: "On while the value is 64 or more" }));
+    if (mode) mode.value = m.tgt.mode;
+    return h("div", { class: "lrow" }, h("span", { class: "chip", text: srcName(m.src) }), h("span", { class: "arrow", "aria-hidden": "true", text: "→" }), h("b", { text: tgtName(m.tgt) }), h("span", { class: "grow" }), mode, where,
+      h("button", { type: "button", class: "btn icon small", "aria-label": `Forget ${srcName(m.src)} for ${tgtName(m.tgt)}`, onclick: () => forget(m.id) }, icon("x")));
+  })) : h("p", { class: "dim empty-note", text: "None yet. A learned control is kept in this browser and works while this page is open and connected." });
+  const learnbar = h("div", { class: "learnbar" },
+    h("label", {}, "A control I teach works ", sc),
+    h("span", { class: "grow" }),
+    stepBtn(-1), stepBtn(1),
+    app.ed.hasScenes && Array.from({ length: SCENES }, (_, n) => sceneBtn(n)),
+    app.ed.hasTempo && tapBtn(),
+    h("label", { class: "check" }, pc, " Program Change loads presets"));
+  const learnstate = h("p", { class: `learnstate${learning || catching ? " on" : ""}`, id: "learnstate", role: "status", text: learning
+    ? `Waiting for a control for ${tgtName(learning)}: ${pedalLearns() ? `press a switch of the footswitch linked to the pedal${holdable(learning) ? " (held 0.6 s and let go: its hold; it must be momentary)" : ""}, or ` : ""}move a knob or press a switch on your controller${heard.size || pedalLearns() ? "" : " (none is connected yet)"}. Esc stops.` : learnt });
+  const ccTable = h("div", { class: "cc-wrap" }, h("table", { class: "cc" },
+    h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Block" }), h("th", { scope: "col", text: "Switch" }), h("th", { scope: "col", text: "Type" }), h("th", { scope: "col", colSpan: NPAR, text: `Settings in ${cur}` }))),
+    h("tbody", {}, rows)));
+  if (app.ed.hasScenes10) { renderMap10(el, { learnbar, learnstate, ccTable, learnedEl }); return; }
   el.append(
     h("div", { class: "card-head" }, h("h2", { id: "midimap-h", text: "Controls" })),
     h("div", { class: "ways" },
       h("p", {}, h("b", { text: "Straight to the pedal. " }), "A DAW or a controller that reaches the pedal's USB port uses the CC numbers below: they are fixed in the firmware. The names are this preset's: a setting's meaning follows the block's type."),
-      pmap && h("p", {}, h("b", { text: "Learned by the pedal. " }), "For the footswitch linked to the pedal over Bluetooth, or a controller on the pedal's USB port: click a control below, then press the switch. The pedal keeps it with the presets and it works with no page open, in every preset",
+      pedalLearns() && h("p", {}, h("b", { text: "Learned by the pedal. " }), "For the footswitch linked to the pedal over Bluetooth, or a controller on the pedal's USB port: click a control below, then press the switch. The pedal keeps it with the presets and it works with no page open, in every preset",
         plist ? `, or only in ${cur} when "A control I teach works" says so (a pedal on a setting goes from 0 at the heel to 100 at the toe; change both below).` : "."),
+      app.ed.hasScenes10 && h("p", {}, h("b", { text: "Each scene's switches. " }), "The footswitch linked to the pedal (a Chocolate's A to D) and its expression pedal do what the scene playing says: set it in the scenes' grid (Sound, Edit scenes, Switches), on the phone's LIVE page, or on the pedal's SWITCHES page. Their numbers are under Controller below."),
       h("p", {}, h("b", { text: "Through this page. " }), "For a controller plugged into this computer: click a control below, then move a knob or press a switch on the controller. The page passes it on while it is open.")),
-    h("div", { class: "learnbar" },
-      h("label", {}, "A control I teach works ", sc),
-      h("span", { class: "grow" }),
-      stepBtn(-1), stepBtn(1),
-      app.ed.hasScenes && Array.from({ length: SCENES }, (_, n) => sceneBtn(n)),
-      app.ed.hasTempo && tapBtn(),
-      h("label", { class: "check" }, pc, " Program Change loads presets")),
-    h("p", { class: `learnstate${learning || catching ? " on" : ""}`, id: "learnstate", role: "status", text: learning
-      ? `Waiting for a control for ${tgtName(learning)}: ${pmap ? `press a switch of the footswitch linked to the pedal${holdable(learning) ? " (held 0.6 s and let go: its hold; it must be momentary)" : ""}, or ` : ""}move a knob or press a switch on your controller${heard.size || pmap ? "" : " (none is connected yet)"}. Esc stops.` : learnt }),
-    h("div", { class: "cc-wrap" }, h("table", { class: "cc" },
-      h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Block" }), h("th", { scope: "col", text: "Switch" }), h("th", { scope: "col", text: "Type" }), h("th", { scope: "col", colSpan: NPAR, text: `Settings in ${cur}` }))),
-      h("tbody", {}, rows))),
+    learnbar,
+    learnstate,
+    ccTable,
     h("p", { class: "dim small", text: "CC 7 is the MASTER volume. Values: a setting is 0 to 127 for 0 to 100; a switch is on from 64; a flip number acts on value 0, so a footswitch that sends 127 then 0 flips once." }),
     pmap && h("h3", { text: "Learned by the pedal" }),
     pmap && renderPmap(),
     plist && h("h3", { text: `Learned by the pedal, only in ${cur}` }),
     plist && renderPlist(),
-    h("h3", { text: pmap ? "Learned by this page" : "Learned controls" }),
-    learned.length ? h("div", { class: "learned", id: "learned" }, learned.map((m) => {
-      const where = h("select", { "aria-label": `Where ${srcName(m.src)} works`, onchange: () => { m.slot = where.value === "all" ? null : +where.value; saveCfg(); renderMap(); } },
-        h("option", { value: "all", text: "Every preset" }),
-        m.slot !== null && m.slot !== app.st.slot && h("option", { value: m.slot, text: `Only ${slotName(m.slot)} ${app.slots[m.slot] ? app.slots[m.slot].name : ""}` }),
-        h("option", { value: app.st.slot, text: `Only ${cur}` }));
-      where.value = m.slot === null ? "all" : String(m.slot);
-      const mode = m.tgt.kind === "on" && h("select", { "aria-label": "How the switch acts", onchange: () => { m.tgt.mode = mode.value; saveCfg(); } },
-        h("option", { value: "toggle", text: "Each press flips it" }), h("option", { value: "follow", text: "On while the value is 64 or more" }));
-      if (mode) mode.value = m.tgt.mode;
-      return h("div", { class: "lrow" }, h("span", { class: "chip", text: srcName(m.src) }), h("span", { class: "arrow", "aria-hidden": "true", text: "→" }), h("b", { text: tgtName(m.tgt) }), h("span", { class: "grow" }), mode, where,
-        h("button", { type: "button", class: "btn icon small", "aria-label": `Forget ${srcName(m.src)} for ${tgtName(m.tgt)}`, onclick: () => forget(m.id) }, icon("x")));
-    })) : h("p", { class: "dim empty-note", text: "None yet. A learned control is kept in this browser and works while this page is open and connected." }));
+    h("h3", { text: pedalLearns() ? "Learned by this page" : "Learned controls" }),
+    learnedEl);
 }
 
-function renderPmap() {
-  const sw = h("select", { id: "pmapeach", "aria-label": "How the flip numbers 8 to 19 act", onchange: () => savePmap(pmap.entries, sw.value === "1") },
+// ---- protocol 10 (ettorebox beta 56): the pedal's settings in groups, the CC numbers folded away ----
+// Nothing is learned on the pedal any more (each scene's switches: the scenes' grid, LIVE, the pedal's SWITCHES page), so the
+// section is the pedal's settings, grouped as they are used, one row each: its name, its controls, a short note. The table of
+// the pedal's own CC numbers and the controls this page learns (a controller plugged into this computer) are folded below
+let ccOpen = false;                                    // (the folded part kept open across a redraw)
+function renderMap10(el, { learnbar, learnstate, ccTable, learnedEl }) {
+  const c = pmap ? pmapControls() : {};
+  const row = (label, ctls, note) => h("div", { class: "set-row" }, h("span", { class: "set-l", text: label }),
+    h("div", { class: "set-c" }, ctls), note && h("p", { class: "set-n", text: note }));
+  const grp = (title, rows) => h("section", { class: "set-grp" }, h("h3", { text: title }), rows);
+  const more = h("details", { class: "cc-more", open: ccOpen, ontoggle: () => { ccOpen = more.open; } },
+    h("summary", { text: "The pedal's CC numbers, and a controller on this computer" }),
+    h("p", { class: "dim small", text: "A DAW or a controller on the pedal's USB port uses these numbers, fixed in the firmware; the names are this preset's. A controller plugged into this computer: click a control, then move a knob or press a switch on it; this page passes it on while it is open." }),
+    learnbar, learnstate, ccTable,
+    h("p", { class: "dim small", text: "CC 7 is the MASTER volume, CC 69 the boost. A setting is 0 to 127 for 0 to 100; a switch is on from 64." }),
+    h("h3", { text: "Learned by this page" }), learnedEl);
+  el.append(
+    h("div", { class: "card-head" }, h("h2", { id: "midimap-h", text: "Settings" })),
+    h("p", { class: "dim small set-intro", text: "The pedal's own settings, written to it at once (on the pedal: hold FX for SETTINGS). Each scene's switches are set with the scenes." }),
+    grp("Controller", controllerRows10(row)),
+    pmap && grp("Sound", [
+      row("Input level", [c.inp], "The guitar's level into the pedal, in every preset."),
+      c.tone && row("Guitar tone", [c.tone, c.pickup], "As a lower input load would make the guitar sound. Heard at once."),
+      c.eqb && row("General EQ", [c.eqb, c.eqt], "Bass at 100 Hz and treble at 3.5 kHz, over every preset."),
+      c.eqm && row("General EQ mid", [c.eqm, c.eqf, c.eqw], "A peak or a dip where the room or the speaker needs it."),
+      row("Output", [c.bo], "Stereo spreads the delay, the reverb and the modulations; the two channels summed are the mono sound."),
+      row("Tails", [h("label", { class: "tick" }, c.tl, " Ring out")], "The delay and the reverb ring out when they go off, and across a preset change."),
+      c.volat && row("Volume pedal", [c.volat], "Where the expression pedal's volume acts.")]),
+    pmap && grp("Footswitches and screen", [
+      row("Flip numbers, CC 8 to 19", [c.sw]),
+      c.view && row("Play view", [c.view], "On the pedal, hold CAB to turn it round."),
+      c.scfeet && row("Footswitches in the scenes view", [c.scfeet])]),
+    pmap && c.us && grp("USB audio", [
+      row("The computer records", [c.us], "The DI is what a guitar-to-MIDI program tracks best."),
+      row("The computer's sound comes in", [c.ur], "Before a block: the blocks after it play on the computer's sound. A USB block in the chain takes it instead."),
+      row("The guitar there", [c.ug])]),
+    pmap && grp("Bluetooth", [row("Transmit power", [c.bp], "Lower it if the guitar ticks while the radio works.")]),
+    more);
+}
+
+// the pedal's settings (MAP's): their controls, laid out by renderPmap (protocols 5 to 9) or renderMap10 (protocol 10)
+function pmapControls() {
+  const c = {};
+  const sw = c.sw = h("select", { id: "pmapeach", "aria-label": "How the flip numbers 8 to 19 act", onchange: () => savePmap(pmap.entries, sw.value === "1") },
     h("option", { value: "0", text: "when the switch is let go (it sends 127, then 0)" }),
     h("option", { value: "1", text: "at each message (it alternates 127 and 0)" }));
   sw.value = pmap.each ? "1" : "0";
-  const inp = h("select", { id: "pmapinput", "aria-label": "The guitar's input level", onchange: () => savePmap(pmap.entries, pmap.each, +inp.value) },
+  const inp = c.inp = h("select", { id: "pmapinput", "aria-label": "The guitar's input level", onchange: () => savePmap(pmap.entries, pmap.each, +inp.value) },
     Array.from({ length: 21 }, (_, i) => i - 10).map((d) => h("option", { value: String(d), text: `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d)} dB` })));
   inp.value = String(pmap.inputDb);
-  const tl = h("input", { type: "checkbox", id: "pmaptails", checked: pmap.tails, onchange: () => savePmap(pmap.entries, pmap.each, pmap.inputDb, tl.checked) });
-  const bp = h("select", { id: "pmapbt", "aria-label": "The radio's transmit power", onchange: () => savePmap(pmap.entries, pmap.each, pmap.inputDb, pmap.tails, +bp.value) },
-    h("option", { value: "0", text: "High (as before)" }), h("option", { value: "1", text: "Medium" }), h("option", { value: "2", text: "Low" }));
+  const tl = c.tl = h("input", { type: "checkbox", id: "pmaptails", checked: pmap.tails, onchange: () => savePmap(pmap.entries, pmap.each, pmap.inputDb, tl.checked) });
+  const bp = c.bp = h("select", { id: "pmapbt", "aria-label": "The radio's transmit power", onchange: () => savePmap(pmap.entries, pmap.each, pmap.inputDb, pmap.tails, +bp.value) },
+    h("option", { value: "0", text: "High" }), h("option", { value: "1", text: "Medium" }), h("option", { value: "2", text: "Low" }));
   bp.value = String(pmap.btPower);
-  const bo = h("select", { id: "pmapout", "aria-label": "The output", onchange: () => savePmap(pmap.entries, pmap.each, pmap.inputDb, pmap.tails, pmap.btPower, +bo.value) },
-    h("option", { value: "0", text: "Mono (as before)" }), h("option", { value: "1", text: "Stereo" }),
+  const bo = c.bo = h("select", { id: "pmapout", "aria-label": "The output", onchange: () => savePmap(pmap.entries, pmap.each, pmap.inputDb, pmap.tails, pmap.btPower, +bo.value) },
+    h("option", { value: "0", text: "Mono" }), h("option", { value: "1", text: "Stereo" }),
     h("option", { value: "2", text: "Guitar left, LOW OCTAVE's bass right" }));
   bo.value = String(pmap.outMode || 0);
   // test build 43: USB audio's routing (SETTINGS' USB SEND, USB RETURN, GUITAR), from a pedal that has it
   const u = pmap.usb, setUsb = (k, v) => savePmap(pmap.entries, pmap.each, pmap.inputDb, pmap.tails, pmap.btPower, pmap.outMode, { ...pmap.usb, [k]: v });
-  const us = u && h("select", { id: "pmapusend", "aria-label": "What the computer records", onchange: () => setUsb("send", +us.value) },
-    h("option", { value: "0", text: "The pedal's sound (as before)" }), h("option", { value: "1", text: "DI: the guitar before any block" }),
+  const us = c.us = u && h("select", { id: "pmapusend", "aria-label": "What the computer records", onchange: () => setUsb("send", +us.value) },
+    h("option", { value: "0", text: "The pedal's sound" }), h("option", { value: "1", text: "DI: the guitar before any block" }),
     h("option", { value: "2", text: "DI left, the pedal's sound right" }));
   if (us) us.value = String(u.send);
-  const ur = u && h("select", { id: "pmapuret", "aria-label": "Where the computer's sound comes in", onchange: () => setUsb("ret", +ur.value) },
-    h("option", { value: "0", text: "At the output (as before)" }), h("option", { value: "1", text: "At the input: through the whole chain" }),
+  const ur = c.ur = u && h("select", { id: "pmapuret", "aria-label": "Where the computer's sound comes in", onchange: () => setUsb("ret", +ur.value) },
+    h("option", { value: "0", text: "At the output" }), h("option", { value: "1", text: "At the input: through the whole chain" }),
     app.cat.blocks.map((B, b) => h("option", { value: String(2 + b), text: `Before ${B.name || B.label}` })));
   if (ur) ur.value = String(u.ret);
-  const ug = u && h("select", { id: "pmapugtr", "aria-label": "The guitar where the computer's sound comes in", onchange: () => setUsb("cut", ug.value === "1") },
+  const ug = c.ug = u && h("select", { id: "pmapugtr", "aria-label": "The guitar where the computer's sound comes in", onchange: () => setUsb("cut", ug.value === "1") },
     h("option", { value: "0", text: "Mixed with the computer's sound" }), h("option", { value: "1", text: "Cut while the computer plays" }));
   if (ug) ug.value = u.cut ? "1" : "0";
   // protocol 6 (test builds 46 to 49): GUITAR TONE and PICKUP, PLAY VIEW and the two scene rows
@@ -517,38 +578,46 @@ function renderPmap() {
     e.value = String(typeof mo[k] === "boolean" ? (mo[k] ? 1 : 0) : mo[k]);
     return e;
   };
-  const moreRows = mo && [
-    h("div", { class: "lrow" }, h("span", { text: "Guitar tone" }),
-      sel("pmaptone", "The guitar's tone, as a lower input load would make it", "tone", [[8, "Bright (a buffer at the guitar)"], [0, "Natural (as it is)"], [1, "Smooth"], [2, "Warm"], [3, "Warmer"], [4, "Punchy"], [5, "Dark"], [6, "Darker"], [7, "Muddy"]]),
-      sel("pmappickup", "The pickup it assumes", "pickup", [[0, "Single coil"], [1, "Humbucker"], [2, "P90"]]),
-      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, GUITAR TONE and PICKUP: heard at once, in every preset)" })),
-    h("div", { class: "lrow" }, h("span", { text: "Play view" }),
-      sel("pmapview", "What the pedal's PLAY page shows", "view", [[0, "The chain"], [1, "The switches: the blocks they turn on and off"], [2, "The scenes"]]),
-      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, PLAY VIEW; on the pedal, hold CAB turns it round)" })),
-    h("div", { class: "lrow" }, h("span", { text: "A block with its own switch, in a scene" }),
-      sel("pmapscrule", "Scenes and a block's own switch", "sceneWins", [[0, "Stays with its switch"], [1, "Follows the scene too"]]),
-      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, SCENE+SWITCH)" })),
-    h("div", { class: "lrow" }, h("span", { text: "The footswitches in the scenes view" }),
-      sel("pmapscfeet", "What the footswitches do in the scenes view", "feetPresets", [[0, "Step through the scenes"], [1, "Stay on the presets"]]),
-      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, SCENE FOOTSW)" })),
+  if (mo) {
+    c.tone = sel("pmaptone", "The guitar's tone, as a lower input load would make it", "tone", [[8, "Bright (a buffer at the guitar)"], [0, "Natural (as it is)"], [1, "Smooth"], [2, "Warm"], [3, "Warmer"], [4, "Punchy"], [5, "Dark"], [6, "Darker"], [7, "Muddy"]]);
+    c.pickup = sel("pmappickup", "The pickup it assumes", "pickup", [[0, "Single coil"], [1, "Humbucker"], [2, "P90"]]);
+    c.view = sel("pmapview", "What the pedal's PLAY page shows", "view", [[0, "The chain"], [1, "The switches: the blocks they turn on and off"], [2, "The scenes"]]);
+    c.scrule = !app.ed.hasScenes10 && sel("pmapscrule", "Scenes and a block's own switch", "sceneWins", [[0, "Stays with its switch"], [1, "Follows the scene too"]]);
+    c.scfeet = sel("pmapscfeet", "What the footswitches do in the scenes view", "feetPresets", [[0, "Step through the scenes"], [1, "Stay on the presets"]]);
     // (protocol 7, test build 51) where the expression pedal's volume acts: CC 117's, and a two-job pedal's while its block is off
-    app.ed.hasTwoJobs && h("div", { class: "lrow" }, h("span", { text: "Volume pedal" }),
-      sel("pmapvolat", "Where the expression pedal's volume acts", "volAt", [[0, "At the input, as the guitar's volume knob (AT INPUT)"], [1, "Before the delay and the reverb, the tone kept (BEFORE DLY)"]]),
-      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, VOL PEDAL: CC 117's volume, and a two-job pedal's while its effect is off; the tails ring on)" })),
-  ];
+    c.volat = app.ed.hasTwoJobs && sel("pmapvolat", "Where the expression pedal's volume acts", "volAt", [[0, "At the input, as the guitar's volume knob (AT INPUT)"], [1, "Before the delay and the reverb, the tone kept (BEFORE DLY)"]]);
+  }
   // (protocol 8, ettorebox beta 53) SETTINGS' EQ, over the whole guitar at the output, in every preset
   const eqSel = (id, label, k, opts) => {
     const e = h("select", { id, "aria-label": label, onchange: () => setEq(k, +e.value) }, opts.map(([v, t]) => h("option", { value: String(v), text: t })));
     e.value = String(pmap.eq[k]);
     return e;
   };
-  const eqRows = pmap.eq && pmap.usb && mo && [
-    h("div", { class: "lrow" }, h("span", { text: "General EQ: bass and treble" }),
-      eqSel("pmapeqb", "General EQ bass, a shelf at 100 Hz", "bass", EQ_DB), eqSel("pmapeqt", "General EQ treble, a shelf at 3.5 kHz", "treble", EQ_DB),
+  if (pmap.eq && pmap.usb && mo) {
+    c.eqb = eqSel("pmapeqb", "General EQ bass, a shelf at 100 Hz", "bass", EQ_DB); c.eqt = eqSel("pmapeqt", "General EQ treble, a shelf at 3.5 kHz", "treble", EQ_DB);
+    c.eqm = eqSel("pmapeqm", "General EQ mid", "mid", EQ_DB); c.eqf = eqSel("pmapeqf", "General EQ mid frequency", "freq", EQ_HZ.map((f, i) => [i, `at ${f} Hz`]));
+    c.eqw = eqSel("pmapeqw", "General EQ mid width", "width", EQ_WIDTH.map((t, i) => [i, t]));
+  }
+  return c;
+}
+function renderPmap() {
+  const c = pmapControls(), { sw, inp, tl, bp, bo, us, ur, ug } = c, u = pmap.usb, mo = pmap.more;
+  const moreRows = mo && [
+    h("div", { class: "lrow" }, h("span", { text: "Guitar tone" }), c.tone, c.pickup,
+      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, GUITAR TONE and PICKUP: heard at once, in every preset)" })),
+    h("div", { class: "lrow" }, h("span", { text: "Play view" }), c.view,
+      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, PLAY VIEW; on the pedal, hold CAB turns it round)" })),
+    c.scrule && h("div", { class: "lrow" }, h("span", { text: "A block with its own switch, in a scene" }), c.scrule,
+      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, SCENE+SWITCH)" })),
+    h("div", { class: "lrow" }, h("span", { text: "The footswitches in the scenes view" }), c.scfeet,
+      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, SCENE FOOTSW)" })),
+    c.volat && h("div", { class: "lrow" }, h("span", { text: "Volume pedal" }), c.volat,
+      h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, VOL PEDAL: CC 117's volume, and a two-job pedal's while its effect is off; the tails ring on)" })),
+  ];
+  const eqRows = c.eqb && [
+    h("div", { class: "lrow" }, h("span", { text: "General EQ: bass and treble" }), c.eqb, c.eqt,
       h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, EQ BASS and EQ TREBLE: shelves at 100 Hz and 3.5 kHz, over the whole guitar at the output, every preset; heard at once)" })),
-    h("div", { class: "lrow" }, h("span", { text: "General EQ: mid" }),
-      eqSel("pmapeqm", "General EQ mid", "mid", EQ_DB), eqSel("pmapeqf", "General EQ mid frequency", "freq", EQ_HZ.map((f, i) => [i, `at ${f} Hz`])),
-      eqSel("pmapeqw", "General EQ mid width", "width", EQ_WIDTH.map((t, i) => [i, t])),
+    h("div", { class: "lrow" }, h("span", { text: "General EQ: mid" }), c.eqm, c.eqf, c.eqw,
       h("span", { class: "grow" }), h("span", { class: "dim small", text: "(SETTINGS, EQ MID, EQ MID FREQ and EQ MID WIDTH: a peak or a dip where the room or the speaker needs it)" })),
   ];
   const used = pmap.entries.map((e, i) => [e, i]).filter(([e]) => e);
@@ -580,7 +649,71 @@ function renderPmap() {
         h("button", { type: "button", class: "btn icon small", "aria-label": `Forget CC ${e.src}${isHold(e.mode) ? " held" : ""} on the pedal`,
           onclick: () => savePmap(pmap.entries.map((x, j) => (j === i ? null : x))) }, icon("x")));
     }) : h("p", { class: "dim empty-note", text: `None yet. The pedal keeps up to ${PEDAL_MAP_N}.` }),
-    hasHoldIn(pmap.entries) && h("p", { class: "dim small", id: "pmapdown", text: DOWNGRADE }));
+    !app.ed.hasScenes10 && hasHoldIn(pmap.entries) && h("p", { class: "dim small", id: "pmapdown", text: DOWNGRADE }));
+}
+
+// ---- protocol 10 (ettorebox beta 56): the controller and the boost (SETTINGS' rows; the pedal's GLOBALS) ----
+// Nothing is learned on the pedal any more: each scene says what each switch does (the scenes' grid, and the pedal's
+// SWITCHES page). Here: which Control Change numbers the Chocolate's A to D and the expression pedal send, what the pedal
+// sends at its heel and toe, and the boost: its switch, whether it stays from one preset to the next, this preset's amount
+let g6 = null, g6Wait = null, g6Failed = false;      // (a read under way; the last one got no answer)
+export function loadGlobals() {
+  if (g6Wait) return g6Wait;                         // (one read at a time: the MIDI section and the connection ask together)
+  g6Wait = (async () => {
+    if (app.conn === "ready" && app.ed && app.ed.hasScenes10) {
+      try { g6 = await app.ed.globals(); g6Failed = false; } catch (_) { g6 = null; g6Failed = true; }
+    } else g6 = null;
+    g6Wait = null;
+    emit("globals");
+    return g6;
+  })();
+  return g6Wait;
+}
+export const globalsNow = () => g6;
+export async function saveGlobals(patch) {
+  if (!g6) return null;
+  try {
+    // (the boost as it is now: it may have been switched since GLOBALS was read, on the pedal or on the LIVE page)
+    const on1 = "boostOn" in patch ? patch.boostOn : app.st && app.st.boost ? app.st.boost.on : g6.boostOn;
+    const r = await app.ed.setGlobals({ ...g6, ...patch, boostOn: on1 });
+    if (r.rc === 0) g6 = r; else say(r.rc === 2 ? "The pedal could not write its flash." : "The pedal refused it.", "err");
+  } catch (e) { say(`Not changed: ${e.message}`, "err"); }
+  emit("globals"); renderMap();
+  return g6;
+}
+const BOOST_SW = ["None", "Left footswitch", "Right footswitch", "Chocolate A", "Chocolate B", "Chocolate C", "Chocolate D"];
+function ccSelect(id, label, v, pick) {
+  const e = h("select", { id, "aria-label": label, onchange: () => pick(e.value === "off" ? null : +e.value) },
+    h("option", { value: "off", text: "Off" }), Array.from({ length: 126 }, (_, i) => h("option", { value: String(i), text: `CC ${i}` })));
+  e.value = v === null ? "off" : String(v);
+  return e;
+}
+function controllerRows10(row) {
+  if (!g6 && g6Failed) return h("p", { class: "dim small", text: "The pedal did not answer for its controller's settings: connect again." });
+  if (!g6) { loadGlobals().then(() => renderMap()); return h("p", { class: "dim small", text: "Reading the controller's settings…" }); }
+  const LET = ["A", "B", "C", "D"];
+  const num = (id, label, v, pick) => { const e = h("input", { type: "number", id, min: 0, max: 127, value: v, "aria-label": label, class: "small",
+    onchange: () => pick(Math.max(0, Math.min(127, +e.value | 0))) }); return e; };
+  const bsw = h("select", { id: "g6boostsw", "aria-label": "The boost's switch", onchange: () => saveGlobals({ boostSw: +bsw.value }) },
+    BOOST_SW.map((t, i) => h("option", { value: String(i), text: t })));
+  bsw.value = String(g6.boostSw);
+  const keep = h("input", { type: "checkbox", id: "g6boostkeep", checked: g6.boostStays, onchange: () => saveGlobals({ boostStays: keep.checked }) });
+  const slot = app.st ? app.st.slot : 0;
+  const db = h("select", { id: "g6boostdb", "aria-label": "This preset's boost", onchange: () => { const d = [...g6.boostDb]; d[slot] = +db.value; saveGlobals({ boostDb: d, boostRaw: null }); } },
+    Array.from({ length: 13 }, (_, i) => h("option", { value: String(i), text: `+${i} dB` })));
+  db.value = String(g6.boostDb[slot]);
+  return [
+    row("Chocolate A to D", LET.map((l, i) => h("label", { class: "set-lab" }, h("span", { text: l }),
+      ccSelect(`g6choc${l}`, `The Chocolate's ${l} sends`, g6.choc[i], (v) => { const c = [...g6.choc]; c[i] = v; saveGlobals({ choc: c }); }))),
+      "Held 0.6 s: scenes 1 to 4, in every preset; a tap does the scene's job. The Chocolate in its mode 4, Press-Release: 127 pressed, 0 let go."),
+    row("Expression pedal", [ccSelect("g6expcc", "The expression pedal sends", g6.expCc, (v) => saveGlobals({ expCc: v })),
+      h("label", { class: "set-lab" }, h("span", { text: "heel" }), num("g6expheel", "What the pedal sends at its heel", g6.expHeel, (v) => saveGlobals({ expHeel: v }))),
+      h("label", { class: "set-lab" }, h("span", { text: "toe" }), num("g6exptoe", "What the pedal sends at its toe", g6.expToe, (v) => saveGlobals({ expToe: v })))],
+      "What it does is each scene's own."),
+    row("Boost", [bsw, h("label", { class: "tick" }, keep, " Stays across presets"),
+      h("label", { class: "set-lab" }, h("span", { text: "this preset" }), db)],
+      "The chain's last fader pushed up; the pedal's screen turns dark red while it is on. CC 69 too."),
+  ];
 }
 
 // how a learned switch acts, as a list: on a press (127, then 0), at each message, or (after beta 55) when held 0.6 s, where
@@ -654,7 +787,8 @@ export function initMidi() {
   loadCfg();
   on("conn", () => {
     learning = null; catching = null;
-    if (app.conn === "ready") { listen(); app.ed.onMidi = fromPedal; app.ed.onMidiIn = fromPedalIn; loadUa(); loadPmap(); } else { ua = null; pmap = null; plist = null; }
+    g6Failed = false;
+    if (app.conn === "ready") { listen(); app.ed.onMidi = fromPedal; app.ed.onMidiIn = fromPedalIn; loadUa(); loadPmap(); loadGlobals(); } else { ua = null; pmap = null; plist = null; g6 = null; }
     renderAll();
   });
   on("ports", () => { listen(); if (app.view === "midi") { renderConn(); renderMap(); } });

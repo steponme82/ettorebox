@@ -8,12 +8,16 @@
 // the pedal's, opens what it does, changed on the pedal at once: in this preset only (its own controls, PL) or in every
 // preset (MAP). A button's number is named by pressing it once, kept in this browser (until then: the numbers the pedal
 // has learned for switches, lowest first). docs/pxmidi.js has the rules (switchJobs, expJob), edmidi.js the tables.
+// Ettorebox beta 56 (editor protocol 10): nothing is learned any more. The page shows the scene playing's switches (the
+// pedal's FOOT L and FOOT R, the Chocolate's A to D with their numbers from the pedal, held: scenes 1 to 4) and its
+// expression pedal, a tile opening the scene's job (edscenes.js), and a BOOST button.
 
 import { app, h, fill, on, blk, typeOf, slotName, say } from "./edcore.js";
-import { scenesNow, sceneShort } from "./edscenes.js";
-import { learnTables, writeMap, writePl, forgetPl, DOWNGRADE } from "./edmidi.js";
+import { scenesNow, sceneShort, switchWords, expWords, openSwitch } from "./edscenes.js";
+import { learnTables, writeMap, writePl, forgetPl, DOWNGRADE, globalsNow } from "./edmidi.js";
+import { refreshState } from "./edpresets.js";
 import { pedalTarget, pedalLearn, pedalForget, presetEntry, switchJobs, entryTgt, expJob, switchMode,
-  MAP_HOLD, MAP_PRESS, MAP_EACH, MAP_VALUE, PL_DUAL, plKind, dualOk, dualDefault, CC_EXP, SCENES, HOLD_MS, B_SFX } from "./pxmidi.js";
+  MAP_HOLD, MAP_PRESS, MAP_EACH, MAP_VALUE, PL_DUAL, plKind, dualOk, dualDefault, CC_EXP, SCENES, HOLD_MS, B_SFX, B_PITCH } from "./pxmidi.js";
 
 const KEY = "ettorebox-live-v1";
 const LETTERS = ["A", "B", "C", "D"];
@@ -35,9 +39,12 @@ function saveNamed() { try { localStorage.setItem(KEY, JSON.stringify(named)); }
 
 // ---- which numbers ----
 const tables = () => { const { pmap, plist } = learnTables(); return { map: pmap ? pmap.entries : null, pl: plist ? plist.entries : null, pmap, plist }; };
+// (protocol 10) the scenes' switches and the pedal's numbers (GLOBALS) in place of the learned tables
+const ten = () => !!(app.ed && app.ed.hasScenes10);
 // the expression pedal's number: named, else a pedal the preset has learned (its two-job pedal first), else one learned for
-// every preset, else CC 117 (the pedal's own expression number, a Chocolate Plus's jack)
+// every preset, else CC 117 (the pedal's own expression number, a Chocolate Plus's jack). Protocol 10: the pedal's (EXP CC)
 function expCc() {
+  if (ten()) { const g = globalsNow(); return g ? g.expCc : CC_EXP; }
   if (named.exp !== null) return named.exp;
   const { pl, map } = tables(), feetCc = new Set(named.feet.filter(Boolean).map((f) => f.cc));
   const value = (list) => (list || []).filter((e) => e && plKind(e.mode) === MAP_VALUE && e.src < 126 && !feetCc.has(e.src));
@@ -124,15 +131,19 @@ let page = null;     // { el, parts } of the page shown (built again with the ph
 let key = "";
 export function livePage(paints, goTo) {
   const top = h("div", { class: "lv-top" }), blocks = h("div", { class: "lv-blocks", role: "group", "aria-label": "The blocks, on and off" });
-  const exp = h("button", { type: "button", class: "lv-exp", onclick: () => openDlg("exp") });
+  const exp = h("button", { type: "button", class: "lv-exp", onclick: () => { const sc = scenesNow(); if (ten() && sc) openSwitch(sc.cur, "exp"); else openDlg("exp"); } });
   const feetEl = h("div", { class: "lv-feet", role: "group", "aria-label": "The foot controller's buttons" });
   const nameAll = h("button", { type: "button", class: "btn small lv-nameall", onclick: () => (naming ? stopNaming() : startNaming(0, true)) });
   const say1 = h("p", { class: "lv-say", role: "status" });
   const expH = h("div", { class: "lv-h" }, h("span", { class: "ph-lab", text: "Expression pedal" }));
   const feetH = h("div", { class: "lv-h" }, h("span", { class: "ph-lab", text: "Foot controller" }), h("span", { class: "grow" }), nameAll);
+  // (protocol 10) the pedal's own two footswitches, as PLAY's SWITCHES view has them, and the boost
+  const boost = h("button", { type: "button", class: "lv-boost", onclick: toggleBoost });
+  const pedalH = h("div", { class: "lv-h" }, h("span", { class: "ph-lab", text: "The pedal's footswitches" }));
+  const pedalEl = h("div", { class: "lv-feet two", role: "group", "aria-label": "The pedal's footswitches" });
   const el = h("section", { class: "ph-page ph-live", "data-b": "live", "aria-label": "Live: what plays now" },
-    top, blocks, expH, exp, feetH, feetEl, say1);
-  page = { el, top, blocks, exp, feetEl, nameAll, say1, goTo, ctl: [expH, exp, feetH, feetEl] };
+    top, blocks, boost, expH, exp, pedalH, pedalEl, feetH, feetEl, say1);
+  page = { el, top, blocks, exp, feetEl, nameAll, say1, goTo, boost, pedalEl, ctl: [expH, exp, feetH, feetEl], ten: [boost, pedalH, pedalEl] };
   key = "";
   paints.push(paintLive);
   return el;
@@ -140,7 +151,8 @@ export function livePage(paints, goTo) {
 function liveKey() {
   const st = app.st, p = st.preset, sc = scenesNow(), { pmap, plist } = tables();
   return JSON.stringify([st.slot, p.name, st.dirty, Math.round((st.tempo || 0) * 10), p.on, p.type, p.order, p.p[3], sc && [sc.cur, sc.names],
-    pmap && pmap.entries, plist && [plist.slot, plist.entries], named, naming && [naming.what, naming.cc]]);
+    pmap && pmap.entries, plist && [plist.slot, plist.entries], named, naming && [naming.what, naming.cc],
+    ten() && [st.boost, globalsNow(), sc && [sc.flags, sc.switches], p.p[2], p.p[4]]]);
 }
 function paintLive() {
   if (!page || !app.st) return;
@@ -155,12 +167,24 @@ function paintLive() {
     app.ed && app.ed.hasTempo && st.tempo ? h("span", { class: "lv-tempo", text: `${Math.round(st.tempo * 10) / 10} BPM` }) : null);
   page.top.hidden = !page.top.childNodes.length;
   // a pedal that learns no controls (OpenPocket, ettorebox before its Bluetooth image): no MIDI_IN either, the blocks only
-  for (const el of page.ctl) el.hidden = !pmap;
+  for (const el of page.ctl) el.hidden = !pmap && !ten();
+  for (const el of page.ten) el.hidden = !ten();
+  page.nameAll.hidden = ten();
   fill(page.blocks, p.order.map((b) => {
     const B = blk(b), on1 = !!p.on[b], T = typeOf(p, b);
     return h("button", { type: "button", class: `lv-b${on1 ? " on" : ""}`, style: `--c:${B.color}`, "aria-label": `${B.name}, ${T.name}, ${on1 ? "on" : "off"}: its page`,
       onclick: () => page.goTo(b) }, h("b", { text: B.label }), h("small", { text: T.name }));
   }));
+  if (ten() && sc) {
+    fill(page.blocks, p.order.map((b) => {
+      const B = blk(b), on1 = !!p.on[b], T = typeOf(p, b);
+      return h("button", { type: "button", class: `lv-b${on1 ? " on" : ""}`, style: `--c:${B.color}`, "aria-label": `${B.name}, ${T.name}, ${on1 ? "on" : "off"}: its page`,
+        onclick: () => page.goTo(b) }, h("b", { text: B.label }), h("small", { text: T.name }));
+    }));
+    paintLive10(st, p, sc);
+    if (dlg && dlg.open) dlg.close();
+    return;
+  }
   // the expression pedal
   const ex = expNow();
   page.exp.className = `lv-exp${ex.line ? ` ${ex.line}` : ""}`;
@@ -198,6 +222,56 @@ function paintLive() {
   if (dlg && dlg.open) drawDlg();
 }
 
+// ---- protocol 10 (ettorebox beta 56): the scene playing's switches and pedal, the boost ----
+const BOOST_ON = ["", "FOOT L", "FOOT R", "A", "B", "C", "D"];
+function paintLive10(st, p, sc) {
+  const g = globalsNow(), cur = sc.cur, boostOn = !!(st.boost && st.boost.on), db = st.boost ? st.boost.db : 6;
+  page.boost.className = `lv-boost${boostOn ? " on" : ""}`;
+  page.boost.setAttribute("aria-pressed", boostOn ? "true" : "false");
+  page.boost.setAttribute("aria-label", `Boost +${db} dB, ${boostOn ? "on" : "off"}: turn it ${boostOn ? "off" : "on"}`);
+  fill(page.boost, h("b", { text: "BOOST" }), h("span", { class: "lv-bdb", text: `+${db} dB` }),
+    g && g.boostSw ? h("small", { text: `its switch: ${BOOST_ON[g.boostSw]}` }) : h("small", { text: "no switch (the MIDI section)" }));
+  // the expression pedal: the scene's job (AUTO: the pedal's own, CC 117's)
+  const w = expWords(cur), src = expCc(), tn = (b) => typeOf(p, b).name;
+  const autoOff = (b) => { const T = typeOf(p, b), k = T.name === "WAH" ? T.params.findIndex((q) => q.name === "AUTO OFF") : -1; return k >= 0 && p.p[b][k] > 0; };
+  let what = "Nothing", sub = "the pedal does nothing in this scene", line = "", note = "";
+  if (w.job === "auto") {
+    if (p.on[B_PITCH] && tn(B_PITCH) === "WHAMMY") { what = `${blk(B_PITCH).label} WHAMMY`; sub = "the WHAMMY that is on: heel the note, toe its SHIFT"; line = "fx"; }
+    else if (p.on[B_SFX] && /^(AUTO )?WAH$/.test(tn(B_SFX))) { what = `${blk(B_SFX).label} ${tn(B_SFX)}`; sub = "the wah that is on: its sweep, heel to toe"; line = "fx"; if (autoOff(B_SFX)) note = "AUTO OFF: heard only while the pedal moves"; }
+    else { what = "VOLUME"; sub = "no WHAMMY or wah on: heel silent, toe at unity"; line = "vol"; }
+  } else if (w.job === "set") {
+    if (w.dual && !p.on[w.b]) { what = "VOLUME"; sub = `${blk(w.b).label} is off; while it is on: ${w.long}`; line = "vol"; }
+    else { what = w.short.replace(/ \+VOL$/, ""); sub = w.long; line = "fx"; if (w.b === B_SFX && w.k === 0 && autoOff(B_SFX)) note = "AUTO OFF: heard only while the pedal moves"; }
+  }
+  page.exp.className = `lv-exp${line ? ` ${line}` : ""}`;
+  page.exp.setAttribute("aria-label", `Expression pedal${src === null ? ", no number" : `, CC ${src}`}: ${what}. Change it in this scene`);
+  fill(page.exp,
+    h("span", { class: "lv-k" }, h("b", { text: "EXP" }), src === null ? " OFF" : ` CC ${src}`, h("span", { class: "lv-where", text: "this scene's" })),
+    h("span", { class: "lv-what", text: what }),
+    sub && h("span", { class: "lv-sub2", text: sub }),
+    note && h("span", { class: "lv-note2", text: note }),
+    h("i", { class: "lv-pos", "aria-hidden": "true", style: expPos < 0 ? null : `inline-size:${Math.round(expPos * 100 / 127)}%` }));
+  // the six switches: what a press does in this scene, and the Chocolate's hold (scenes 1 to 4)
+  const tile = (i) => {
+    const sw = switchWords(cur, i), choc = i >= 2, cc = choc && g ? g.choc[i - 2] : null;
+    const lit = sw.boost ? boostOn : sw.scene !== undefined ? cur === sw.scene : sw.b !== undefined && !/A\/B$/.test(sw.short) ? !!p.on[sw.b] : false;
+    const col = sw.b !== undefined ? blk(sw.b).color : sw.boost ? "oklch(0.7 0.17 25)" : "var(--acc)";
+    return h("button", { type: "button", class: `lv-ft${cc !== null && downs.has(cc) ? " down" : ""}${cc !== null && helds.has(cc) ? " held" : ""}`, "data-cc": cc === null ? null : String(cc),
+      "aria-label": `${i < 2 ? (i ? "Right footswitch" : "Left footswitch") : `Button ${LETTERS[i - 2]}${cc === null ? "" : `, CC ${cc}`}`}: ${sw.long}${choc ? `; held, ${scLong(i - 2)}` : ""}. Change it in this scene`,
+      onclick: () => openSwitch(cur, i) },
+      h("span", { class: "lv-l" }, i < 2 ? (i ? "R" : "L") : LETTERS[i - 2], h("small", { text: i < 2 ? "FOOT" : cc === null ? "OFF" : `CC ${cc}` })),
+      h("span", { class: `lv-p${lit ? " lit" : ""}`, style: `--c:${col}`, text: sw.short }),
+      choc && h("span", { class: `lv-hd${cur === i - 2 ? " lit" : ""}`, style: "--c:var(--acc)" }, h("small", { text: "HOLD " }), scShort(i - 2)));
+  };
+  fill(page.pedalEl, [0, 1].map(tile));
+  fill(page.feetEl, [2, 3, 4, 5].map(tile));
+  page.say1.textContent = "Tap a switch or the pedal to change what it does in this scene (a change until SAVE). The footswitches' jobs act in the pedal's SWITCHES view.";
+}
+async function toggleBoost() {
+  if (!app.st || !app.ed || !ten()) return;
+  try { await app.ed.boost(!(app.st.boost && app.st.boost.on)); await refreshState(); } catch (e) { say(`Not changed: ${e.message}`, "err"); }
+}
+
 // ---- what the controller sends the pedal: the button just pressed, held; the pedal's position; a button being named ----
 const tilesOf = (cc) => document.querySelectorAll(`.lv-ft[data-cc="${cc}"]`);
 function heard(m) {
@@ -207,7 +281,7 @@ function heard(m) {
     expPos = m.value;
     const bar = document.querySelector(".lv-exp .lv-pos");
     if (bar) bar.style.inlineSize = `${Math.round(m.value * 100 / 127)}%`;
-  } else if (!named.feet.some((f) => f && f.cc === m.cc && f.mom === false)) {
+  } else if (ten() || !named.feet.some((f) => f && f.cc === m.cc && f.mom === false)) {
     // a button down (64 and up), held past HOLD_MS, let go (as the pedal times a hold; MIDI_IN comes at most every 40 ms).
     // Not a button that latches: its 127 stays until the next press
     clearTimeout(downAt.get(m.cc));
@@ -479,5 +553,7 @@ export function initLive() {
   loadNamed();
   on("midiin", heard);
   on("learned", () => { if (page) paintLive(); });
+  on("globals", () => { if (page) paintLive(); });            // (protocol 10: the numbers, the boost's switch)
+  on("scenes", () => { if (page && ten()) paintLive(); });    // (protocol 10: a scene's switches changed)
   on("conn", () => { if (app.conn !== "ready") { stopNaming(); if (dlg && dlg.open) dlg.close(); } });
 }

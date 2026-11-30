@@ -10,7 +10,7 @@ const H = [0x7D, 0x4F, 0x50];
 export const C = { INFO: 1, CAT_BLOCK: 2, CAT_TYPE: 3, TEXTS: 4, STATE: 5, SET: 6, ORDER: 7, NAME: 8, PUT: 9, SELECT: 10,
   FOCUS: 11, LIST: 12, SLOT_GET: 13, SLOT_PUT: 14, COMMIT: 15, SAVE: 16, WATCH: 17, PING: 18,
   NAM_LIST: 19, NAM_WRITE: 20, NAM_COMMIT: 21, NAM_ERASE: 22, DIAG: 23, IR_LIST: 24, IR_WRITE: 25, IR_COMMIT: 26, IR_ERASE: 27,
-  USB_AUDIO: 28, MIDI_IN: 29, MAP: 30, NAM_RENAME: 31, PL: 32, SCENE: 33, TEMPO: 34 };
+  USB_AUDIO: 28, MIDI_IN: 29, MAP: 30, NAM_RENAME: 31, PL: 32, SCENE: 33, TEMPO: 34, GLOBALS: 35, PATH: 36 };
 export const NAM_CHUNK = 112;     // bytes per NAM_WRITE (firmware/px_models.h NM_CHUNK)
 // test build 50: a scene's name as the pedal keeps it: 3 characters of ASCII 32..126 at most, in capitals as the pedal draws them
 export const cleanSceneName = (s) => String(s ?? "").toUpperCase().replace(/[^\x20-\x7E]/g, "").trim().slice(0, 3).trim();
@@ -278,6 +278,7 @@ export class Editor {
       st.tempo = this._bpm(r); st.own = this._bpm(r);
       st.preset.tempo = usesNotes(st.preset) ? Math.round(st.tempo) : 0;   // (what SAVE would keep)
     }
+    if (this.hasScenes10 && r.i + 2 <= r.a.length) st.boost = { on: !!r.b(), db: r.b() };   // (protocol 10: the boost)
     return st;
   }
   _bpm(r) { const lo = r.b(), hi = r.b(); return (lo | hi << 7) / 10; }
@@ -458,7 +459,7 @@ export class Editor {
   // sound stays as it is). An entry: { src, dst, mode, lo, hi, clo, chi } (docs/pxmidi.js). One entry a request: a request
   // over Bluetooth MIDI is 160 bytes at most
   // -> { rc (0 ok, 1 invalid, 2 flash, 3 no place left), slot, used (every preset's), places, entries }
-  get hasPresetLearn() { return !!(this.info && this.info.proto >= 6); }
+  get hasPresetLearn() { return !!(this.info && this.info.proto >= 6 && this.info.proto < 10); }   // (protocol 10: none)
   // protocol 7 (test build 51): a preset's own pedal with two jobs (an entry's mode bit 6, docs/pxmidi.js PL_DUAL), and MAP's
   // VOL PEDAL (more.volAt)
   get hasTwoJobs() { return !!(this.info && this.info.proto >= 7); }
@@ -495,6 +496,8 @@ export class Editor {
   //    patch's, 0..7: SCENE_STEPS_DB), saved: { cur, set, masks, names, tones, steps } (as
   //    saved with the preset) }
   get hasScenes() { return !!(this.info && this.info.proto >= 6); }
+  // protocol 10 (ettorebox beta 56): each scene a whole sound and its own switches; GLOBALS, PATH, the boost; nothing learned
+  get hasScenes10() { return !!(this.info && this.info.proto >= 10); }
   _sc(r) {
     const q = new Reader(r), rc = q.b();
     const one = () => { const cur = q.b(), set = q.b(), masks = []; for (let i = 0; i < 4; i++) masks.push(q.b() | q.b() << 7); return { cur, set, masks }; };
@@ -506,7 +509,14 @@ export class Editor {
     const nn = names(), sn = nn && names();
     const four = () => (q.i + 4 > q.a.length ? null : [q.b(), q.b(), q.b(), q.b()]);   // (protocol 8: after the names)
     const tn = nn && four(), ts = tn && four(), st = ts && four(), ss = st && four();   // (the tones, then the INPUT steps)
-    return { rc, ...now, names: nn, tones: tn, steps: st, saved: { ...saved, names: sn, tones: ts, steps: ss } };
+    let ten = null;                                                  // (protocol 10: the scenes' sounds and switches)
+    if (ss && q.i + 1 + 4 * SCENE_SOUND + 4 * SCENE_SW <= q.a.length) {
+      const flags = q.b(), sounds = [], switches = [];
+      for (let n = 0; n < 4; n++) { const b = q.bytes(SCENE_SOUND); sounds.push(flags >> n & 1 || n === now.cur ? decodeSceneSound(b) : null); }
+      for (let n = 0; n < 4; n++) { const b = q.bytes(SCENE_SW); switches.push(flags >> (4 + n) & 1 ? decodeSwitches(b) : null); }
+      ten = { flags, sounds, switches };
+    }
+    return { rc, ...now, names: nn, tones: tn, steps: st, ...(ten || {}), saved: { ...saved, names: sn, tones: ts, steps: ss } };
   }
   async scenes() { return this._sc(await this.request(C.SCENE)); }
   async sceneRecall(n) { return this._sc(await this.request(C.SCENE, [1, n])); }          // (as CC 65 + n)
@@ -523,6 +533,62 @@ export class Editor {
   async sceneTone(n, tone) { return this._sc(await this.request(C.SCENE, [5, n, Math.max(0, Math.min(9, tone | 0))])); }
   // protocol 8: scene n's INPUT step over the patch's INPUT (0 none, 1..7: SCENE_STEPS_DB); a change until SAVE
   async sceneStep(n, step) { return this._sc(await this.request(C.SCENE, [6, n, Math.max(0, Math.min(7, step | 0))])); }
+  // protocol 10: scene n's whole sound ({ type, p } a block, the catalogue's order; GT's guitar input the preset's) and its
+  // switches (decodeSwitches' shape); a change until SAVE, the scene playing's sound heard at once
+  async sceneSound(n, sound) { return this._sc(await this.request(C.SCENE, [7, n, ...encodeSceneSound(sound)])); }
+  async sceneSwitches(n, sw) { return this._sc(await this.request(C.SCENE, [8, n, ...encodeSwitches(sw)])); }
+  // protocol 10: SETTINGS' controller and boost, the starting points, every preset's boost, the boost on (written to the flash)
+  _globals(r) {
+    const q = new Reader(r), rc = q.b(), off = (v) => (v === 127 ? null : v);
+    const choc = [q.b(), q.b(), q.b(), q.b()].map(off), expCc = off(q.b()), expHeel = q.b(), expToe = q.b(), boostSw = q.b(), flags = q.b();
+    const start = [q.b(), q.b(), q.b(), q.b()].map(off), boost = []; for (let i = 0; i < 52; i++) boost.push(q.b());
+    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn: !!q.b() };
+  }
+  async globals() { return this._globals(await this.request(C.GLOBALS)); }
+  async boost(on) { return this._globals(await this.request(C.GLOBALS, [on ? 1 : 0])); }   // (the boost alone, nothing written)
+  async setGlobals(g) {
+    const v = (x) => (x === null || x === undefined ? 127 : x & 127);
+    const raw = g.boostRaw ? [...g.boostRaw] : g.boostDb.map((d) => (d === 6 ? 0 : 1 + d));
+    return this._globals(await this.request(C.GLOBALS, [...g.choc.map(v), v(g.expCc), g.expHeel & 127, g.expToe & 127, g.boostSw & 127,
+      g.boostStays ? 1 : 0, ...g.start.map(v), ...raw.map((b) => b & 127), g.boostOn ? 1 : 0], 4000));
+  }
+  // protocol 10: the playing preset's parallel section, Helix's path B: split and merge (columns of the order, the merge one past
+  // the last; null none), the blocks on path B, the two paths' levels (0 off, 1..37: -30..+6 dB, 31: 0 dB). A change until SAVE
+  _path(r) {
+    const q = new Reader(r), rc = q.b(), sp = q.b(), mg = q.b(), bm = q.b() | q.b() << 7, la = q.b(), lb = q.b();
+    return { rc, split: sp === 127 ? null : sp, merge: mg === 127 ? null : mg, blocksB: bm, levelA: la, levelB: lb };
+  }
+  async path() { return this._path(await this.request(C.PATH)); }
+  async setPath(p) {
+    return this._path(await this.request(C.PATH, p.split === null ? [127, 127, 0, 0, 31, 31]
+      : [p.split, p.merge, p.blocksB & 127, (p.blocksB >> 7) & 31, p.levelA, p.levelB]));
+  }
+  // protocol 10: all a SAVE keeps of the preset playing, as it plays: its sound, its scenes (each one's blocks, tone, INPUT
+  // step, name, sound and switches; the one playing), path B, its boost's amount. putWhole puts it back on the preset playing
+  // (SAVE then writes it into a slot; the boost's amount is GLOBALS'). Moving a preset uses them (docs/edpresets.js)
+  async wholeOf() {
+    const st = await this.state(), sc = await this.scenes(), path = await this.path();
+    return { preset: st.preset, boostDb: st.boost ? st.boost.db : 6, sc, path };
+  }
+  async putWhole(w) {
+    const sc = w.sc;
+    let now = await this.scenes();
+    if (now.cur !== sc.cur) now = await this.sceneRecall(sc.cur);   // (the scene playing first: a recall stores the one left)
+    for (let n = 0; n < 4; n++) now = await this.sceneForget(n);   // (none stored, no sound or switches of their own)
+    await this.put(w.preset);
+    for (let n = 0; n < 4; n++) {
+      if (sc.names && sc.names[n] !== now.names[n]) await this.sceneName(n, sc.names[n]);
+      if (sc.set >> n & 1) {
+        await this.sceneSet(n, sc.masks[n] & 0xFFF);
+        if (sc.tones && sc.tones[n]) await this.sceneTone(n, sc.tones[n]);
+        if (sc.steps && sc.steps[n]) await this.sceneStep(n, sc.steps[n]);
+        if (sc.sounds && sc.sounds[n] && n !== sc.cur) await this.sceneSound(n, sc.sounds[n]);
+      }
+      if (sc.switches && sc.switches[n]) await this.sceneSwitches(n, sc.switches[n]);
+    }
+    const p = w.path;
+    return this.setPath(p && p.split !== null ? p : { split: null });
+  }
   async irTexts() {
     const b = this.cat.blocks.findIndex((x) => x.label === "CAB");
     const t = b < 0 ? -1 : this.cat.blocks[b].types.findIndex((x) => x && x.name === "USER IR");
@@ -532,6 +598,28 @@ export class Editor {
     const texts = []; for (let v = 0; v <= 100; v++) texts.push(q.s());
     this.cat.blocks[b].types[t].params[0].texts = texts;
   }
+}
+
+// ---- protocol 10 (ettorebox beta 56): a scene's sound and its switches ----
+export const SCENE_SOUND = 72, SCENE_SW = 24;
+export const SW_NAMES = ["FOOT L", "FOOT R", "CHOC A", "CHOC B", "CHOC C", "CHOC D"];
+export const SW_JOBS = ["NONE", "ON/OFF", "A/B", "SCENE", "TAP", "NEXT", "PREV"];   // (the job in bits 4-6)
+export const EXP_JOBS = ["AUTO", "NONE", "SETTING"];
+export function decodeSceneSound(b) { return Array.from({ length: 12 }, (_, i) => ({ type: b[i * 6], p: b.slice(i * 6 + 1, i * 6 + 6) })); }
+export function encodeSceneSound(s) { return s.flatMap((x) => [x.type & 127, ...x.p.map((v) => v & 127)]); }
+export function decodeSwitches(b) {
+  const sw = [];
+  for (let i = 0; i < 6; i++) { const j = b[3 * i] >> 4 & 7; sw.push({ job: j, block: b[3 * i] & 15, a: b[3 * i + 1], b: b[3 * i + 2] }); }
+  const e = 18;
+  return { sw, exp: { job: b[e] >> 4 & 3, block: b[e] & 15, k: b[e + 1] & 7, dual: !!(b[e + 1] & 0x40), heel: b[e + 2], toe: b[e + 3] } };
+}
+export function encodeSwitches(x) {
+  const out = [];
+  for (let i = 0; i < 6; i++) { const s = x.sw[i] || { job: 0, block: 0, a: 0, b: 0 }; out.push((s.job & 7) << 4 | (s.block & 15), s.a & 127, s.b & 127); }
+  const e = x.exp;
+  out.push((e.job & 3) << 4 | (e.block & 15), (e.k & 7) | (e.dual ? 0x40 : 0), e.heel & 127, e.toe & 127);
+  while (out.length < SCENE_SW) out.push(0);                    // (the table's 2 spare bytes)
+  return out;
 }
 
 // ---- preset files (JSON, blocks and types by name) ----
