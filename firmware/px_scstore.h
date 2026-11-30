@@ -88,7 +88,7 @@ static void sr_read(uint32_t slot, px_sr_t *r)
         !ota_fread(sr_at(sr_sec[idx]) + SR_HDR + (slot % SR_PER) * SR_LEN, r, SR_LEN) && sr_valid(r, slot)) return;
     sr_blank(r, slot);
 }
-static void px_sr_load(uint32_t slot) { sr_read(slot, &px_sr); }   /* (PX_SC_LOAD: the playing preset's) */
+static void px_sr_load(uint32_t slot) { sr_read(slot, &px_sr); px_sr_loaded(); }   /* (PX_SC_LOAD: the playing preset's) */
 
 /* write slot's record into a spare sector with its 8 neighbours, the header last; 0 = ok. The record: r (RAM), else slot
  * from's as stored (a copy), else blank (from >= ST_NSLOT). Called with the audio held (st_commit) */

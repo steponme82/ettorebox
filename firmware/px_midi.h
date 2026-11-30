@@ -367,6 +367,31 @@ typedef struct {
 } px_sr_t;
 static px_sr_t px_sr;
 static void px_sr_load(uint32_t slot);                 /* (px_scstore.h: the slot's, from the flash) */
+#define PX_SNAP_LEN (PX_NBLK * (1u + PX_NPAR))
+static uint32_t sr_saved_h[PX_SC_N];                   /* (each scene's sound as its slot has it, hashed, and which are stored:
+                                                        * EDITED, ui.h ui_dirty) */
+static uint8_t sr_saved_flags;
+static void px_snap_of(const px_preset_t *p, uint8_t *s)   /* a sound's blocks' models and settings, as a scene keeps them: all
+                                                        * but the GT's GTR TONE + PICKUP and INPUT, the guitar's, the preset's
+                                                        * for every scene (a scene's own tone and step go over them: PX_SC_TONE,
+                                                        * px_si) */
+{
+    for (uint32_t b = 0; b < PX_NBLK; b++, s += 1u + PX_NPAR) {
+        s[0] = p->type[b]; memcpy(s + 1, p->p[b], PX_NPAR);
+        if (b == PX_B_GATE) s[1u + PX_GT_TONE] = s[1u + PX_GT_INPUT] = 0;
+    }
+}
+static uint32_t px_snap_hash(const uint8_t *s)
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < PX_SNAP_LEN; i++) h = (h ^ s[i]) * 16777619u;
+    return h;
+}
+static void px_sr_loaded(void)                         /* (px_sr_load, after reading: what the slot has) */
+{
+    for (uint32_t i = 0; i < PX_SC_N; i++) sr_saved_h[i] = px_snap_hash(&px_sr.snap[i][0][0]);
+    sr_saved_flags = px_sr.flags;
+}
 #define PX_SC_LOAD(i) (px_sc = px_sc_tab[(i) < 52u ? (i) : 0u], px_si = (uint16_t)px_si_get(i), px_scn_load(i), \
                       px_midi_dual_sync(i), pxt_slot(st_tempo(i)), px_sr_load(i), PX_BOOST_KEEP())   /* (51: its pedal; 53:
                                                    * its scenes' INPUT steps; beta 55: its own tempo, if it has one; beta 56: its

@@ -195,14 +195,26 @@ static int ui_dirty(void)              /* the preset differs from what its slot 
     {   /* test build 49: in a scene, the blocks' on and off against that scene as saved (a recall is no change); the other
          * scenes as kept against them as saved */
         const px_sc_t *t = &px_sc_tab[cur_preset < 52u ? cur_preset : 0u];
-        uint8_t on[PX_NBLK];
+        uint8_t on[PX_NBLK], ty[PX_NBLK], pv[PX_NBLK][PX_NPAR], s[PX_SNAP_LEN];
         int d;
-        memcpy(on, ui_ref.on, sizeof on);
+        const int snap = (sr_saved_flags >> px_sc.cur & 1u) != 0u;   /* (beta 56: the scene playing has a sound of its own as saved:
+                                                        * its models and settings against that, not against the slot's) */
+        memcpy(on, ui_ref.on, sizeof on); memcpy(ty, ui_ref.type, sizeof ty); memcpy(pv, ui_ref.p, sizeof pv);
         if (t->set >> px_sc.cur & 1u) for (int b = 0; b < PX_NBLK; b++) ui_ref.on[b] = (uint8_t)(t->mask[px_sc.cur] >> b & 1u);
+        if (snap) {
+            memcpy(ui_ref.type, PRESET.type, sizeof ty); memcpy(ui_ref.p, PRESET.p, sizeof pv);
+            ui_ref.p[PX_B_GATE][PX_GT_TONE] = pv[PX_B_GATE][PX_GT_TONE];   /* (the guitar's input: against the slot's, as before) */
+            ui_ref.p[PX_B_GATE][PX_GT_INPUT] = pv[PX_B_GATE][PX_GT_INPUT];
+        }
         d = memcmp(&ui_ref, &PRESET, sizeof ui_ref) != 0 || t->set != px_sc.set || memcmp(px_scn, px_scn_saved, sizeof px_scn) != 0 ||
             px_si != px_si_get(cur_preset);            /* (test build 53: the scenes' INPUT steps) */
-        memcpy(ui_ref.on, on, sizeof on);
+        memcpy(ui_ref.on, on, sizeof on); memcpy(ui_ref.type, ty, sizeof ty); memcpy(ui_ref.p, pv, sizeof pv);
+        if (snap && !d) { px_snap_of(&PRESET, s); d = px_snap_hash(s) != sr_saved_h[px_sc.cur]; }
+        if (sr_saved_flags && !d) d = px_sr.flags != sr_saved_flags;   /* (a preset from before 56: its scenes take their
+                                                        * sounds as they are left, no change by itself) */
         for (uint32_t i = 0; !d && i < PX_SC_N; i++) d = i != px_sc.cur && (px_sc.set >> i & 1u) && px_sc.mask[i] != t->mask[i];
+        for (uint32_t i = 0; !d && i < PX_SC_N; i++)
+            d = i != px_sc.cur && (sr_saved_flags >> i & 1u) && px_snap_hash(&px_sr.snap[i][0][0]) != sr_saved_h[i];
         return d;
     }
 #endif
@@ -819,6 +831,24 @@ static int sw_blk(uint32_t d)                          /* the block a switch's n
 {
     return d < 128u && (px_cc_tab[d].kind == PXM_TOGGLE || px_cc_tab[d].kind == PXM_ON) ? px_cc_tab[d].blk : -1;
 }
+/* ettorebox beta 56: a scene is a whole sound: besides its blocks' on and off (its mask), each block's model and settings
+ * (px_midi.h px_sr). The scene playing keeps them as they are when it is left, or saved (SAVE folds it); a scene recalled
+ * gives them back; one never stored begins as things are. A preset from before beta 56 has masks only: a scene takes its
+ * sound the first time it is left */
+static void sc_snap_put(uint32_t n)
+{
+    px_snap_of(&PRESET, &px_sr.snap[n][0][0]);
+    px_sr.flags |= (uint8_t)(1u << n);
+}
+static void sc_snap_get(uint32_t n)
+{
+    const uint8_t *s = &px_sr.snap[n][0][0];
+    if (!(px_sr.flags >> n & 1u)) return;
+    for (int b = 0; b < PX_NBLK; b++, s += 1u + PX_NPAR) {
+        if (s[0] < (uint32_t)px_ntypes(b)) PRESET.type[b] = s[0];
+        memcpy(PRESET.p[b], s + 1, b == PX_B_GATE ? PX_GT_TONE : PX_NPAR);   /* (the GT: not its GTR TONE + PICKUP, INPUT) */
+    }
+}
 static void ui_scene_recall(uint32_t n)                /* (CC 65 to 68: px_midi_io.h; the footswitches; PUSH on a tile) */
 {
     uint8_t to[128];
@@ -833,16 +863,19 @@ static void ui_scene_recall(uint32_t n)                /* (CC 65 to 68: px_midi_
     px_sc.mask[px_sc.cur] = (uint16_t)((px_sc.mask[px_sc.cur] & ~PX_SC_BLOCKS) | sc_now());   /* (the one playing keeps its
                                                      * state; test build 53: and its tone) */
     px_sc.set |= (uint8_t)(1u << px_sc.cur);
+    sc_snap_put(px_sc.cur);                            /* (beta 56: and its sound) */
     px_sc.cur = (uint8_t)n;
-    if (!(px_sc.set >> n & 1u)) { px_sc.mask[n] = (uint16_t)sc_now(); px_sc.set |= (uint8_t)(1u << n); return; }   /* (new: as
-                                                                                                     * things are) */
+    if (!(px_sc.set >> n & 1u)) { px_sc.mask[n] = (uint16_t)sc_now(); px_sc.set |= (uint8_t)(1u << n); sc_snap_put(n); return; }
+                                                       /* (new: as things are) */
     for (int b = 0; b < PX_NBLK; b++) if (own >> b & 1u) PRESET.on[b] = (uint8_t)(px_sc.mask[n] >> b & 1u);
+    sc_snap_get(n);                                    /* (beta 56: its models and settings) */
 }
 static void sc_fold(void)                              /* (SAVE: the scene playing as it is now) */
 {
     if (px_sc.set) {
         px_sc.mask[px_sc.cur] = (uint16_t)((px_sc.mask[px_sc.cur] & ~PX_SC_BLOCKS) | sc_now());   /* (53: its tone kept) */
         px_sc.set |= (uint8_t)(1u << px_sc.cur);
+        sc_snap_put(px_sc.cur);                        /* (beta 56: and its sound) */
     }
 }
 static uint8_t sc_sel;                                 /* (SCENES' view: the tile the knob is on) */

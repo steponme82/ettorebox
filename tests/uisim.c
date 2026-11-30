@@ -43,15 +43,27 @@ static void st_get(uint32_t k, px_preset_t *p) { if (saved_ok[k]) *p = saved[k];
 #if PX_OWN_FX
 static char uis_scn[52][PX_SC_N][PX_SCN_LEN];             /* (test build 50: the slots' scene names, as px_store.h keeps them) */
 static void px_scn_load(uint32_t slot) { memcpy(px_scn, uis_scn[slot < 52u ? slot : 0u], sizeof px_scn); memcpy(px_scn_saved, px_scn, sizeof px_scn); }
-static void px_sr_load(uint32_t slot) { memset(&px_sr, 0xFF, sizeof px_sr); px_sr.slot = (uint8_t)slot; px_sr.flags = 0; }   /* (beta 56: none kept here yet) */
+static px_sr_t uis_sr[52];                                /* (beta 56: the slots' scene records, as px_scstore.h keeps them) */
+static uint8_t uis_sr_ok[52];
+static void px_sr_load(uint32_t slot)
+{
+    if (slot < 52u && uis_sr_ok[slot]) px_sr = uis_sr[slot];
+    else { memset(&px_sr, 0xFF, sizeof px_sr); px_sr.slot = (uint8_t)slot; px_sr.flags = 0; }
+    px_sr_loaded();
+}
 static uint8_t uis_bpm[52];                               /* (beta 55: the slots' tempo, as px_store.h keeps it: 0 none) */
 static uint32_t st_tempo(uint32_t k) { return k < 52u && saved_ok[k] ? uis_bpm[k] : 0u; }
 static int st_save(uint32_t k, const px_preset_t *p) { saved[k] = *p; saved_ok[k] = 1; memcpy(uis_scn[k], px_scn, sizeof px_scn);
-                                                       uis_bpm[k] = (uint8_t)(px_sync_uses(p) ? pxt_bpm() : 0u); return 0; }
+                                                       uis_bpm[k] = (uint8_t)(px_sync_uses(p) ? pxt_bpm() : 0u);
+                                                       uis_sr[k] = px_sr; uis_sr[k].slot = (uint8_t)k; uis_sr_ok[k] = 1; return 0; }
 #else
 static int st_save(uint32_t k, const px_preset_t *p) { saved[k] = *p; saved_ok[k] = 1; return 0; }
 #endif
+#if PX_OWN_FX
+static int st_reset(uint32_t k) { saved_ok[k] = 0; uis_sr_ok[k] = 0; return 0; }
+#else
 static int st_reset(uint32_t k) { saved_ok[k] = 0; return 0; }
+#endif
 static int st_saved(uint32_t k) { return saved_ok[k]; }
 #if PX_OWN_FX
 static void load_preset(uint32_t i) { st_get(i, &PRESET); PX_SC_LOAD(i); }
@@ -1251,6 +1263,55 @@ static int boost(const char *d)
     px_boost = 0; px_g6 = PX_G6_DEF; hold(0, 10); full();
     return 0;
 }
+/* ettorebox beta 56: whole scenes. A scene keeps each block's model and settings besides its on and off: two scenes with
+ * another amp and another EQ give them back at each recall; SAVE writes them; the preset loaded again gives each its own; a
+ * recall is no change, an edit in a scene left behind is; the GT's GTR TONE + PICKUP and INPUT stay the preset's; a preset
+ * with scenes from before 56 (no sounds kept) is not EDITED by a recall */
+static int scene_sounds(const char *d)
+{
+    px_midi_map_clear(); px_midi_pl_clear();
+    px_live = 2; px_sc_rule = 0; px_sc_feet = 0;
+    ui_home(); load_preset(20); cur_preset = 20; hold(0, 10); full();
+    CHECK(px_sc.set == 0u && px_sr.flags == 0u, "scene sounds: a preset without scenes");
+    ui_scene_recall(0);                                /* (SCENE 1: as things are) */
+    PRESET.type[PX_B_AMP] = PX_AMP_TWIN; PRESET.p[PX_B_AMP][0] = 30; PRESET.on[PX_B_EQ] = 1; PRESET.p[PX_B_EQ][0] = 70;
+    ui_scene_recall(1);                                /* (SCENE 2: new, as things are, then its own amp and EQ) */
+    PRESET.type[PX_B_AMP] = PX_AMP_5150; PRESET.p[PX_B_AMP][0] = 80; PRESET.p[PX_B_EQ][0] = 25;
+    ui_scene_recall(0); hold(0, 10); full(); shot(d, "scene_sounds_1");
+    CHECK(PRESET.type[PX_B_AMP] == PX_AMP_TWIN && PRESET.p[PX_B_AMP][0] == 30 && PRESET.p[PX_B_EQ][0] == 70,
+          "scene sounds: SCENE 1 back: its amp (TWIN, GAIN 30) and its EQ");
+    ui_scene_recall(1);
+    CHECK(PRESET.type[PX_B_AMP] == PX_AMP_5150 && PRESET.p[PX_B_AMP][0] == 80 && PRESET.p[PX_B_EQ][0] == 25 && ui_dirty(),
+          "scene sounds: SCENE 2: its own amp (5150, GAIN 80) and EQ; EDITED (not saved)");
+    ui_action(UA_SAVE); save_confirm(); hold(0, 10);
+    CHECK(!ui_dirty() && uis_sr_ok[20] && (uis_sr[20].flags & 3u) == 3u, "scene sounds: SAVE writes both sounds, nothing EDITED");
+    load_preset(20); hold(0, 10);
+    const int two = px_sc.cur == 1u && PRESET.type[PX_B_AMP] == PX_AMP_5150;
+    ui_scene_recall(0);
+    CHECK(two && PRESET.type[PX_B_AMP] == PX_AMP_TWIN && PRESET.p[PX_B_EQ][0] == 70 && !ui_dirty(),
+          "scene sounds: loaded again: in SCENE 2 as saved; SCENE 1 recalled, its amp; a recall is no change");
+    PRESET.p[PX_B_EQ][0] = 71;                         /* (an edit in SCENE 1, then left) */
+    ui_scene_recall(1);
+    CHECK(PRESET.p[PX_B_EQ][0] == 25 && ui_dirty(), "scene sounds: an edit in a scene left behind is EDITED");
+    ui_scene_recall(0);
+    CHECK(PRESET.p[PX_B_EQ][0] == 71, "scene sounds: and kept in it until the preset changes");
+    {
+        const uint8_t pick = PRESET.p[PX_B_GATE][PX_GT_TONE], in = PRESET.p[PX_B_GATE][PX_GT_INPUT];
+        PRESET.p[PX_B_GATE][PX_GT_TONE] = (uint8_t)(pick == 12u ? 13u : 12u); PRESET.p[PX_B_GATE][PX_GT_INPUT] = 7;
+        ui_scene_recall(1);
+        CHECK(PRESET.p[PX_B_GATE][PX_GT_TONE] != pick && PRESET.p[PX_B_GATE][PX_GT_INPUT] == 7,
+              "scene sounds: the GT's GTR TONE + PICKUP and INPUT stay the preset's in every scene");
+        PRESET.p[PX_B_GATE][PX_GT_TONE] = pick; PRESET.p[PX_B_GATE][PX_GT_INPUT] = in;
+    }
+    load_preset(21); cur_preset = 21; hold(0, 10);
+    px_sc.set = 3u; px_sc.mask[0] = px_sc.mask[1] = (uint16_t)sc_now(); px_sc_tab[21] = px_sc;   /* (scenes from before 56) */
+    saved[21] = PRESET; saved_ok[21] = 1; st_gen++;
+    ui_scene_recall(1); ui_scene_recall(0);
+    CHECK(!ui_dirty() && (px_sr.flags & 3u) == 3u, "scene sounds: a preset with scenes from before 56: a recall is no change, the sounds taken as left");
+    memset(&px_sc_tab[21], 0, sizeof px_sc_tab[21]); saved_ok[20] = saved_ok[21] = 0; uis_sr_ok[20] = uis_sr_ok[21] = 0;
+    px_live = 0; load_preset(9); cur_preset = 9; hold(0, 10); full();
+    return 0;
+}
 static int wah_auto_off(const char *d)
 {
     ui_home(); load_preset(9); cur_preset = 9; hold(0, 3000);
@@ -1619,7 +1680,7 @@ int main(int argc, char **argv)
     midi_knob(-1); if (mid_cfg.chan != 16) { printf("midi: omni - 1 must wrap to 16\n"); return 1; }
 #if PX_OWN_FX
     return quick_wins(d) || overhaul(d) || pad_gestures(d) || usb_notes(d) || learn_live(d) || live_view(d) || scenes(d) || two_jobs(d) ||
-           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d) || boost(d);
+           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d) || boost(d) || scene_sounds(d);
 #else
     return quick_wins(d) || overhaul(d);
 #endif
