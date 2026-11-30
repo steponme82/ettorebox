@@ -769,7 +769,7 @@ int main(void)
                 for (uint32_t i = 0xF00; i < 0x1000; i++) if (nor[0xE5000u + sct * 0x1000u + i] != 0xFF) window = 0;
             }
             CHECK(window, "scene records: bytes 0xF00..0xFFF of every sector written are erased (the update loaders' window)");
-            CHECK(SR_HDR + SR_PER * SR_LEN <= 0xF00u && SR_LEN == 390u, "scene records: 9 records of 390 bytes and the header under 0xF00");
+            CHECK(SR_HDR + SR_PER * SR_LEN <= 0xF00u && SR_LEN == 396u, "scene records: 9 records of 396 bytes (the parallel section in each) and the header under 0xF00");
         }
     }
 #endif

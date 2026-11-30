@@ -1045,6 +1045,78 @@ static int tempo_notes(const char *d)
     uis_sr_ok[14] = 0; px_live = 0; ui_home(); load_preset(14); hold(0, 3000);
     return 0;
 }
+/* ettorebox beta 56: the chain as Helix draws it (ui.h draw_grid) and path B. In MOVE the left footswitch puts the block held on
+ * path B (a section around it), moved along it widens the section; the knob stops at the split and the merge; PUSH on one opens
+ * path B's page (A and B levels, REMOVE); PUSH twice on one moves it; PUSH held and the knob turned changes the selected block's
+ * model in place; SAVE keeps the section */
+static int helix_grid(const char *d)
+{
+    px_live = 0; px_g6 = PX_G6_DEF; px_boost = 0;
+    memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]);
+    ui_home(); load_preset(9); cur_preset = 9; ui_pt = 0; hold(0, 10); full(); shot(d, "grid_plain");
+    const int ca = ui_pos_of(PX_B_AMP);
+    CHECK(!px_path_on() && count_col(GR_X(ca % 6), ca < 6 ? 120u : 154u, GR_BW, GR_BH, PRESET.on[PX_B_AMP] ? BLK_COL[PX_B_AMP] : C_OFF) > 0,
+          "grid: no path B: two rows, the AMP's box on its own");
+    PRESET.on[PX_B_DELAY] = PRESET.on[PX_B_REVERB] = 1;
+    ui_blk = PX_B_DELAY; full();
+    tap(UB_PUSH); tap(UB_PUSH); hold(0, 10);
+    CHECK(ui_mode == M_MOVE && ui_blk == PX_B_DELAY, "grid: PUSH twice on DELAY: MOVE");
+    tap(UB_FSDN); hold(0, 10); ui_render(); shot(d, "grid_move_down");
+    const int cd = ui_pos_of(PX_B_DELAY);
+    CHECK(px_path_on() && px_sr.path[0] == cd && px_sr.path[1] == cd + 1 && (px_path_bm() >> PX_B_DELAY & 1u) && cur_preset == 9u,
+          "grid: in MOVE the left footswitch puts DELAY on path B, a section around it, no preset's step");
+    ui_turn(1, 0); hold(0, 10);                        /* (DELAY one column on: REVERB now beside it on path A) */
+    const int cd2 = ui_pos_of(PX_B_DELAY), cr = ui_pos_of(PX_B_REVERB);
+    CHECK(cd2 == cd + 1 && cr == cd && px_sr.path[0] == cd && px_sr.path[1] == cd + 2,
+          "grid: moved along, DELAY keeps on path B and the section widens: REVERB on path A beside it");
+    tap(UB_PUSH); hold(0, 10); full(); shot(d, "grid_parallel");
+    {
+        uint32_t ya[2], yb, yr;
+        gr_rows(ya, &yb, &yr);
+        CHECK(ui_mode == M_CHAIN && ui_dirty() && count_col(GR_X(cd2 % 6), yb, GR_BW, GR_BH, BLK_COL[PX_B_DELAY]) > 0 &&
+              count_col(GR_X(cr % 6), ya[cr / 6], GR_BW, GR_BH, BLK_COL[PX_B_REVERB]) > 0,
+              "grid: PUSH: dropped, EDITED; DELAY on path B's row, REVERB on path A's");
+    }
+    int i = 0;
+    while (i < 30 && ui_pt != 2u) { ui_turn(1, 0); i++; }
+    hold(0, 10); ui_render(); shot(d, "grid_merge_selected");
+    CHECK(ui_pt == 2u, "grid: the knob stops at the merge");
+    tap(UB_PUSH); hold(0, 400); ui_render(); shot(d, "path_page");
+    CHECK(ui_mode == M_PATH, "grid: PUSH on the merge: path B's page");
+    ui_turn(-1, 0); ui_turn(-1, 0); ui_turn(-1, 0); tap(UB_PUSH); ui_turn(-1, 0); ui_turn(-1, 0); ui_turn(-1, 0); ui_turn(-1, 0); ui_turn(-1, 0); ui_turn(-1, 0);
+    hold(0, 10); ui_render(); shot(d, "path_page_levels");
+    CHECK(px_path_lvl(0) == PX_PL_DEF - 3u && px_path_lvl(1) == PX_PL_DEF - 6u, "path B's page: path A -3 DB, path B -6 DB");
+    {
+        px_path_t pt; px_path_get(&pt);
+        CHECK(pt.sp == cd && pt.mg == cd + 2 && (pt.bm >> PX_B_DELAY & 1u) && fabsf(pt.ga - 0.7079f) < 0.001f && fabsf(pt.gb - 0.5012f) < 0.001f,
+              "path B: the engine gets the section and the gains (-3 dB, -6 dB)");
+    }
+    tap(UB_HOME); hold(0, 10);
+    CHECK(ui_mode == M_CHAIN && ui_pt == 2u, "path B's page: HOME back to PLAY, the merge still selected");
+    tap(UB_PUSH); tap(UB_PUSH); hold(0, 10);
+    CHECK(ui_mode == M_MOVE && ui_pt == 2u, "grid: PUSH twice on the merge: MOVE it");
+    ui_turn(1, 0); hold(0, 10);
+    const int mg2 = px_sr.path[1];
+    ui_turn(-1, 0); ui_turn(-1, 0); ui_turn(-1, 0); hold(0, 10);
+    CHECK(mg2 == cd + 3 - (cd + 3 > (cd / 6) * 6 + 6) && px_sr.path[1] == cd + 2, "grid: the merge moves within its half, never past path B's blocks");
+    tap(UB_PUSH); hold(0, 10);
+    ui_pt = 0; ui_blk = PX_B_REVERB; hold(0, 10);
+    const uint8_t t0 = PRESET.type[PX_B_REVERB];
+    hold(1u << UB_PUSH, 100); ui_turn(1, 0); hold(1u << UB_PUSH, 100); hold(0, 10);
+    CHECK(PRESET.type[PX_B_REVERB] == (t0 + 1) % px_ntypes(PX_B_REVERB) && ui_mode == M_CHAIN,
+          "grid: PUSH held and the knob turned: the selected block's next model, no page opened, no SAVE");
+    ui_action(UA_SAVE); save_confirm(); hold(0, 10);
+    CHECK(!ui_dirty() && uis_sr_ok[9] && uis_sr[9].path[0] == cd && uis_sr[9].path[1] == cd + 2, "grid: SAVE keeps path B");
+    load_preset(10); cur_preset = 10; load_preset(9); cur_preset = 9; hold(0, 10);
+    CHECK(px_path_on() && px_sr.path[0] == cd && (px_path_bm() >> PX_B_DELAY & 1u), "grid: the preset loaded again has its path B");
+    ui_pt = 1; tap(UB_PUSH); hold(0, 400); tap(UB_PUSH); tap(UB_PUSH); tap(UB_PUSH); hold(0, 10);   /* (the split's page: A, B, REMOVE) */
+    CHECK(ui_mode == M_CHAIN && !px_path_on() && ui_pt == 0u && ui_dirty(), "path B's page: REMOVE takes the section away");
+    CHECK(ft_width(&FT_SM, "KNOB: MOVE   FOOTSW: PATH A/B") <= 240u && ft_width(&FT_SM, "A -30 DB  B -30 DB") <= 142u &&
+          ft_width(&FT_SM, "MOVE A DOT: PUSH IT TWICE") <= 240u && ft_width(&FT_SM, "A BLOCK TO B: MOVE, LEFT FOOTSW") <= 240u, "grid: the texts fit");
+    saved_ok[9] = 0; uis_sr_ok[9] = 0; memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]); st_gen++;
+    ui_home(); load_preset(9); hold(0, 10); full();
+    return 0;
+}
 /* ettorebox beta 55: the WAH's AUTO OFF, its fifth setting: the page has five rows, OFF to begin with, one tenth of a second a
  * detent (ten: 1.0 S); the other SFX models keep their own rows */
 /* ettorebox beta 56: the boost. BOOST SWITCH on FOOT L: its press on PLAY switches the boost on, the background turns dark
@@ -1515,7 +1587,7 @@ int main(int argc, char **argv)
     midi_knob(-1); if (mid_cfg.chan != 16) { printf("midi: omni - 1 must wrap to 16\n"); return 1; }
 #if PX_OWN_FX
     return quick_wins(d) || overhaul(d) || pad_gestures(d) || usb_notes(d) || switches_view(d) || scenes(d) || two_jobs(d) ||
-           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d) || boost(d) || scene_sounds(d);
+           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d) || boost(d) || scene_sounds(d) || helix_grid(d);
 #else
     return quick_wins(d) || overhaul(d);
 #endif

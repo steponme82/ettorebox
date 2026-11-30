@@ -22,7 +22,7 @@
 #define SR_NIDX  ((ST_NSLOT + SR_PER - 1u) / SR_PER)   /* 6 */
 #define SR_HDR   16u
 #define SR_MAGIC 0x3653504Fu                           /* "OPS6" */
-#define SR_VER   1u
+#define SR_VER   2u                                    /* (2: the parallel section, px_sr.path) */
 #define SR_LEN   ((uint32_t)sizeof(px_sr_t))
 typedef struct { uint32_t magic; uint8_t idx, ver, per, len_lo; uint32_t seq; uint16_t crc; uint8_t len_hi, pad; } sr_hdr_t;
 typedef char sr_check[(sizeof(sr_hdr_t) == SR_HDR && SR_HDR + SR_PER * sizeof(px_sr_t) <= 0xF00u &&

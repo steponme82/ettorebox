@@ -634,8 +634,10 @@ static const tdef T_REV[PX_REV_COUNT] = {
 /* ------------------------------------------------------------ catalog API --- */
 static const char *const PN_AMP[] = {"GAIN", "BASS", "MID", "TREBLE", "PRESENCE"};
 static const char *const PN_NAM[] = {"MODEL", "GAIN", "BASS", "MID", "TREBLE"};
+#if !PX_OWN_FX   /* (ettorebox beta 56: no cabinet in the Bluetooth image) */
 static const char *const PN_CAB[] = {"BODY", "BRIGHT", "MIC"};
 static const char *const PN_CABIR[] = {"IR", "LOW CUT", "HIGH CUT"};   /* v38 */
+#endif
 
 const char *px_block_label(int b) { return (b >= 0 && b < PX_NBLK) ? BLK_LABEL[b] : "?"; }
 const char *px_block_name(int b)  { return (b >= 0 && b < PX_NBLK) ? BLK_NAME[b] : "?"; }
@@ -2834,6 +2836,24 @@ static __attribute__((noinline)) void px_rt_mix(float *xb, float *lb, float *sd,
 /* ettorebox beta 56: the USB block (px_dsp.h): the send taps the chain where the block runs, into that part's buffer
  * (px_engine_snd); the computer's sound (px_engine_ret's x for that part) comes back. Out of the RAM code (noinline):
  * a block's few multiplies */
+/* ettorebox beta 56: the parallel section wanted (px_dsp.h px_engine_path), and path B from PRE to POST when the section crosses a
+ * NAM amp on two cores (as px_lo_q carries the octave: below .bss_lo's, where the IR's spectra were) */
+static px_path_t px_path_req = {0xFFu, 0xFFu, 0u, 1.0f, 1.0f};
+void px_engine_path(const px_path_t *pt) { px_path_req = *pt; if (px_path_req.sp >= PX_NBLK) px_path_req.sp = 0xFFu; }
+static int px_path_shape_ne(const px_path_t *a, const px_path_t *b)
+{
+    return a->sp != b->sp || (a->sp != 0xFFu && (a->mg != b->mg || a->bm != b->bm));
+}
+static float px_pb_q[PX_LOQ] PX_LO(px_pb_q);
+static uint32_t px_pb_qw, px_pb_qr;
+static inline void px_swap(float *a, float *b, int n) { for (int k = 0; k < n; k++) { const float t = a[k]; a[k] = b[k]; b[k] = t; } }
+static void px_merge(px_engine *e, float *xb, const float *yb, int n)
+{
+    float ga = e->pga, gb = e->pgb;
+    const float da = (e->path.ga - ga) / (float)n, db = (e->path.gb - gb) / (float)n;
+    for (int k = 0; k < n; k++) { ga += da; gb += db; xb[k] = xb[k] * ga + yb[k] * gb; }
+    e->pga = e->path.ga; e->pgb = e->path.gb;
+}
 static int16_t *px_us_x[2];
 void px_engine_snd(px_engine *e, int part, int16_t *x) { (void)e; px_us_x[part == PX_PART_POST] = x; }
 static int16_t px_s16(float v)                         /* (the recording's 16 bits: the output's soft knee from 0.8) */
@@ -2861,6 +2881,8 @@ void px_engine_init(px_engine *e, float sr)
     px_sd_dirty[0] = px_sd_dirty[1] = px_sdm_dirty = 1u;   /* (test build 42: STEREO's side lines from silence; no octave waits) */
     px_lo_qr = px_lo_qw;
     px_rt_g = 1.0f;                                    /* (test build 43: the guitar whole; the firmware sets the return each block) */
+    e->path.sp = e->path.mg = 0xFFu; e->path.bm = 0; e->path.ga = e->path.gb = e->pga = e->pgb = 1.0f;   /* (beta 56: none) */
+    px_pb_qr = px_pb_qw;
     px_rt_at[0] = px_rt_at[1] = PX_RT_NONE; px_rt_x[0] = px_rt_x[1] = 0;
     px_sh_off[0] = px_sh_off[1] = 0.0f;                /* (test build 44: SHIMMER's taps from their plain places) */
 #endif
@@ -2877,6 +2899,9 @@ void px_engine_init(px_engine *e, float sr)
 static void wl_clear(px_engine *e);
 void px_engine_set(px_engine *e, const px_preset_t *p)
 {
+#if PX_OWN_FX
+    e->path = px_path_req; e->pga = e->path.ga; e->pgb = e->path.gb;   /* (beta 56: the parallel section wanted, its gains at once) */
+#endif
 #if PX_OWN_FX
     /* TAILS: a DELAY or REVERB playing (or still ringing) that the new sound has off rings on with what it had */
     const px_preset_t was = e->cur;
@@ -2951,6 +2976,10 @@ int px_engine_change(const px_engine *e, const px_preset_t *p)
     if (!px_order_valid(o)) { px_order_default(od); o = od; }
     if (memcmp(o, e->ord, PX_NBLK)) return PX_CH_FULL;
     int k = 0;
+#if PX_OWN_FX
+    if (px_path_shape_ne(&px_path_req, &e->path)) return PX_CH_FULL;   /* (beta 56: the parallel section's shape, as the order) */
+    if (px_path_req.ga != e->path.ga || px_path_req.gb != e->path.gb) k = 1;
+#endif
     const int nam = c->type[PX_B_AMP] == PX_AMP_NAM;
     for (int b = 0; b < PX_NBLK; b++) {
 #if PX_OWN_FX
@@ -2990,6 +3019,7 @@ void px_engine_knobs(px_engine *e, const px_preset_t *p)
     const px_preset_t old = e->cur;
     e->cur = *p;
 #if PX_OWN_FX
+    e->path.ga = px_path_req.ga; e->path.gb = px_path_req.gb;   /* (beta 56: the merge's gains, which glide) */
     if (px_tl.on) for (int L = 0; L < 2; L++) {        /* TAILS: an off DELAY / REVERB keeps the type and settings it plays */
         const int b = L ? PX_B_REVERB : PX_B_DELAY;
         if (!p->on[b]) { e->cur.type[b] = old.type[b]; memcpy(e->cur.p[b], old.p[b], PX_NPAR); }
@@ -5125,6 +5155,10 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
     int ns = 0, ip_drv = -100, ip_amp = -200;
 #if PX_OWN_FX
     int ip_pit = PX_NBLK;
+    const px_path_t pth = e->path;                     /* (beta 56: the parallel section: the st index of its split and merge, the
+                                                        * st entries on path B) */
+    int sp_i = -1, mg_i = -1;
+    uint32_t sb = 0;
     /* test build 43: USB RETURN's place in st[] (before st[rt_i]; ns: after the last block; -1 none). A block's place is
      * where the preset's order puts it, on or off */
     const int rpi = part == PX_PART_POST, rt_at = px_rt_at[rpi];
@@ -5133,6 +5167,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
     for (int i = 0; i < PX_NBLK; i++) {
         int b = e->ord[i];
 #if PX_OWN_FX
+        if (pth.sp < PX_NBLK) { if (i == pth.sp) sp_i = ns; if (i == pth.mg) mg_i = ns; }   /* (a column off or on) */
         if (b == rt_at) rt_i = ns;
         if (b != PX_B_GATE && !p->on[b] && !((b == PX_B_DELAY && px_tl.ring[0]) || (b == PX_B_REVERB && px_tl.ring[1]))) {
             if (b == PX_B_DELAY || b == PX_B_REVERB) px_sd_dirty[b == PX_B_REVERB] = 1u;   /* (test build 42: STEREO's side) */
@@ -5148,10 +5183,14 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
         if (b == PX_B_PITCH) ip_pit = ns;
 #endif
         tr[ns] = e->btr[b];
+#if PX_OWN_FX
+        if (pth.sp < PX_NBLK && b != PX_B_AMP && (pth.bm >> b & 1u) && i >= pth.sp && i < pth.mg) sb |= 1u << ns;
+#endif
         st[ns++] = (uint8_t)b;
     }
 #if PX_OWN_FX
     if (rt_at == PX_RT_END) rt_i = ns;
+    if (pth.sp < PX_NBLK) { if (sp_i < 0) sp_i = ns; if (mg_i < 0) mg_i = ns; }   /* (the merge after the last column) */
 #endif
 #if PX_OWN_FX   /* test build 25: the expression pedal (px_exp above); 51: a two-job pedal's block picks its job */
     const int ex_db = px_exp_db, ex_don = ex_db >= 0 && p->on[ex_db];
@@ -5167,9 +5206,15 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
     const float pg = e->patch_g;
     /* DRIVE right before AMP: one oversampled section for both (set A). Otherwise each its own: the amp keeps
      * set A, a drive elsewhere takes set B (set A when the amp does not oversample). */
+#if PX_OWN_FX   /* (beta 56: not when DRIVE is on path B and the amp on A) */
+    const int pair = !(ip_drv >= 0 && (sb >> ip_drv & 1u)) && drv_on && amp_on && ip_amp == ip_drv + 1 &&
+                     e->bf[PX_B_DRIVE] == 1.0f && e->bfa[PX_B_DRIVE] == 1.0f && e->bf[PX_B_AMP] == 1.0f &&
+                     e->bfa[PX_B_AMP] == 1.0f;
+#else
     const int pair = drv_on && amp_on && ip_amp == ip_drv + 1 &&
                      e->bf[PX_B_DRIVE] == 1.0f && e->bfa[PX_B_DRIVE] == 1.0f && e->bf[PX_B_AMP] == 1.0f &&
-                     e->bfa[PX_B_AMP] == 1.0f;         /* v38: not while one of them fades (each fades on its own) */
+                     e->bfa[PX_B_AMP] == 1.0f;
+#endif         /* v38: not while one of them fades (each fades on its own) */
     /* supply sag: slow (~11 ms), its two divisions once a block (divisions are slow on the pedal's FPU) */
     const float sag_pa = 1.0f / (1.0f + e->amp_sag * e->amp_sagk), sag_pre = 1.0f / (1.0f + e->amp_sag * e->amp_sagk * 0.3f);
 
@@ -5202,6 +5247,15 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
     } else if (q_on) for (int k = 0; k < n; k++) lb[k] = sd[k] = 0.0f;   /* (POST: none waiting yet, the pipeline's start) */
     if (part == PX_PART_ALL || (part == PX_PART_POST && !q_on)) px_lo_qr = px_lo_qw;   /* (nothing to wait for) */
     if (!sd_on) px_sd_dirty[0] = px_sd_dirty[1] = px_sdm_dirty = 1u;   /* (the side's lines from silence when STEREO is back) */
+    /* ettorebox beta 56: path B across a NAM amp on two cores: PRE's end hands it to POST (px_pb_q), as the octave's lane */
+    float yb[PX_MAX_BLOCK];
+    const int pb_on = pth.sp < PX_NBLK && nam && sp_i <= ip_amp && mg_i > ip_amp;
+    if (part == PX_PART_POST && pb_on && px_pb_qw - px_pb_qr >= (uint32_t)n) {
+        const uint32_t r = px_pb_qr;
+        for (int k = 0; k < n; k++) yb[k] = px_pb_q[(r + (uint32_t)k) & (PX_LOQ - 1u)];
+        px_pb_qr = r + (uint32_t)n;
+    } else for (int k = 0; k < n; k++) yb[k] = 0.0f;
+    if (part == PX_PART_ALL || (part == PX_PART_POST && !pb_on)) px_pb_qr = px_pb_qw;
 #endif
     int s_lo = 0, s_hi = nam ? ip_amp : ns;
     const int p0 = part == PX_PART_POST, p1 = part == PX_PART_PRE ? 1 : nam ? 2 : 1;
@@ -5237,6 +5291,10 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
         const int sblk = st[s];
         const float strim = tr[s];
 #if PX_OWN_FX
+        if (s == sp_i) for (int k = 0; k < n; k++) yb[k] = xb[k];   /* (beta 56: the split, path B from here) */
+        if (s == mg_i) px_merge(e, xb, yb, n);                       /* (the merge: the two paths add) */
+        const int onb = (int)(sb >> s & 1u);
+        if (onb) px_swap(xb, yb, n);                                 /* (a block on path B works on it) */
         if (s == rt_i) px_rt_mix(xb, lo_on ? lb : 0, sd_on ? sd : 0, px_rt_x[rpi], n, px_rt_cut[rpi]);   /* (test build 43) */
         if (s == ex_vi) px_exp_vol(xb, lo_on && ip_pit < ex_vi ? lb : 0, n);
 #endif
@@ -5757,10 +5815,13 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
         }
 #if PX_OWN_FX
         if (sdx_on) { for (int k = 0; k < n; k++) sd[k] += sdx[k]; sdx_on = 0; }
+        if (onb) px_swap(xb, yb, n);
 #endif
         if (px_clock) e->pf[sblk] += px_clock() - pt0;
     }
 #if PX_OWN_FX   /* test build 43: USB RETURN at this pass's end: before the NAM amp (pass 0), or after the last block */
+    if (sp_i == s_hi) for (int k = 0; k < n; k++) yb[k] = xb[k];   /* (beta 56: a split or merge there) */
+    if (mg_i == s_hi) px_merge(e, xb, yb, n);
     if (rt_i == s_hi) px_rt_mix(xb, lo_on ? lb : 0, sd_on ? sd : 0, px_rt_x[rpi], n, px_rt_cut[rpi]);
     if (ex_vi == s_hi && ex_vi < ns) px_exp_vol(xb, lo_on && ip_pit < ex_vi ? lb : 0, n);   /* (test build 51: the volume right
                                                        * after the input, a NAM amp right after the GATE: before the network) */
@@ -5773,6 +5834,11 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
             const uint32_t w = px_lo_qw;
             for (int k = 0; k < n; k++) { float *q = px_lo_q[(w + (uint32_t)k) & (PX_LOQ - 1u)]; q[0] = lb[k]; q[1] = sd[k]; }
             px_lo_qw = w + (uint32_t)n;
+        }
+        if (part == PX_PART_PRE && pb_on && px_pb_qw - px_pb_qr <= PX_LOQ - (uint32_t)n) {   /* (beta 56: path B to POST) */
+            const uint32_t w = px_pb_qw;
+            for (int k = 0; k < n; k++) px_pb_q[(w + (uint32_t)k) & (PX_LOQ - 1u)] = yb[k];
+            px_pb_qw = w + (uint32_t)n;
         }
 #endif
         continue;

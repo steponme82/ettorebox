@@ -204,6 +204,9 @@ typedef struct {                       /* cabinet detail: its taps, breakup reso
 } px_cabd;
 #define PX_GL_MAX 64                   /* v38: the most settings that glide (px_dsp.c: GL_F) */
 
+#if PX_OWN_FX
+typedef struct { uint8_t sp, mg; uint16_t bm; float ga, gb; } px_path_t;
+#endif
 typedef struct {
     float sr;
     px_preset_t cur;
@@ -277,6 +280,7 @@ typedef struct {
     px_cabd cd; int cab_rw, cab_firon;
 #if PX_OWN_FX
     float usb_sg, usb_rg, usb_mx;                      /* ettorebox beta 56: the USB block's send, return and mix (rc_usb) */
+    px_path_t path; float pga, pgb;                    /* ettorebox beta 56: the parallel section playing, the merge's gains now */
 #endif
     int   ir_slot;                                     /* v38: the IR loaded (-1: none; its spectra: px_dsp.c) */
     px_bq ir_lo, ir_hi;                                /* its LOW CUT and HIGH CUT */
@@ -480,6 +484,13 @@ void px_engine_ret(px_engine *e, int part, const float *x, int at, int cut);
  * with at PX_RT_NONE while the block takes it. A preset from before 56 has a cabinet there (its fifth setting is not
  * PX_USB_MARK): px_usb_fix turns it into the block, off */
 enum { PX_USB_LOOP, PX_USB_SEND, PX_USB_RET, PX_USB_COUNT };
+/* ettorebox beta 56: one parallel section, as Helix's path B (firmware/ui.h draws and sets it). In the preset's order, from
+ * column sp to column mg - 1, the blocks in bm (a bit a block; never the AMP) run on path B, the others in those columns on
+ * path A: at the split both paths start from the same sound, at the merge they add, path A times ga and path B times gb (a
+ * change glides over a block). sp 0xFF: none. px_engine_path gives the one wanted: px_engine_change then says FULL when sp,
+ * mg or bm differ from the one playing (the chain's shape, as an order), KNOBS for the gains; px_engine_set and
+ * px_engine_knobs take it. A section across a NAM amp on two cores carries path B from PRE to POST (px_pb_q) */
+void px_engine_path(const px_path_t *pt);
 #define PX_USB_MARK 1u
 void px_usb_fix(px_preset_t *p);
 void px_engine_snd(px_engine *e, int part, int16_t *x);

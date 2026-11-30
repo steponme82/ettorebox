@@ -27,7 +27,7 @@
  */
 #pragma once
 
-enum { M_CHAIN, M_BLOCK, M_EDIT, M_TUNER, M_SAVE, M_MOVE, M_MIDI, M_LIST, M_DIAG, M_LEARN, M_GUIDE, M_GAIN, M_SWED };
+enum { M_CHAIN, M_BLOCK, M_EDIT, M_TUNER, M_SAVE, M_MOVE, M_MIDI, M_LIST, M_DIAG, M_LEARN, M_GUIDE, M_GAIN, M_SWED, M_PATH };
 #if PX_OWN_FX   /* test build 53: the pages' drawing compiled for size, not speed (the flash was 500 bytes short): they draw a few
                  * times a second at most, and the sound's code is elsewhere (the RAM). The release: as it was */
 #define UI_SMALL __attribute__((minsize, noinline))
@@ -205,7 +205,7 @@ static int ui_dirty(void)              /* the preset differs from what its slot 
         const px_sc_t *t = &px_sc_tab[cur_preset < 52u ? cur_preset : 0u];
         uint8_t on[PX_NBLK], ty[PX_NBLK], pv[PX_NBLK][PX_NPAR], s[PX_SNAP_LEN];
         int d;
-        const int snap = (sr_saved_flags >> px_sc.cur & 1u) != 0u;   /* (beta 56: the scene playing has a sound of its own as saved:
+        const int snap = (t->set >> px_sc.cur & 1u) && (sr_saved_flags >> px_sc.cur & 1u);   /* (beta 56: the scene playing has a sound of its own as saved:
                                                         * its models and settings against that, not against the slot's) */
         memcpy(on, ui_ref.on, sizeof on); memcpy(ty, ui_ref.type, sizeof ty); memcpy(pv, ui_ref.p, sizeof pv);
         if (t->set >> px_sc.cur & 1u) for (int b = 0; b < PX_NBLK; b++) ui_ref.on[b] = (uint8_t)(t->mask[px_sc.cur] >> b & 1u);
@@ -279,7 +279,7 @@ static void ui_status(const char *s, int kind)
 {
     if (ui_mode == M_TUNER || ui_mode == M_SAVE || ui_mode == M_MIDI || ui_mode == M_LIST || ui_mode == M_DIAG) return;
 #if PX_OWN_FX
-    if (ui_mode == M_LEARN || ui_mode == M_GUIDE || ui_mode == M_GAIN || ui_mode == M_SWED) return;   /* (46: the preset's MIDI table, 48: the guided learn,
+    if (ui_mode == M_LEARN || ui_mode == M_GUIDE || ui_mode == M_GAIN || ui_mode == M_SWED || ui_mode == M_PATH) return;   /* (46: the preset's MIDI table, 48: the guided learn,
                                                             * pages of their own) */
 #endif
     int same = uc.status_kind == kind;
@@ -315,6 +315,9 @@ static void lt_draw(uint32_t now);
 static void lt_target(char *t, uint32_t dst);
 static int ui_live(void);                              /* (test build 47: PLAY's own view, below) */
 static void swe_open(void);                            /* (ettorebox beta 56: the SWITCHES page, below) */
+static void path_open(void);                           /* (ettorebox beta 56: path B's page, below) */
+static void path_draw(void);
+static uint8_t ui_pt;                                  /* (beta 56: on PLAY the split (1) or the merge (2) selected, else a block) */
 static void swe_draw(void);
 static void sw_exp_text(char *t);
 enum { UL_NONE, UL_DONE, UL_CLEARED, UL_FULL, UL_CANCEL, UL_NOCTL, UL_INSET, UL_FEET, UL_TAP };   /* (test build 53: UL_NOCTL a
@@ -811,7 +814,7 @@ static void draw_hint(int force)
         return;
     }
 #if PX_OWN_FX
-    const char *t = scv ? "KNOB: SCENE    PUSH: RECALL" : h == M_MOVE ? "KNOB: MOVE    PUSH: DROP"
+    const char *t = scv ? "KNOB: SCENE    PUSH: RECALL" : h == M_MOVE ? (ui_pt ? "KNOB: MOVE    PUSH: DROP" : "KNOB: MOVE   FOOTSW: PATH A/B")
 #else
     const char *t = h == M_MOVE ? "KNOB: MOVE    PUSH: DROP"
 #endif
@@ -879,6 +882,7 @@ static void sc_fold(void)                              /* (SAVE: the scene playi
         px_sc.set |= (uint8_t)(1u << px_sc.cur);
         sc_snap_put(px_sc.cur);                        /* (beta 56: and its sound) */
     }
+    px_sr.flags &= (uint8_t)(0xF0u | px_sc.set);        /* (beta 56: no sound kept for a scene there is not) */
 }
 static uint8_t sc_sel;                                 /* (SCENES' view: the tile the knob is on) */
 #endif
@@ -1122,8 +1126,91 @@ static void draw_tiles(int force)
         if (force || uc.tile_blk[i] != b || uc.tile_on[i] != on || uc.tile_sel[i] != sel || uc.tile_mv[i] != mv) draw_tile(i);
     }
 }
+#if PX_OWN_FX
+/* ettorebox beta 56: the chain as Helix draws it. Columns 1-6 and 7-12 of the preset's order are two rows, as Helix's two
+ * paths in series, a line through them and from the first row's end down to the second's start. The parallel section
+ * (px_midi.h px_path_*) is a third row under its half: a dot where it splits off the line, the blocks of path B on it, a
+ * dot where it merges back; on path A's row their columns are an empty piece of line. A block lit in its colour while on,
+ * dark while off, the selected one ringed in white, the one MOVE holds amber. The knob stops at the split and the merge too */
+#define GR_BW 32u
+#define GR_BH 20u
+#define GR_X(k) (6u + (uint32_t)(k) * 39u)
+#define GR_LN 0x4A69u
+static uint32_t gr_key = ~0u;
+static void gr_rows(uint32_t *ya, uint32_t *yb, uint32_t *yr)   /* the rows: path A's of each half, path B's, the line between */
+{
+    const int hs = px_path_on() ? (int)(px_sr.path[0] / 6u) : -1;
+    if (hs < 0) { ya[0] = 120u; ya[1] = 154u; *yb = 0u; *yr = 147u; }
+    else if (hs == 0) { ya[0] = 116u; *yb = 139u; ya[1] = 162u; *yr = 160u; }
+    else { ya[0] = 116u; ya[1] = 139u; *yb = 162u; *yr = 137u; }
+}
+static uint32_t gr_split_x(uint32_t c) { return c % 6u ? GR_X(c % 6u) - 4u : 2u; }   /* (the split before column c) */
+static uint32_t gr_merge_x(uint32_t c) { return c % 6u == 5u ? 236u : GR_X(c % 6u) + GR_BW + 3u; }   /* (the merge after c) */
+static UI_SMALL void draw_grid(int force)
+{
+    uint32_t ya[2], yb, yr, key = 2166136261u;
+    if (ui_pt && !px_path_on()) ui_pt = 0;
+    ui_order_fix();
+    for (int i = 0; i < PX_NBLK; i++) key = (key ^ (uint32_t)(PRESET.order[i] | PRESET.on[i] << 4)) * 16777619u;
+    for (int i = 0; i < 6; i++) key = (key ^ px_sr.path[i]) * 16777619u;
+    key = (key ^ (ui_blk | (uint32_t)ui_pt << 4 | (uint32_t)(ui_mode == M_MOVE) << 6 | (uint32_t)UI_BG << 8)) * 16777619u;
+    if (!force && key == gr_key) return;
+    gr_key = key;
+    gr_rows(ya, &yb, &yr);
+    lcd_rect(0, 114, 240, P_INFO_Y - 116u, UI_BG);
+    const uint32_t ca0 = ya[0] + GR_BH / 2u - 1u, ca1 = ya[1] + GR_BH / 2u - 1u;
+    lcd_rect(0, ca0, 239, 2, GR_LN);                   /* (the first row's line, to the right edge) */
+    lcd_rect(237, ca0, 2, yr + 2u - ca0, GR_LN);       /* (down, back to the left, down to the second row) */
+    lcd_rect(1, yr, 238, 2, GR_LN);
+    lcd_rect(1, yr, 2, ca1 + 2u - yr, GR_LN);
+    lcd_rect(1, ca1, 239, 2, GR_LN);
+    const int on = px_path_on();
+    const uint32_t sp = on ? px_sr.path[0] : 99u, mg = on ? px_sr.path[1] : 99u, bm = px_path_bm();
+    if (on) {
+        const uint32_t sx = gr_split_x(sp), mx = gr_merge_x(mg - 1u), cb = yb + GR_BH / 2u - 1u, ca = ya[sp / 6u] + GR_BH / 2u - 1u;
+        lcd_rect(sx, ca, 2, cb + 2u - ca, GR_LN);
+        lcd_rect(mx, ca, 2, cb + 2u - ca, GR_LN);
+        lcd_rect(sx, cb, mx + 2u - sx, 2, GR_LN);
+        for (uint32_t k = 0; k < 2u; k++) {             /* (the two dots: the split, the merge) */
+            const uint32_t x = k ? mx : sx, sel = ui_pt == k + 1u;
+            if (sel) ui_rbox(x - 5u, ca - 4u, 12, 12, 4, ui_mode == M_MOVE ? UI_ACC : WHT, UI_BG);
+            ui_rbox(x - 3u, ca - 2u, 8, 8, 3, sel ? BLK : UI_TXT, sel ? (ui_mode == M_MOVE ? UI_ACC : WHT) : UI_BG);
+        }
+    }
+    for (uint32_t c = 0; c < PX_NBLK; c++) {
+        const uint32_t b = PRESET.order[c], onb = on && c >= sp && c < mg && (bm >> b & 1u);
+        const uint32_t x = GR_X(c % 6u), y = onb ? yb : ya[c / 6u];
+        const int lit = PRESET.on[b] != 0, sel = !ui_pt && b == ui_blk, mv = sel && ui_mode == M_MOVE;
+        const uint16_t bg = mv ? UI_ACC : lit ? BLK_COL[b] : C_OFF, fg = (lit || mv) ? BLK : ft_mix(BLK_COL[b], C_OFF, 11);
+        if (sel) ui_rbox(x - 2u, y - 2u, GR_BW + 4u, GR_BH + 4u, 5, WHT, UI_BG);
+        ui_rbox(x, y, GR_BW, GR_BH, 4, bg, sel ? WHT : UI_BG);
+        ft_box(x + 1u, y + 3u, GR_BW - 2u, px_block_label((int)b), &FT_SM, fg, bg, 1);
+    }
+}
+static void ui_lvl_text(char *t, uint32_t v)          /* a path's level: "OFF", "-3 DB", "0 DB", "+6 DB" */
+{
+    int d = (int)v - (int)PX_PL_DEF;
+    if (!v) { b_str(t, "OFF"); return; }
+    if (d > 0) b_str(t, "+");
+    if (d < 0) { b_str(t, "-"); d = -d; }
+    b_num(t, (uint32_t)d); b_str(t, " DB");
+}
+#endif
 static void draw_info(int force)       /* the selected block: label, model (v42: a NAM amp's model, a user IR's name), on/off */
 {
+#if PX_OWN_FX
+    if (ui_pt) {                                       /* (beta 56: the split or the merge: path A's and path B's levels) */
+        const int lv = (int)(px_path_lvl(0) | px_path_lvl(1) << 8);
+        if (!force && uc.info_b == PX_NBLK + ui_pt && uc.info_t == lv) return;
+        char t[24] = "A ";
+        ui_lvl_text(t, px_path_lvl(0)); b_str(t, "  B "); ui_lvl_text(t, px_path_lvl(1));
+        lcd_rect(0, P_INFO_Y, 240, 23, UI_BG);
+        ft_box(8, P_INFO_Y, 84, ui_pt == 1u ? "SPLIT" : "MERGE", &FT_MD, UI_TXT, UI_BG, 0);
+        ft_box(92, P_INFO_Y + 4u, 142, t, &FT_SM, UI_DIM, UI_BG, 2);
+        uc.info_b = PX_NBLK + ui_pt; uc.info_t = lv;
+        return;
+    }
+#endif
     int b = (int)ui_blk, t = PRESET.type[b], on = PRESET.on[b] != 0;
     int m = ui_list_n(b, t, 0) ? ui_list_of(b, PRESET.p[b][0]) : -1;
     if (!force && uc.info_b == b && uc.info_t == t && uc.info_on == on && uc.info_m == m) return;
@@ -1413,6 +1500,7 @@ static UI_SMALL void ui_render(void)   /* (beta 55: for size, as the pages it dr
 #if PX_OWN_FX
     if (ui_mode == M_GAIN) { ig_draw(); return; }     /* (test build 53) */
     if (ui_mode == M_SWED) { swe_draw(); return; }    /* (ettorebox beta 56) */
+    if (ui_mode == M_PATH) { path_draw(); return; }
 #endif
     int scr = UI_PAGE ? 1 : 0;
 #if PX_OWN_FX
@@ -1455,9 +1543,10 @@ static UI_SMALL void ui_render(void)   /* (beta 55: for size, as the pages it dr
         draw_status(f);
         draw_play_top(f);
 #if PX_OWN_FX
-        if (ui_live()) draw_live(f); else
-#endif
+        if (ui_live()) draw_live(f); else { draw_grid(f); draw_info(f); }   /* (beta 56: the chain as Helix draws it) */
+#else
         { draw_tiles(f); draw_info(f); }
+#endif
     } else draw_edit(f);
     draw_hint(f);
     if (f) { char s[12]; for (int i = 0; i < 12; i++) s[i] = uc.status[i]; uc.full = 1; ui_status(s, uc.status_kind); uc.full = 0; }
@@ -1473,22 +1562,105 @@ static void ui_enter_block(uint32_t b)
     ui_blk = b; ui_mode = M_BLOCK; ui_item = 0;
 }
 static uint8_t mv_orig[PX_NBLK];            /* the order before the move (HOME puts it back) */
+#if PX_OWN_FX
+static uint8_t mv_path[6];                  /* (beta 56: and the parallel section) */
+#endif
 static void ui_move_start(void)
 {
     ui_order_fix();
     for (int i = 0; i < PX_NBLK; i++) mv_orig[i] = PRESET.order[i];
+#if PX_OWN_FX
+    memcpy(mv_path, px_sr.path, sizeof mv_path);
+#endif
     ui_mode = M_MOVE;
 }
 static void ui_move_drop(void) { ui_mode = M_CHAIN; }
-static void ui_move_cancel(void) { for (int i = 0; i < PX_NBLK; i++) PRESET.order[i] = mv_orig[i]; ui_mode = M_CHAIN; }
+static void ui_move_cancel(void)
+{
+    for (int i = 0; i < PX_NBLK; i++) PRESET.order[i] = mv_orig[i];
+#if PX_OWN_FX
+    memcpy(px_sr.path, mv_path, sizeof mv_path);
+#endif
+    ui_mode = M_CHAIN;
+}
+#if PX_OWN_FX
+/* ettorebox beta 56: path B in MOVE, as Helix's joystick up and down. The left footswitch puts the block held on path B (no
+ * section yet: one around its column; one in the same half: it widens to hold it; in the other half: no, one path B), the
+ * right one back on path A (the section stays: an empty path B is the dry sound beside path A; its page removes it). Never the
+ * AMP. Moved along, a block on path B keeps in its section, which widens with it; moved to the other half, it goes back to A.
+ * The split or the merge held: the knob moves it, within its half, never past path B's blocks */
+static void ui_path_fix(void)
+{
+    if (!px_path_on()) return;
+    uint32_t bm = px_path_bm(), sp = px_sr.path[0], mg = px_sr.path[1];
+    const uint32_t h0 = sp / 6u * 6u;
+    for (uint32_t c = 0; c < PX_NBLK; c++) {
+        const uint32_t b = PRESET.order[c];
+        if (!(bm >> b & 1u)) continue;
+        if (c / 6u * 6u != h0) { bm &= ~(1u << b); continue; }
+        if (c < sp) sp = c;
+        if (c + 1u > mg) mg = c + 1u;
+    }
+    px_sr.path[0] = (uint8_t)sp; px_sr.path[1] = (uint8_t)mg; px_sr.path[2] = (uint8_t)bm; px_sr.path[3] = (uint8_t)(bm >> 8);
+}
+static void ui_move_path(int down)
+{
+    const uint32_t b = ui_blk, c = (uint32_t)ui_pos_of(b);
+    uint32_t bm = px_path_bm();
+    if (ui_pt || b == PX_B_AMP) return;
+    if (down) {
+        if (!px_path_on()) { px_path_clear(); px_sr.path[0] = (uint8_t)c; px_sr.path[1] = (uint8_t)(c + 1u); bm = 0; }
+        else if (px_sr.path[0] / 6u != c / 6u) return;
+        else { if (c < px_sr.path[0]) px_sr.path[0] = (uint8_t)c; if (c + 1u > px_sr.path[1]) px_sr.path[1] = (uint8_t)(c + 1u); }
+        bm |= 1u << b;
+    } else bm &= ~(1u << b);
+    px_sr.path[2] = (uint8_t)bm; px_sr.path[3] = (uint8_t)(bm >> 8);
+}
+static void ui_path_point(int dd)
+{
+    const uint32_t sp = px_sr.path[0], mg = px_sr.path[1], h0 = sp / 6u * 6u, h1 = h0 + 6u, bm = px_path_bm();
+    uint32_t lo = h1, hi = h0;
+    for (uint32_t c = h0; c < h1; c++) if (bm >> PRESET.order[c] & 1u) { if (c < lo) lo = c; if (c + 1u > hi) hi = c + 1u; }
+    const int d = dd > 0 ? 1 : -1;
+    if (ui_pt == 1u) { const int v = (int)sp + d; if (v >= (int)h0 && v < (int)mg && v <= (int)lo) px_sr.path[0] = (uint8_t)v; }
+    else { const int v = (int)mg + d; if (v > (int)sp && v <= (int)h1 && v >= (int)hi) px_sr.path[1] = (uint8_t)v; }
+}
+static uint32_t ui_stops(uint8_t *st)                  /* the knob's stops on PLAY, in the chain's order: a block, 12 the split, 13 the merge */
+{
+    uint32_t n = 0;
+    const int on = px_path_on();
+    for (uint32_t c = 0; c < PX_NBLK; c++) {
+        if (on && c == px_sr.path[0]) st[n++] = 12u;
+        st[n++] = PRESET.order[c];
+        if (on && c + 1u == px_sr.path[1]) st[n++] = 13u;
+    }
+    return n;
+}
+#endif
 static void ui_knob(int dd, int fast)
 {
     if (ui_mode == M_CHAIN) {                          /* along the chain, in the preset's order */
         ui_order_fix();
+#if PX_OWN_FX   /* (beta 56: the split and the merge are stops too) */
+        uint8_t st[PX_NBLK + 2];
+        const uint32_t n = ui_stops(st), cur = ui_pt ? 11u + ui_pt : ui_blk;
+        uint32_t i = 0;
+        while (i < n && st[i] != cur) i++;
+        if (i == n) i = 0;
+        i = (i + n + (dd > 0 ? 1u : n - 1u)) % n;
+        if (st[i] >= 12u) ui_pt = (uint8_t)(st[i] - 11u); else { ui_pt = 0; ui_blk = st[i]; }
+#else
         ui_blk = PRESET.order[(ui_pos_of(ui_blk) + PX_NBLK + dd) % PX_NBLK];
+#endif
     } else if (ui_mode == M_MOVE) {                    /* the grabbed block swaps with its neighbour */
+#if PX_OWN_FX
+        if (ui_pt) { ui_path_point(dd); return; }      /* (beta 56: the split or the merge moves) */
+#endif
         int i = ui_pos_of(ui_blk), j = i + (dd > 0 ? 1 : -1);
         if (j >= 0 && j < PX_NBLK) { uint8_t t = PRESET.order[i]; PRESET.order[i] = PRESET.order[j]; PRESET.order[j] = t; }
+#if PX_OWN_FX
+        ui_path_fix();
+#endif
     } else if (ui_mode == M_BLOCK) {                   /* v42: in the order drawn: ON (item 1) at the top, MODEL, the settings */
         int n = ui_nitems(), p = ui_item < 2u ? 1 - (int)ui_item : (int)ui_item;
         p = (p + n + dd) % n;
@@ -1523,6 +1695,9 @@ static void ui_knob(int dd, int fast)
 static void ui_push(void)
 {
     if (ui_mode == M_MOVE) { ui_move_drop(); return; }
+#if PX_OWN_FX
+    if (ui_mode == M_CHAIN && ui_pt) { path_open(); return; }   /* (beta 56: the split or the merge: path B's page) */
+#endif
     if (ui_mode == M_CHAIN) { ui_mode = M_BLOCK; ui_item = 0; }
     else if (ui_mode == M_BLOCK) {
         if (ui_item == 1u) PRESET.on[ui_blk] ^= 1u;
@@ -2706,6 +2881,57 @@ static void ui_feet_mode(void)
     px_live = (uint8_t)v; lv_peek = 0; sc_sel = px_sc.cur;
     ui_home();
 }
+/* ettorebox beta 56: path B's page (PUSH on the split or the merge): path A's and path B's levels at the merge, and REMOVE.
+ * KNOB sets the row's value, PUSH goes to the next row (on REMOVE: the section gone), HOME back to PLAY */
+static struct { uint8_t row; } pth;
+static uint32_t pth_shown;
+static void path_open(void)
+{
+    ui_mode = M_PATH; pth.row = 0; pth_shown = ~0u;
+    lcd_rect(0, 0, 240, 240, UI_BG);
+    lcd_rect(0, 0, 240, 4, UI_ACC); lcd_rect(0, 27, 240, 3, UI_ACC); lcd_rect(0, 4, 8, 23, UI_ACC);
+    ft_box(8, 4, 232, "PATH B", &FT_MD, BLK, UI_ACC, 0);
+    lcd_rect(0, F_Y, 240, 240u - F_Y, UI_PANEL);
+    ft_box(0, F_Y + 3u, 240, "KNOB: SET   PUSH: NEXT   HOME: OK", &FT_SM, UI_DIM, UI_PANEL, 1);
+}
+static void path_close(void)
+{
+    ui_mode = M_CHAIN; ui_item = 0;
+    lcd_rect(0, 0, 240, 240, UI_BG);
+    uc.screen = -1;
+    ui_invalidate();
+}
+static UI_SMALL void path_draw(void)
+{
+    static const char *const NM[3] = {"PATH A LEVEL", "PATH B LEVEL", "REMOVE PATH B"};
+    const uint32_t h = pth.row | px_path_lvl(0) << 4 | px_path_lvl(1) << 12;
+    if (h == pth_shown) return;
+    pth_shown = h;
+    for (uint32_t r = 0; r < 3u; r++) {
+        const uint32_t y = 40u + r * 34u, sel = r == pth.row;
+        const uint16_t bg = sel ? C_CARD : UI_BG;
+        char t[16] = "";
+        if (r < 2u) ui_lvl_text(t, px_path_lvl(r)); else b_str(t, sel ? "PUSH" : "");
+        lcd_rect(0, y, 240, 30, bg);
+        ft_box(8, y + 7u, 130, NM[r], &FT_SM, sel ? UI_TXT : UI_DIM, bg, 0);
+        ft_box(140, y + 3u, 92, t, &FT_MD, sel ? UI_ACC : UI_TXT, bg, 2);
+    }
+    ft_box(0, 150, 240, "MOVE A DOT: PUSH IT TWICE", &FT_SM, UI_DIM, UI_BG, 1);   /* (how path B is made, on PLAY) */
+    ft_box(0, 168, 240, "A BLOCK TO B: MOVE, LEFT FOOTSW", &FT_SM, UI_DIM, UI_BG, 1);
+}
+static void path_knob(int dd)
+{
+    if (pth.row >= 2u || !px_path_on()) return;
+    const int v = (int)px_path_lvl(pth.row) + (dd > 0 ? 1 : -1);
+    px_sr.path[4u + pth.row] = (uint8_t)(v < 0 ? 0 : v > (int)PX_PL_MAX ? (int)PX_PL_MAX : v);
+}
+static void path_action(int a)
+{
+    if (a == UB_HOME) { path_close(); return; }
+    if (a != UB_PUSH) return;
+    if (pth.row == 2u) { px_path_clear(); ui_pt = 0; path_close(); return; }
+    pth.row++;
+}
 static void swe_action(int a)                          /* (ettorebox beta 56: the SWITCHES page) */
 {
     if (a == UB_HOME) { if (swe.open) { swe.open = 0; swe.part = 0; } else swe_close(); return; }
@@ -2758,8 +2984,13 @@ static UI_SMALL void ui_action(int a)   /* (beta 55: for size) */
 #endif
     case M_TUNER: if (a == UA_TUNER) diag_open(); else tuner_close(); return;   /* any control leaves; HOME held on: diagnostics */
     case M_DIAG: if (a != UA_TUNER) diag_close(); return;
+#if PX_OWN_FX   /* (beta 56: the footswitches, path B and A) */
+    case M_MOVE: if (a == UB_PUSH) ui_move_drop(); else if (a == UB_HOME) ui_move_cancel(); else if (a == UB_FSDN || a == UB_FSUP) ui_move_path(a == UB_FSDN); return;
+#else
     case M_MOVE: if (a == UB_PUSH) ui_move_drop(); else if (a == UB_HOME) ui_move_cancel(); return;
+#endif
 #if PX_OWN_FX
+    case M_PATH: path_action(a); return;               /* (ettorebox beta 56) */
     case M_GAIN: ig_action(a); return;                 /* (test build 53) */
     case M_SWED: swe_action(a); return;                /* (ettorebox beta 56) */
 #endif
@@ -2813,6 +3044,14 @@ static void ui_turn(int dd, int fast)  /* the PARA knob, one detent (fast: turne
 {
     ug.clk = 0;
 #if PX_OWN_FX
+    if (ui_mode == M_CHAIN && !ui_live() && !ui_pt && (ug.held >> UB_PUSH & 1u)) {   /* (beta 56, as Helix's joystick turned on a
+                                                        * block: PUSH held and the knob, the selected block's model; no page, no
+                                                        * SAVE at the release) */
+        const int nt = px_ntypes((int)ui_blk);
+        if (nt > 1) PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + (dd > 0 ? 1 : -1)) % nt);
+        ug.fired[UB_PUSH] = 1;
+        return;
+    }
     if (ui_mode == M_CHAIN && px_live == 2u && ui_live()) { sc_sel = (uint8_t)((sc_sel + (dd > 0 ? 1u : PX_SC_N - 1u)) % PX_SC_N); return; }
     if (ui_mode == M_CHAIN && px_live == 1u) { lv_peek = 1; lv_peek_t = ul.now; }   /* (test build 47: the chain, a while) */
 #endif
@@ -2822,6 +3061,7 @@ static void ui_turn(int dd, int fast)  /* the PARA knob, one detent (fast: turne
 #if PX_OWN_FX
     else if (ui_mode == M_GAIN) ig_knob(dd);
     else if (ui_mode == M_SWED) swe_knob(dd);
+    else if (ui_mode == M_PATH) path_knob(dd);
 #endif
     else if (ui_mode == M_DIAG) diag_turn();
     else if (ui_mode != M_TUNER) ui_knob(dd, fast);
@@ -2865,6 +3105,18 @@ static void ui_press(int b, uint32_t now)   /* a button's plain press: at its pr
         return;
     }
     if (b == UB_PUSH) {                        /* v42: a click on PLAY opens the block at once; a 2nd one soon after: MOVE it */
+#if PX_OWN_FX
+        if (ug.clk && ((ui_mode == M_BLOCK && ui_item == 0u && ui_blk == ug.clk_blk) || (ui_mode == M_PATH && ui_pt))) {
+            ug.clk = 0;
+            ui_mode = M_CHAIN;                         /* (beta 56: the split's or the merge's page: MOVE that point) */
+            uc.screen = -1; ui_invalidate();
+            ui_action(UA_MOVE);
+            return;
+        }
+        int chain = ui_mode == M_CHAIN;
+        ui_action(UB_PUSH);
+        ug.clk = (uint8_t)(chain && (ui_mode == M_BLOCK || ui_mode == M_PATH)); ug.clk_t = now; ug.clk_blk = (uint8_t)ui_blk;
+#else
         if (ug.clk && ui_mode == M_BLOCK && ui_item == 0u && ui_blk == ug.clk_blk) {
             ug.clk = 0;
             ui_mode = M_CHAIN;
@@ -2874,6 +3126,7 @@ static void ui_press(int b, uint32_t now)   /* a button's plain press: at its pr
         int chain = ui_mode == M_CHAIN;
         ui_action(UB_PUSH);
         ug.clk = (uint8_t)(chain && ui_mode == M_BLOCK); ug.clk_t = now; ug.clk_blk = (uint8_t)ui_blk;
+#endif
         return;
     }
     ug.clk = 0;

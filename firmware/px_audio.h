@@ -1072,6 +1072,7 @@ static PXM_SMALL void ui_to_px(px_preset_t *pp)        /* ettorebox beta 55: a W
     if (aw && (!aw_live || aw_slot != cur_preset)) pp->on[PX_B_SFX] = 0;
     px_exp_auto(aw);
     px_boost_apply(pp, cur_preset);                    /* (beta 56: the boost, the preset's level pushed up) */
+    { px_path_t pt; px_path_get(&pt); px_engine_path(&pt); }   /* (beta 56: the parallel section, px_engine_change's) */
 }
 #else
 static void ui_to_px(px_preset_t *pp) { *pp = PRESET; }
@@ -1084,6 +1085,7 @@ static uint32_t ui_hash(void)                          /* hash of the whole pres
 #if PX_OWN_FX
     h = (h ^ aw_live) * 16777619u;                     /* (beta 55: the WAH's AUTO OFF, heard or resting) */
     h = (h ^ (px_boost ? 1u + px_boost_db(cur_preset) : 0u)) * 16777619u;   /* (beta 56: the boost and its amount) */
+    for (uint32_t i = 0; i < sizeof px_sr.path; i++) h = (h ^ px_sr.path[i]) * 16777619u;   /* (and the parallel section) */
 #endif
     return h;
 }

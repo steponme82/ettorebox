@@ -364,6 +364,8 @@ typedef struct {
     uint8_t slot, flags, res[2];                        /* (res: 0xFF) */
     uint8_t snap[PX_SC_N][PX_NBLK][1u + PX_NPAR];       /* (each block: its model, then its settings) */
     uint8_t sw[PX_SC_N][PX_SR_SW];
+    uint8_t path[6];                                    /* (the parallel section, px_path_*: split column, merge column, path
+                                                         * B's blocks a bit a block (2 bytes), path A's and B's levels) */
     uint8_t crc[2];
 } px_sr_t;
 static px_sr_t px_sr;
@@ -378,6 +380,7 @@ static uint32_t px_sw_hash(void)
     const uint8_t *b = &px_sr.sw[0][0];
     uint32_t h = 2166136261u ^ (uint32_t)(px_sr.flags >> 4);
     for (uint32_t i = 0; i < sizeof px_sr.sw; i++) h = (h ^ b[i]) * 16777619u;
+    for (uint32_t i = 0; i < sizeof px_sr.path; i++) h = (h ^ px_sr.path[i]) * 16777619u;   /* (and the parallel section) */
     return h;
 }
 static void px_snap_of(const px_preset_t *p, uint8_t *s)   /* a sound's blocks' models and settings, as a scene keeps them: all
@@ -747,6 +750,28 @@ static int px_midi_map_in(uint32_t *cc, uint32_t *val, uint32_t slot, const px_p
     }
     return 1;
 }
+/* ettorebox beta 56: the preset's parallel section, Helix's path B (engine/px_dsp.h px_path_t; ui.h draws and sets it): in
+ * px_sr.path, the split's column (0xFF: none) and the merge's (one past the section's last), path B's blocks (a bit a block,
+ * never the AMP), path A's and path B's levels (0 OFF, then -30 dB at 1 up to +6 dB at 37, a dB a step; anything else 0 dB).
+ * The section stays in one half of the chain (columns 1-6 or 7-12), as one of Helix's paths */
+#define PX_PL_DEF 31u
+#define PX_PL_MAX 37u
+static int px_path_on(void)
+{
+    const uint32_t sp = px_sr.path[0], mg = px_sr.path[1];
+    return sp < PX_NBLK && mg > sp && mg <= PX_NBLK && sp / 6u == (mg - 1u) / 6u;
+}
+static uint32_t px_path_bm(void) { return px_path_on() ? (px_sr.path[2] | (uint32_t)px_sr.path[3] << 8) & 0xFFFu & ~(1u << PX_B_AMP) : 0u; }
+static uint32_t px_path_lvl(uint32_t k) { const uint32_t v = px_sr.path[4u + (k & 1u)]; return v > PX_PL_MAX ? PX_PL_DEF : v; }
+static float px_path_gain(uint32_t v) { return v ? powf(10.0f, ((float)v - (float)PX_PL_DEF) * 0.05f) : 0.0f; }
+static void px_path_get(px_path_t *pt)                 /* (the engine's, px_audio.h ui_to_px) */
+{
+    pt->sp = pt->mg = 0xFFu; pt->bm = 0; pt->ga = pt->gb = 1.0f;
+    if (!px_path_on()) return;
+    pt->sp = px_sr.path[0]; pt->mg = px_sr.path[1]; pt->bm = (uint16_t)px_path_bm();
+    pt->ga = px_path_gain(px_path_lvl(0)); pt->gb = px_path_gain(px_path_lvl(1));
+}
+static void px_path_clear(void) { px_sr.path[0] = px_sr.path[1] = 0xFFu; px_sr.path[2] = px_sr.path[3] = 0; px_sr.path[4] = px_sr.path[5] = (uint8_t)PX_PL_DEF; }
 /* ettorebox beta 56: each scene's switches, in place of the controls learned (px_sr.sw[scene], PX_SR_SW bytes; px_sr.flags bit
  * 4 + s: scene s has its own). Six switches, 3 bytes each: the pedal's FOOT L and FOOT R (in PLAY's SWITCHES view) and the
  * Chocolate's A-D (px_g6.choc; a tap: held 0.6 s, A-D recall scenes 1-4 in every preset, px_midi_io.h). Byte 0: the job (its
