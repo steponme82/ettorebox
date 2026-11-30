@@ -192,7 +192,10 @@ async function copy10(from, to, go = false) {
     if (!go) await app.ed.select(back);
     await afterSlots([to]);
     return { text: `${name} is also preset ${slotName(to)} now, with its scenes.`,
-      action: { label: "Undo", run: () => task(`Undoing the copy to ${slotName(to)}`, async () => { await putWholeAt(to, held); return `Undone: the copy to ${slotName(to)}.`; }) } };
+      action: { label: "Undo", run: async () => {
+        if (!(await settle("Undoing the copy"))) return;   // (it loads presets too)
+        await task(`Undoing the copy to ${slotName(to)}`, async () => { await putWholeAt(to, held); return `Undone: the copy to ${slotName(to)}.`; });
+      } } };
   });
 }
 const movedTo = (x, from, to) => (x === from ? to : from < to ? (x > from && x <= to ? x - 1 : x) : (x >= to && x < from ? x + 1 : x));
@@ -227,8 +230,10 @@ async function toggleStart(slot) {
   });
 }
 async function newFrom() {
-  const st = starts(), free = app.slots.find((s) => !s.saved);
+  const st = starts();
   if (!st.length) { say("No starting point yet: in a preset's menu, choose Starting point.", "err"); return; }
+  if (!(await settle("A new preset"))) return;       // (first: a save can take the free place it would use)
+  const free = app.slots.find((s) => !s.saved && s.slot !== app.st.slot) || app.slots.find((s) => !s.saved);
   if (!free) { say("No free place: every preset is one of yours.", "err"); return; }
   const from = await pickDialog({ title: "New preset from…", intro: `It is copied into ${slotName(free.slot)}, the first free place, with its scenes, and loaded.`,
     items: st.map((x) => ({ value: x, n: slotName(x), name: app.slots[x].name, tag: "Start" })), initial: st[0], searchable: false,

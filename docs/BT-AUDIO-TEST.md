@@ -1848,8 +1848,10 @@ switches (MANUAL.md, 5 and 6.3).
   Path B, the MIDI section's Controller, the phone's LIVE page on the scene's switches with a BOOST button, Copy and Move with
   the scenes, starting points and New….
 
-The room it takes: measured in the container build (`node tools/op.mjs bt`), not yet. The start-up screen says `BETA 56`. The
-release image is unchanged.
+The room it takes: flash 74,372 bytes free (beta 55: 708; the factory models and presets, the fonts and the learned
+controls gone), main RAM 3,136 free (832), the RAM code window 4,104 free, the low RAM 540 of 24,576 free (path B's
+queue is there, 2 KB). The start-up screen says `BETA 56`. The release image is unchanged (`d96b2adf`). The package:
+`build/bt/BlackBox_942.fwsc`, SHA-256 `6c797b00…`.
 
 ### What to check
 

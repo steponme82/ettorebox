@@ -599,12 +599,18 @@ function renderPmap() {
 // Nothing is learned on the pedal any more: each scene says what each switch does (the scenes' grid, and the pedal's
 // SWITCHES page). Here: which Control Change numbers the Chocolate's A to D and the expression pedal send, what the pedal
 // sends at its heel and toe, and the boost: its switch, whether it stays from one preset to the next, this preset's amount
-let g6 = null;
-export async function loadGlobals() {
-  g6 = null;
-  if (app.conn === "ready" && app.ed && app.ed.hasScenes10) { try { g6 = await app.ed.globals(); } catch (_) { g6 = null; } }
-  emit("globals");
-  return g6;
+let g6 = null, g6Wait = null, g6Failed = false;      // (a read under way; the last one got no answer)
+export function loadGlobals() {
+  if (g6Wait) return g6Wait;                         // (one read at a time: the MIDI section and the connection ask together)
+  g6Wait = (async () => {
+    if (app.conn === "ready" && app.ed && app.ed.hasScenes10) {
+      try { g6 = await app.ed.globals(); g6Failed = false; } catch (_) { g6 = null; g6Failed = true; }
+    } else g6 = null;
+    g6Wait = null;
+    emit("globals");
+    return g6;
+  })();
+  return g6Wait;
 }
 export const globalsNow = () => g6;
 export async function saveGlobals(patch) {
@@ -626,6 +632,7 @@ function ccSelect(id, label, v, pick) {
   return e;
 }
 function controllerRows() {
+  if (!g6 && g6Failed) return h("p", { class: "dim small", text: "The pedal did not answer for its controller's settings: connect again." });
   if (!g6) { loadGlobals().then(() => renderMap()); return h("p", { class: "dim small", text: "Reading the controller's settings…" }); }
   const LET = ["A", "B", "C", "D"];
   const num = (id, label, v, pick) => { const e = h("input", { type: "number", id, min: 0, max: 127, value: v, "aria-label": label, class: "small",
@@ -725,6 +732,7 @@ export function initMidi() {
   loadCfg();
   on("conn", () => {
     learning = null; catching = null;
+    g6Failed = false;
     if (app.conn === "ready") { listen(); app.ed.onMidi = fromPedal; app.ed.onMidiIn = fromPedalIn; loadUa(); loadPmap(); loadGlobals(); } else { ua = null; pmap = null; plist = null; g6 = null; }
     renderAll();
   });

@@ -168,11 +168,16 @@ async function setBoostDb(db) {
   await saveGlobals({ boostDb: d, boostRaw: null });
   await sync();
 }
-let pth = null, pthSlot = -1;
+let pth = null, pthSlot = -1, pthBusy = false, pthAgain = false;
 async function loadPath() {
-  pth = null; pthSlot = app.st ? app.st.slot : -1;
-  if (app.conn === "ready" && ten()) { try { pth = await app.ed.path(); } catch (_) { pth = null; } }
+  if (pthBusy) { pthAgain = true; return; }          // (pushes come in bursts while a knob turns on the pedal: one read at a time)
+  pthBusy = true;
+  try {
+    pthSlot = app.st ? app.st.slot : -1;
+    if (app.conn === "ready" && ten()) { try { pth = await app.ed.path(); } catch (_) { pth = null; } } else pth = null;
+  } finally { pthBusy = false; }
   renderPath(); if (app.st) renderTiles();
+  if (pthAgain) { pthAgain = false; loadPath(); }
 }
 async function putPath(p) {
   try {
