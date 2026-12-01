@@ -79,6 +79,7 @@ export function switchWords(n, i) {
   if (s.job === 4) return { short: "TAP", long: "Tap tempo" };
   if (s.job === 5) return { short: "NEXT", long: "Next preset" };
   if (s.job === 6) return { short: "PREV", long: "Previous preset" };
+  if (s.job === 7 && B) return { short: `${B.label} HOLD`, long: `${B.name} while held`, b: s.block };   // (protocol 11)
   return NONE;
 }
 const valText = (P, v) => (P && P.texts && P.texts[v]) || String(v);
@@ -129,19 +130,22 @@ function drawSwitch() {
 }
 function swRows(body, n, i) {
   const order = app.st.preset.order, t = tableOf(n), s = (t && t.sw[i]) || { job: 0, block: 0, a: 0, b: 0 };
-  const key = s.job === 1 ? `on:${s.block}` : s.job === 2 ? `ab:${s.block}` : s.job === 3 ? `scene:${s.a}` : s.job === 4 ? "tap" : s.job === 5 ? "next" : s.job === 6 ? "prev" : "none";
+  const key = s.job === 1 ? `on:${s.block}` : s.job === 2 ? `ab:${s.block}` : s.job === 3 ? `scene:${s.a}` : s.job === 4 ? "tap" : s.job === 5 ? "next" : s.job === 6 ? "prev" :
+    s.job === 7 ? `hold:${s.block}` : "none";
   const pick = h("select", { "aria-label": `${SW_LABEL[i]} in ${title(n)}`, onchange: () => {
     const [k, a] = pick.value.split(":"), b = +a;
     putSwitches(n, (x) => {
       if (k === "on") x.sw[i] = { job: 1, block: b, a: 0, b: 0 };
       else if (k === "ab") { const v = shownTypes(b), ta = Math.max(0, blk(b).types.indexOf(typeIn(n, b))), at = Math.max(0, v.indexOf(ta)); x.sw[i] = { job: 2, block: b, a: ta, b: v[(at + 1) % v.length] }; }
       else if (k === "scene") x.sw[i] = { job: 3, block: 0, a: b, b: 0 };
+      else if (k === "hold") x.sw[i] = { job: 7, block: b, a: 0, b: 0 };
       else x.sw[i] = { job: { tap: 4, next: 5, prev: 6 }[k] || 0, block: 0, a: 0, b: 0 };
     });
   } },
     h("option", { value: "none", text: "Nothing" }),
     h("optgroup", { label: "A block on / off" }, order.map((b) => h("option", { value: `on:${b}`, text: `${blk(b).name} on / off` }))),
     h("optgroup", { label: "A block's two models in turn" }, order.filter((b) => shownTypes(b).length > 1).map((b) => h("option", { value: `ab:${b}`, text: `${blk(b).name}: two models` }))),
+    app.ed.info.proto >= 11 && h("optgroup", { label: "A block while held (on if it is off)" }, order.map((b) => h("option", { value: `hold:${b}`, text: `${blk(b).name} while held` }))),
     h("optgroup", { label: "A scene" }, Array.from({ length: N }, (_, k) => h("option", { value: `scene:${k}`, text: title(k) }))),
     h("optgroup", { label: "Tempo and presets" }, h("option", { value: "tap", text: "Tap tempo" }), h("option", { value: "next", text: "Next preset" }), h("option", { value: "prev", text: "Previous preset" })));
   pick.value = key;

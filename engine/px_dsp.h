@@ -89,8 +89,9 @@ enum { PX_CAB_112JN, PX_CAB_212BLUE, PX_CAB_412GB, PX_CAB_412T75, PX_CAB_412V30,
 #if PX_OWN_FX
 enum { PX_SYN_ORGAN, PX_SYN_CHURCH, PX_SYN_STRINGS, PX_SYN_CHOIR, PX_SYN_MONO, PX_SYN_PWM, PX_SYN_BASS,
        PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_PAD, PX_SYN_FLUTE, PX_SYN_RHODES, PX_SYN_ACOU,
-       PX_SYN_COUNT };   /* (test build 44: FLUTE; ettorebox beta 58: RHODES; beta 59: ACOU, the acoustic bodies, named
-                          * ACOUSTIC: the one before it, from a magnetic pickup, is OLD ACOUSTIC, left out of the lists) */
+       PX_SYN_FDBK, PX_SYN_COUNT };   /* (test build 44: FLUTE; ettorebox beta 58: RHODES; beta 59: ACOU, the acoustic bodies,
+                          * named ACOUSTIC: the one before it, from a magnetic pickup, is OLD ACOUSTIC, left out of the lists;
+                          * FDBK, FEEDBACKER) */
 #else
 enum { PX_SYN_ORGAN, PX_SYN_CHURCH, PX_SYN_STRINGS, PX_SYN_CHOIR, PX_SYN_MONO, PX_SYN_PWM, PX_SYN_BASS,
        PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_COUNT };

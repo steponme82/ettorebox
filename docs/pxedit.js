@@ -614,7 +614,7 @@ export class Editor {
 // ---- protocol 10 (ettorebox beta 56): a scene's sound and its switches ----
 export const SCENE_SOUND = 72, SCENE_SW = 24;
 export const SW_NAMES = ["FOOT L", "FOOT R", "CHOC A", "CHOC B", "CHOC C", "CHOC D"];
-export const SW_JOBS = ["NONE", "ON/OFF", "A/B", "SCENE", "TAP", "NEXT", "PREV"];   // (the job in bits 4-6)
+export const SW_JOBS = ["NONE", "ON/OFF", "A/B", "SCENE", "TAP", "NEXT", "PREV", "HOLD"];   // (the job in bits 4-6; HOLD: protocol 11)
 export const EXP_JOBS = ["AUTO", "NONE", "SETTING"];
 export function decodeSceneSound(b) { return Array.from({ length: 12 }, (_, i) => ({ type: b[i * 6], p: b.slice(i * 6 + 1, i * 6 + 6) })); }
 export function encodeSceneSound(s) { return s.flatMap((x) => [x.type & 127, ...x.p.map((v) => v & 127)]); }

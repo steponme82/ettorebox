@@ -88,6 +88,8 @@ static void ed_bt_write(uint32_t link, const uint8_t *p, uint32_t n) { if (link 
 #if PX_OWN_FX
 static int sw_last = -1, sw_n;                           /* ettorebox beta 56: a Chocolate button's tap, its job (ui.h ui_sw_do) */
 #define PX_SW_DO(i, ms) (sw_last = (int)(i), sw_n++)
+static int hold_last = -1, hold_d = -1, hold_n;        /* ettorebox beta 59: HOLD, a switch down or let go (ui.h ui_sw_hold) */
+#define PX_SW_HOLD(i, d) (hold_last = (int)(i), hold_d = (d), hold_n++)
 #endif
 #include "px_midi_io.h"
 #if PX_OWN_FX
@@ -572,6 +574,20 @@ int main(void)
         const int took = sw_n == 2 && sw_last == (int)PX_SW_A && PRESET.on[PX_B_EQ] == eq;
         midi_enqueue(cc(0, 1, 127), 6200); midi_enqueue(cc(0, 1, 0), 6300); px_midi_service();
         ok(took && sw_n == 2, "CHOC A on another number: that number is A's, before the pedal's own; CC 1 is not A any more");
+        px_g6.choc[0] = 1u;
+        {   /* ettorebox beta 59: B's job HOLD (the DELAY): at its press at once, again at its release; held past 600 ms no scene */
+            px_sw_clear(px_sc.cur);
+            px_sr.sw[px_sc.cur & 3u][3u * (PX_SW_A + 1u)] = (uint8_t)(PX_J_HOLD << 4 | PX_B_DELAY);
+            hold_n = 0; const int sn0 = scene_n, sw0 = sw_n;
+            fake_ms = 7000; midi_enqueue(cc(0, 2, 127), 7000); px_midi_service();
+            const int down = hold_n == 1 && hold_d == 1 && hold_last == (int)PX_SW_A + 1;
+            fake_ms = 7800; px_midi_service();
+            const int no_scene = scene_n == sn0;
+            fake_ms = 8000; midi_enqueue(cc(0, 2, 0), 8000); px_midi_service();
+            ok(down && no_scene && hold_n == 2 && hold_d == 0 && sw_n == sw0,
+               "CHOC B's job HOLD: down at its press, let go at its release; held 800 ms, no scene and no tap");
+            px_sr.flags = 0;
+        }
         fake_ms = 0;
     }
     {   /* test build 41: the Chocolate by cable (SETTINGS' USB PORT on FOOTSW). chip/usb_host.c puts its packets in usb.c's ring

@@ -25,6 +25,9 @@
 #if PX_OWN_FX && !defined(PX_SW_DO)
 #define PX_SW_DO(i, ms) ui_sw_do(i, ms)    /* ettorebox beta 56: a switch's job in the scene playing (ui.h) */
 #endif
+#if PX_OWN_FX && !defined(PX_SW_HOLD)
+#define PX_SW_HOLD(i, d) ui_sw_hold(i, d)  /* ettorebox beta 59: HOLD, a switch down (d 1) or let go (0) (ui.h) */
+#endif
 
 static px_midi_tx_t mid_tx;
 static px_midi_clock_t mid_clk;
@@ -85,7 +88,8 @@ static void px_midi_ble_write(const uint8_t *p, uint32_t n) { px_midi_ble_write_
 /* ettorebox beta 56: the Chocolate's A-D (px_midi.h px_g6.choc): a press waits; let go within PXM_HOLD_MS, a tap: its job in
  * the scene playing (px_midi.h px_sr.sw), or the boost if it is the boost's switch; held that long, scene 1-4 once, in every
  * preset (px_midi_service), and the release is nothing. One button held at a time. They must be momentary (127 pressed, 0 let
- * go: the Chocolate's mode 4, Press-Release) */
+ * go: the Chocolate's mode 4, Press-Release). Beta 59: a button whose job is HOLD acts at its press and again at its release,
+ * no scene (mh_fired 2) */
 static uint8_t mh_src = 0xFFu, mh_dst, mh_fired;       /* the button held (its number, 0xFF none), its scene, done */
 static uint32_t mh_t;                                  /* the press's time (PXM_MS) */
 #endif
@@ -126,9 +130,16 @@ static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *to
         if (bt >= 0) {                                 /* ettorebox beta 56: the Chocolate's A-D. Held 0.6 s: scene 1-4, in every
                                                         * preset (px_midi_service); let go sooner, a tap: its job in the scene
                                                         * playing, or the boost if it is its switch. Both at the release */
-            if (v >= 64u) { mh_src = (uint8_t)c; mh_dst = (uint8_t)bt; mh_t = ms; mh_fired = 0; return; }
+            if (v >= 64u) {
+                mh_src = (uint8_t)c; mh_dst = (uint8_t)bt; mh_t = ms; mh_fired = 0;
+                if (free_ui && px_g6.boost_sw != 3u + (uint32_t)bt && px_sw_job(px_sc.cur, PX_SW_A + (uint32_t)bt) == PX_J_HOLD) {
+                    PX_SW_HOLD(PX_SW_A + (uint32_t)bt, 1); mh_fired = 2u; *touched = 1;   /* (beta 59: HOLD, at once) */
+                }
+                return;
+            }
             if (mh_src != c) return;                   /* (a release without its press) */
             mh_src = 0xFFu;
+            if (mh_fired == 2u) { PX_SW_HOLD(PX_SW_A + (uint32_t)bt, 0); *touched = 1; return; }   /* (beta 59: HOLD let go) */
             if (mh_fired || !free_ui) return;          /* (held: the scene came at 0.6 s, the release is nothing) */
             if (px_g6.boost_sw == 3u + (uint32_t)bt) px_boost ^= 1u;
             else { PX_SW_DO(PX_SW_A + (uint32_t)bt, ms); *touched = 1; }

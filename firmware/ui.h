@@ -1063,14 +1063,14 @@ static UI_SMALL void draw_sw(int force)
             l[0] = 0; b_str(l, "+"); b_num(l, px_boost_db(cur_preset)); b_str(u, "BOOST");   /* ("+6", BOOST under: the key fits) */
             bg = px_boost ? RED : C_OFF; fg = px_boost ? BLK : UI_DIM;   /* (lit: bright on the boost's dark red screen) */
             k = (uint32_t)i << 28 | 0x0F000000u | (uint32_t)px_boost << 8 | px_boost_db(cur_preset);
-        } else if (j == PX_J_ON || j == PX_J_AB) {
+        } else if (j == PX_J_ON || j == PX_J_AB || j == PX_J_HOLD) {
             const int on = PRESET.on[b] != 0, t = PRESET.type[b];
             char nm[12];
             const char *tn = px_type_name((int)b, t);
             const int m = ui_list_n((int)b, t, 0) ? ui_list_of((int)b, PRESET.p[b][0]) : -1;
             if (m >= 0 && ui_list_name((int)b, m, nm)) tn = nm;
             l[0] = 0; b_str(l, px_block_label((int)b));
-            u[0] = 0; b_str(u, tn); u[11] = 0;
+            u[0] = 0; b_str(u, j == PX_J_HOLD ? "HOLD" : tn); u[11] = 0;   /* (beta 59: HOLD says so under its block) */
             bg = on ? BLK_COL[b] : C_OFF; fg = on ? BLK : ft_mix(BLK_COL[b], C_OFF, 11);
             k |= b << 20 | (uint32_t)on << 19 | (uint32_t)(t & 255) << 8 | PRESET.p[b][0];
         } else if (j == PX_J_SCENE) {
@@ -2232,7 +2232,8 @@ static void midi_push(void) { if (++mi_row >= MI_ROWS) midi_close(); }
  * toe, the two jobs) and back to the rows; HOME: back to the rows, then PLAY. The preset is EDITED: SAVE keeps them. The boost's
  * switch (SETTINGS) shows BOOST and keeps its own */
 #define SWE_ROWS (PX_SW_N + 1u)
-#define SWJ_N 32u                                      /* the switches' list: nothing, 12 ON/OFF, 12 MODELS, 4 SCENE, TAP, NEXT, PREV */
+#define SWJ_N 44u                                      /* the switches' list: nothing, 12 ON/OFF, 12 MODELS, 4 SCENE, TAP, NEXT, PREV,
+                                                        * 12 HOLD (beta 59) */
 static struct { uint8_t row, part, open; } swe;
 static uint32_t swe_shown;
 static const char *const SWE_NAME[SWE_ROWS] = {"FOOT L", "FOOT R", "CHOC A", "CHOC B", "CHOC C", "CHOC D", "EXP"};
@@ -2240,7 +2241,7 @@ static uint32_t swj_at(const uint8_t *s)               /* a switch's job, as its
 {
     const uint32_t j = s[0] >> 4, b = s[0] & 15u;
     return j == PX_J_ON ? 1u + b : j == PX_J_AB ? 13u + b : j == PX_J_SCENE ? 25u + (s[1] & 3u) :
-           j == PX_J_TAP ? 29u : j == PX_J_NEXT ? 30u : j == PX_J_PREV ? 31u : 0u;
+           j == PX_J_TAP ? 29u : j == PX_J_NEXT ? 30u : j == PX_J_PREV ? 31u : j == PX_J_HOLD ? 32u + b : 0u;
 }
 static void swj_set(uint8_t *s, uint32_t x)            /* the list's place x as a switch's job (two models: this one and the next) */
 {
@@ -2255,6 +2256,7 @@ static void swj_set(uint8_t *s, uint32_t x)            /* the list's place x as 
 #endif
         s[0] = (uint8_t)(PX_J_AB << 4 | b); s[1] = (uint8_t)t; s[2] = (uint8_t)u;
     } else if (x <= 28u) { s[0] = (uint8_t)(PX_J_SCENE << 4); s[1] = (uint8_t)(x - 25u); }
+    else if (x >= 32u) s[0] = (uint8_t)(PX_J_HOLD << 4 | (x - 32u));   /* (beta 59) */
     else s[0] = (uint8_t)((x == 29u ? PX_J_TAP : x == 30u ? PX_J_NEXT : PX_J_PREV) << 4);
 }
 static uint32_t swx_n(void)                            /* the pedal's list: AUTO, nothing, then each block's settings (not the GT's) */
@@ -2312,6 +2314,7 @@ static void swe_text(uint32_t r, char *t)              /* row r's job (the part 
         if (part) b_str(t, px_type_name((int)b, s[part]));
         break;
     case PX_J_SCENE: { char l[10]; px_scene_label(l, s[1] & 3u, 0); b_str(t, l); break; }
+    case PX_J_HOLD: b_str(t, px_block_label((int)b)); b_str(t, " HOLD"); break;   /* (beta 59) */
     case PX_J_TAP: b_str(t, "TAP"); break;
     case PX_J_NEXT: b_str(t, "NEXT PRESET"); break;
     case PX_J_PREV: b_str(t, "PREV PRESET"); break;
@@ -2923,7 +2926,23 @@ static void ui_sw_do(uint32_t i, uint32_t ms)
     case PX_J_TAP: px_midi_tap(ms); break;
     case PX_J_NEXT: ui_preset_step(1); break;
     case PX_J_PREV: ui_preset_step(-1); break;
-    default: break;
+    default: break;                                    /* (beta 59: HOLD acts at the press and the release, ui_sw_hold) */
+    }
+}
+/* ettorebox beta 59: HOLD, switch i down (d 1): its block flipped (on if it was off), what it was kept; let go (d 0): the block
+ * as it was. FOOT L and FOOT R in SWITCHES' view (ui_stomp, ui_buttons), the Chocolate's A-D at once (px_midi_io.h) */
+static uint8_t ui_hold_b[PX_SW_N], ui_hold_was[PX_SW_N];   /* (its block; 1 + its state before, 0 none) */
+static void ui_sw_hold(uint32_t i, int d)
+{
+    if (i >= PX_SW_N) return;
+    if (d) {
+        const uint32_t b = px_sr.sw[px_sc.cur & 3u][3u * i] & 15u;
+        if (b >= PX_NBLK) return;
+        ui_hold_b[i] = (uint8_t)b; ui_hold_was[i] = (uint8_t)(1u + (PRESET.on[b] != 0));
+        PRESET.on[b] = (uint8_t)!PRESET.on[b];
+    } else if (ui_hold_was[i]) {
+        PRESET.on[ui_hold_b[i]] = (uint8_t)(ui_hold_was[i] - 1u);
+        ui_hold_was[i] = 0;
     }
 }
 /* ettorebox beta 54: STOMP, the footswitches in SWITCHES' view; beta 56: each does its job in the scene playing (i: FOOT L 0, FOOT
@@ -2934,7 +2953,8 @@ static int ui_stomp(uint32_t i)
     if (j == PX_J_NONE) return 0;
     ug.fs_on = (uint16_t)sc_now(); ug.fs_sc = (uint8_t)(1u + px_sc.cur);   /* (both footswitches take it all back) */
     ug.fs_tb = (uint8_t)(j == PX_J_AB ? b : 0xFFu); ug.fs_tt = j == PX_J_AB ? PRESET.type[b] : 0u;
-    ui_sw_do(i, PXM_MS());                             /* (a tap of the tempo on MIDI's clock, px_midi.h PXM_MS) */
+    if (j == PX_J_HOLD) ui_sw_hold(i, 1);              /* (beta 59: HOLD, let go in ui_buttons) */
+    else ui_sw_do(i, PXM_MS());                        /* (a tap of the tempo on MIDI's clock, px_midi.h PXM_MS) */
     ug.fs_tog = (uint8_t)(j != PX_J_NEXT && j != PX_J_PREV);   /* (a preset step is taken back as the footswitches' own) */
     return 1;
 }
@@ -3227,6 +3247,9 @@ static void ui_buttons(uint32_t now, uint32_t held)   /* every pass: which butto
 #endif
         }
         if ((up >> b & 1u) && timed && !ug.fired[b]) ui_press(b, now);
+#if PX_OWN_FX
+        if ((up >> b & 1u) && (b == UB_FSUP || b == UB_FSDN)) ui_sw_hold(b == UB_FSUP ? 1u : 0u, 0);   /* (beta 59: HOLD let go) */
+#endif
     }
 #if PX_OWN_FX
     if (ug.feet && ((held & 3u) != 3u || now - ug.fs_t >= UI_HOLD_HOME)) {   /* beta 54: both footswitches: let go soon, their next */

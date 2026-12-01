@@ -522,6 +522,13 @@ static int pad_gestures(const char *d)
                   "MOD's 80S RACK: MODEL, ON and five settings, COMP 0 OFF");
             PRESET.type[PX_B_MOD] = t2;
         }
+        {   /* and SYN's FEEDBACKER: DELAY and RISE in seconds, HARMONIC by name */
+            const uint8_t t4 = PRESET.type[PX_B_SYN];
+            PRESET.type[PX_B_SYN] = PX_SYN_FDBK; { static const uint8_t K[5] = {60, 40, 75, 70, 0}; memcpy(PRESET.p[PX_B_SYN], K, 5); }
+            ui_blk = PX_B_SYN; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_syn_feedbacker");
+            CHECK(ui_nitems() == 6 && !strcmp(px_type_name(PX_B_SYN, PX_SYN_FDBK), "FEEDBACKER"), "SYN's FEEDBACKER: MODEL, ON and four settings");
+            PRESET.type[PX_B_SYN] = t4;
+        }
         {   /* and PITCH's SMART HARM: KEY AUTO, SCALE the key heard ("-": none yet), the voices +3RD and +5TH */
             const uint8_t t3 = PRESET.type[PX_B_PITCH];
             PRESET.type[PX_B_PITCH] = PX_PIT_SHARM; { static const uint8_t K[5] = {3, 25, 53, 76, 60}; memcpy(PRESET.p[PX_B_PITCH], K, 5); }
@@ -578,9 +585,12 @@ static int switches_view(const char *d)
     tap(UB_PUSH);
     ui_turn(1, 0); tap(UB_PUSH); for (int i = 0; i < 26 - SWJ_SKIP; i++) ui_turn(1, 0); tap(UB_PUSH);   /* (A: SCENE 2) */
     ui_turn(1, 0); tap(UB_PUSH); for (int i = 0; i < 29 - SWJ_SKIP; i++) ui_turn(1, 0); tap(UB_PUSH);   /* (B: TAP) */
-    ui_turn(1, 0); tap(UB_PUSH); ui_turn(-1, 0); tap(UB_PUSH);                               /* (C: PREV, the list round) */
-    CHECK(px_sw_job(0, 2) == PX_J_SCENE && px_sr.sw[0][7] == 1u && px_sw_job(0, 3) == PX_J_TAP && px_sw_job(0, 4) == PX_J_PREV,
-          "switches: A on SCENE 2, B on TAP, C on PREV (the list round, back)");
+    ui_turn(1, 0); tap(UB_PUSH); ui_turn(-1, 0);                                             /* (C: the list round...) */
+    const int c_hold = px_sw_job(0, 4) == PX_J_HOLD && (px_sr.sw[0][12] & 15u) == PX_B_SYN;   /* (beta 59: its end, SYN HOLD) */
+    for (int i = 0; i < 12; i++) ui_turn(-1, 0);
+    tap(UB_PUSH);                                                                            /* (...back past the HOLDs: PREV) */
+    CHECK(c_hold && px_sw_job(0, 2) == PX_J_SCENE && px_sr.sw[0][7] == 1u && px_sw_job(0, 3) == PX_J_TAP && px_sw_job(0, 4) == PX_J_PREV,
+          "switches: A on SCENE 2, B on TAP, C on PREV (the list round, back: its end SYN HOLD, beta 59, then the twelve HOLD)");
     ui_turn(1, 0); ui_turn(1, 0); tap(UB_PUSH);        /* (EXP: up to DELAY's third setting) */
     {
         int i = 0;
@@ -709,6 +719,26 @@ static int scenes(const char *d)
         load_preset(10); load_preset(9);
         CHECK(!memcmp(px_scn[1], "CHS", 3) && px_scn[2][0] == 0, "names: the preset loaded again has them");
         memset(uis_scn, 0, sizeof uis_scn); memset(px_scn, 0, sizeof px_scn); memset(px_scn_saved, 0, sizeof px_scn_saved);
+    }
+    {   /* ettorebox beta 59: HOLD on FOOT L (the DELAY): on while held, off at the release; its tile says HOLD; the SWITCHES page's
+         * knob reaches the twelve HOLD jobs after PREV */
+        const px_sr_t keep_sr = px_sr;
+        const uint8_t dl = PRESET.on[PX_B_DELAY];
+        PRESET.on[PX_B_DELAY] = 0;
+        px_sw_clear(px_sc.cur);
+        px_sr.sw[px_sc.cur & 3u][0] = (uint8_t)(PX_J_HOLD << 4 | PX_B_DELAY);
+        px_live = 1u; ui_home(); hold(0, 10); full(); shot(d, "switches_hold");
+        hold(1u << UB_FSDN, 300);
+        const int held_on = PRESET.on[PX_B_DELAY] == 1;
+        ui_render(); shot(d, "switches_hold_down");
+        hold(0, 50);
+        CHECK(held_on && PRESET.on[PX_B_DELAY] == 0 && px_sw_job(px_sc.cur, 0) == PX_J_HOLD,
+              "HOLD on FOOT L: the DELAY on while held, off again at the release");
+        uint8_t s3[3] = {0, 0, 0};
+        swj_set(s3, 32u + PX_B_DELAY);
+        CHECK((s3[0] >> 4) == PX_J_HOLD && (s3[0] & 15u) == PX_B_DELAY && swj_at(s3) == 32u + PX_B_DELAY && SWJ_N == 44u,
+              "HOLD in the SWITCHES page's list: twelve places after PREV");
+        px_sr = keep_sr; PRESET.on[PX_B_DELAY] = dl; px_live = 0; ui_home(); hold(0, 10); full();
     }
     {   /* ettorebox beta 59: names of up to 8 letters: SAVE writes them whole; PLAY's top takes room from the USB block's model,
          * a SCENES tile too wide for its letters draws them smaller, a SWITCHES tile SC 1 above and the name under, the SWITCHES

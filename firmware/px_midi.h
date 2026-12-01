@@ -781,11 +781,13 @@ static void px_path_clear(void) { memset(px_sr.path, 0xFF, sizeof px_sr.path); }
  * high 4 bits) and its block (low 4); bytes 1 and 2: A/B's two models, SCENE's scene. Then the expression pedal (px_g6.exp_cc),
  * 4 bytes: its job and block; the setting (bits 0-2; bit 7: two jobs, the volume while the block is off); the setting at the
  * heel and at the toe (0..100). A scene without its own: no switch does anything, the expression pedal is the pedal's own
- * (AUTO, as CC 117: a WHAMMY when on, else a WAH or AUTO WAH when on, else the volume) */
+ * (AUTO, as CC 117: a WHAMMY when on, else a WAH or AUTO WAH when on, else the volume). Ettorebox beta 59: HOLD, a block
+ * flipped only while the switch is held (on while held if it was off: the FEEDBACKER, a boost, a delay's throw; ui.h
+ * ui_sw_hold) */
 #define PX_SW_N 6u                                     /* FOOT L, FOOT R, A, B, C, D */
 #define PX_SW_A 2u
 #define PX_SW_EXP (PX_SW_N * 3u)
-enum { PX_J_NONE, PX_J_ON, PX_J_AB, PX_J_SCENE, PX_J_TAP, PX_J_NEXT, PX_J_PREV, PX_J_N };
+enum { PX_J_NONE, PX_J_ON, PX_J_AB, PX_J_SCENE, PX_J_TAP, PX_J_NEXT, PX_J_PREV, PX_J_HOLD, PX_J_N };
 enum { PX_E_AUTO, PX_E_NONE, PX_E_SET, PX_E_N };
 #define PX_E_DUAL 0x80u
 static int px_sw_has(uint32_t sc) { return (px_sr.flags >> (4u + (sc & 3u)) & 1u) != 0u; }
@@ -801,7 +803,7 @@ static uint32_t px_sw_job(uint32_t sc, uint32_t i)    /* switch i's job in scene
     const uint8_t *const s = px_sr.sw[sc & 3u] + 3u * i;
     const uint32_t j = s[0] >> 4, b = s[0] & 15u;
     if (i >= PX_SW_N || !px_sw_has(sc) || j >= PX_J_N) return PX_J_NONE;
-    if ((j == PX_J_ON || j == PX_J_AB) && b >= PX_NBLK) return PX_J_NONE;
+    if ((j == PX_J_ON || j == PX_J_AB || j == PX_J_HOLD) && b >= PX_NBLK) return PX_J_NONE;
     if (j == PX_J_AB && (s[1] >= (uint32_t)px_ntypes((int)b) || s[2] >= (uint32_t)px_ntypes((int)b))) return PX_J_NONE;
 #if !PX_AMP_FIT
     if (j == PX_J_AB && b == PX_B_AMP) return PX_J_NONE;   /* (beta 57: the AMP has one model) */

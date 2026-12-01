@@ -684,6 +684,14 @@ if (FX) {
     const b9 = await ed.request(33, [4, 1, 65, 66, 67, 0, 68, 0, 0, 0]);
     ok(b9[0] === 1 && (await ed.scenes()).names[1] === "VER", "SCENE: a letter after an 8-letter name's end: refused");
     sc = await ed.sceneName(1, "");
+    const sw0 = await ed.scenes(), cur = sw0.cur, tbl = sw0.switches && sw0.switches[cur];
+    if (tbl) {                                  // (beta 59: a switch's job HOLD, 7, kept as sent)
+      const x = { sw: tbl.sw.map((s) => ({ ...s })), exp: { ...tbl.exp } };
+      x.sw[0] = { job: 7, block: dly, a: 0, b: 0 };
+      const r7 = await ed.sceneSwitches(cur, x);
+      ok(r7.rc === 0 && r7.switches[cur].sw[0].job === 7 && r7.switches[cur].sw[0].block === dly, "SCENE: FOOT L's job HOLD (the DELAY), protocol 11");
+      await ed.sceneSwitches(cur, tbl);
+    }
   }
   if (ed.hasInputPerPreset) {   // protocol 8 (test build 53): a scene's own tone; the GT page's input settings
     let t = await ed.sceneTone(1, 2);

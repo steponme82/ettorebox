@@ -105,7 +105,7 @@ $CC -O2 $FX -Iengine tests/engine/pipe_test.c engine/px_dsp.c firmware/px_math.c
 $CC -O2 $FX -Iengine tests/engine/long.c engine/px_dsp.c firmware/px_math.c -lm -o build/long_fx && build/long_fx "LOW OCTAVE" PAD "TREBLE BOOST" | tail -1
 echo "== the Bluetooth audio image's own effects: LOW OCTAVE (PIT), SYN PAD, TREBLE BOOST (DRV) (docs/OWN-FX.md)"
 for D in "$FX" "-DPX_OWN_FX=1"; do                     # as the image builds the engine, and with the host's defaults (PX_RUNS 1)
-  for t in lowoct pad exp nam_keep tails treble bassout usbret synfix tempo paths rhodes acoustic rack sharm; do   # (exp: test build 25's expression pedal;
+  for t in lowoct pad exp nam_keep tails treble bassout usbret synfix tempo paths rhodes acoustic rack sharm fdbk; do   # (exp: test build 25's expression pedal;
                                                         # nam_keep: test build 28's factory models left out, PXN_KEEP below;
                                                         # tails, treble: test build 40's TAILS and TREBLE BOOST; bassout: test
                                                         # build 42's LOW OCTAVE out of the chain; usbret: test build 43's USB
@@ -115,7 +115,8 @@ for D in "$FX" "-DPX_OWN_FX=1"; do                     # as the image builds the
                                                         # beta 58's RHODES, chords and notes heard, its sound; acoustic: beta
                                                         # 59's ACOUSTIC, the bodies for a piezo; rack: beta 59's 80S
                                                         # RACK, its compressor, three lines and detune; sharm: beta 59's
-                                                        # SMART HARM, the voices in the key, AUTO, chords)
+                                                        # SMART HARM, the voices in the key, AUTO, chords; fdbk: beta 59's
+                                                        # FEEDBACKER, its delay, rise, pitch, a bend, its end)
     $CC -O2 $D -Iengine tests/engine/$t.c engine/px_dsp.c firmware/px_math.c -lm -o build/$t
     build/$t > build/$t.log || { cat build/$t.log; exit 1; }; tail -1 build/$t.log
   done
