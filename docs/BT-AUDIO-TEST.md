@@ -1961,8 +1961,53 @@ for 64 samples against 4.9, TAPE FLUTE 5.4, without vector instructions): the CP
 
 7. The editor (reload the page): SYN lists RHODES with its five settings.
 
+## Test build 59 (ettorebox beta 59): ACOUSTIC, SMART HARM, FEEDBACKER, 80S RACK, HOLD, 8-letter scene names
+
+Beta 58 with (MANUAL.md, section 4; OWN-FX.md):
+- SYN's **ACOUSTIC**, an acoustic guitar's body for a piezo (nine bodies, STEEL or NYLON strings, MIX, BASS, TREBLE);
+- **12-STRING** moved to PIT, steadier;
+- PIT's **SMART HARM**, a harmony that keeps to the key (KEY AUTO finds it);
+- SYN's **FEEDBACKER**, a tone that grows on a held note;
+- MOD's **80S RACK**, a compressor, a three-voice stereo chorus and a detune;
+- a switch's **HOLD** job (a block on only while the switch is held), and scene names of up to 8 letters (editor protocol 11);
+- out of the lists, still playing in a preset that has them: PWM SYNTH, TAPE FLUTE, SYN's 12-STRING, the old ACOUSTIC.
+
+The web editor draws each model as the gear it stands for. The room it takes: flash 39,400 bytes free (beta 58: 74,952),
+main RAM 2,048 free (3,136), the RAM code window 472 free (4,840). `INFO` says "v42 FX14" (the editor reads the catalogue
+again). The start-up screen says `BETA 59`. The release image is unchanged (`d96b2adf`). The package:
+`build/bt/BlackBox_942.fwsc`, SHA-256 `a152054c…`.
+
+### What to check
+
+1. The start-up screen says `BETA 59`.
+2. ACOUSTIC, with each guitar that has a piezo: SYN on ACOUSTIC, PIEZO as its strings (STEEL or NYLON), the AMP off, a
+   little ROOM. Step GUITAR through the nine bodies: which sound like their name, which do not? MIX 0, 70 and 100: the level
+   should hold. BASS and TREBLE.
+3. The DSP figure (bottom right) with ACOUSTIC alone, then with a NAM amp on as well.
+4. PIT's 12-STRING with ACOUSTIC after it, on chords: does the octave still wobble?
+5. SMART HARM: KEY A, SCALE MINOR, VOICE 1 +3RD, MIX 70: the A minor scale up and down (each note gets its own third), then a
+   chord (the voice goes away). KEY AUTO: play a melody for a few seconds; the SCALE row shows the key it heard.
+6. FEEDBACKER (DELAY 0.4 s, RISE 0.6 s, OCTAVE) before a driven NAM profile: hold a note; bend it; damp it. Then give FOOT L
+   the job **SYN HOLD** (PUSH in SWITCHES' view): the SYN only while FOOT L is down.
+7. HOLD on the Chocolate: B's job **DLY HOLD**: the delay while B is down, off when you let go; held long, no scene.
+8. 80S RACK in STEREO (OUTPUT STEREO, headphones): wide; COMP 0 says OFF; with a delay and a long reverb after it.
+9. Scene names: type `RITORNELLO` in the web editor's scenes: the pedal shows `RITORNEL`; SAVE, power off and on: still there.
+10. The web editor (reload the page): the drawings above the settings; SYN no longer lists PWM SYNTH and TAPE FLUTE.
+11. And once the log, after playing for a minute:
+
+    ```bash
+    node tools/op.mjs log --count 1
+    ```
+
 ## Checked on a computer
 
+- Beta 59: `tests/engine/acoustic.c` (MIX 0 the piezo, each body's shape, no latency, the level across MIX and bodies, full
+  changes, the texts and lists), `synfix.c` 10 (PIT's 12-STRING: 1.1 dB/s on a strummed chord), `rack.c` (at 0 the guitar as
+  it came in, the stereo sum the mono sound, DETUNE 100 at +-25.0 cents, COMP 24 dB into 3), `sharm.c` (A minor and C major, 22
+  of 22 notes right; -OCT; a chord silences the voices; 25 ms after a pick; AUTO on an E minor melody), `fdbk.c` (DELAY, RISE,
+  a 12th at 660 Hz, a bend followed, a damped string 94 dB down in 200 ms); `test_store.c` (8-letter names through a power
+  cycle and 1,455 power cuts); `midiio.c` and `uisim.c` (HOLD on the Chocolate and FOOT L); `test_editor.mjs` (protocol 11);
+  `ownfx_equiv` leaving the new models out (5,320 runs identical); the release image `d96b2adf`.
 - Beta 58: `tests/engine/rhodes.c` (as the image builds the engine and with the host's defaults): one note (A3, E2, E5) struck
   once on its semitone 53 ms after the pick; C major, A minor 7 and E major strummed a string every 15 ms: only the chord's
   notes, the root among them, three or more, never two semitones side by side; a chord after a chord lets the first one's

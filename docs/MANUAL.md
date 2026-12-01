@@ -1,7 +1,7 @@
 # ettorebox manual
 
 ettorebox is guitar firmware for the M-VAVE BlackBox, built on [OpenPocket](https://github.com/isod89/openpocket). This
-manual covers beta 58: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
+manual covers beta 59: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
 Bluetooth, USB, the web editor, and what is inside. Up to beta 51 the pedal showed OpenPocket's name (start-up screen,
 Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-input-the-gt-page)), with an input check that
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
@@ -11,7 +11,11 @@ gives the WAH an AUTO OFF: heard only while the pedal moves ([The WAH's AUTO OFF
 Chocolate's button do a second job when held, its scene ([6.3](#63-each-scenes-switches)). Beta 56 made each scene a whole
 sound with its own switches, added the boost and path B, and draws the chain as Helix does; beta 57 leaves out the eight
 fitted amps: the AMP plays your NAM profiles ([Empty slots](#empty-slots)); beta 58 adds RHODES, an electric piano that
-hears your chords ([RHODES](#rhodes-an-electric-piano-from-your-chords)).
+hears your chords ([RHODES](#rhodes-an-electric-piano-from-your-chords)); beta 59 adds ACOUSTIC, acoustic bodies for a piezo
+([ACOUSTIC](#acoustic-an-acoustic-guitar-from-a-piezo)), SMART HARM, a harmony that keeps to the key
+([SMART HARM](#smart-harm-a-harmony-in-the-key)), FEEDBACKER ([FEEDBACKER](#feedbacker-feedback-on-cue)), 80S RACK
+([80S RACK](#80s-rack-the-late-80s-session-rack)), a switch's HOLD job, scene names of up to 8 letters, moves 12-STRING to
+PIT, and the web editor draws each model as the gear it stands for.
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -223,14 +227,14 @@ no clicks.
 | --- | --- |
 | GT | NOISE GATE: THRESH and RELEASE, then the preset's own: **PRESET LVL** (its level: `-INF` at 0, 0 dB at 50, +15 dB at 100), **GTR TONE**, **PICKUP** and **INPUT** (below) |
 | CMP | SQUASH, STUDIO, OPTO LA-2, SLOW SWELL |
-| PIT | OCTAVER, POLY OCTAVE, WHAMMY (swept by its PEDAL row or the expression pedal), HARMONIZER, DETUNE, **LOW OCTAVE** (a polyphonic octave down on the low strings, as an OC-3) |
+| PIT | OCTAVER, POLY OCTAVE, WHAMMY (swept by its PEDAL row or the expression pedal), HARMONIZER, DETUNE, **LOW OCTAVE** (a polyphonic octave down on the low strings, as an OC-3), **12-STRING** (beta 59: moved here from SYN, [12-STRING](#12-string-in-pit)), **SMART HARM** (a harmony that keeps to the key, beta 59) |
 | SFX | ENVELOPE WAH, AUTO WAH, RING MOD, BITCRUSHER, SLICER, LO-FI RADIO, SQUARE SYNTH, **WAH** (a wah pedal, on the expression pedal or its PEDAL row; its AUTO OFF: heard only while the pedal moves) |
-| SYN | Synths, keyboards and other guitars from your guitar, with no MIDI pickup: ORGAN, CHURCH ORGAN, STRINGS, CHOIR, MONO SYNTH, PWM SYNTH, BASS SYNTH, 12-STRING, ACOUSTIC, SITAR, BARITONE, **PAD** (SYN PAD: a chord caught on the left footswitch), **TAPE FLUTE**, **RHODES** (an electric piano that hears your chords, beta 58) |
+| SYN | Synths, keyboards and other guitars from your guitar, with no MIDI pickup: ORGAN, CHURCH ORGAN, STRINGS, CHOIR, MONO SYNTH, BASS SYNTH, SITAR, BARITONE, **PAD** (SYN PAD: a chord caught on the left footswitch), **RHODES** (an electric piano that hears your chords, beta 58), **ACOUSTIC** (an acoustic guitar's body for a piezo, beta 59), **FEEDBACKER** (feedback on a held note, beta 59). Since beta 59 PWM SYNTH, TAPE FLUTE, the SYN's 12-STRING (now in PIT) and the old ACOUSTIC (for a magnetic pickup) are out of the list: a preset that has one still plays it |
 | DRV | TS9, KLON, M77 OD, SWEDE HM-2 (fitted to captures of the pedals), **TREBLE BOOST** (a germanium treble booster) |
 | AMP | NAM, neural amp models: 16 places for your own profiles. Since beta 57 there are no fitted amps: a preset or a scene saved with one plays your first place's profile with the same GAIN, BASS, MID and TREBLE ([Empty slots](#empty-slots)) |
 | USB | The computer's send and return where the block sits ([8](#8-usb)): USB LOOP, USB SEND, USB RETURN. Since beta 56 there is no cabinet and no IR: the room went to the scenes, the delay and the switches. Play full-rig NAM profiles (their cabinet is in them) |
 | EQ | 5 BAND, GRAPHIC 5, PARAMETRIC |
-| MOD | CE CHORUS, DIMENSION, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, OPTO TREMOLO, BIAS TREMOLO, HARMONIC TREM, ROTARY, VIBRATO |
+| MOD | CE CHORUS, DIMENSION, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, OPTO TREMOLO, BIAS TREMOLO, HARMONIC TREM, ROTARY, VIBRATO, **80S RACK** (a late-80s session rack: compressor, three-voice chorus, detune; beta 59) |
 | DLY | DIGITAL, ANALOG BBD, MEMORY MAN, TAPE EP-3, SPACE ECHO, REVERSE, LO-FI, DUAL TAP. TIME up to 1 s (REVERSE 500 ms; 780 and 390 ms before beta 56), or a note value against the tempo |
 | REV | ROOM, HALL, CATHEDRAL, PLATE, SPRING, SHIMMER (in tune), GATED, AMBIENT |
 
@@ -260,6 +264,63 @@ on an electric piano, up to six at once.
   **TREMOLO** the suitcase's tremolo (MOD's phaser or chorus after it is classic), **DRY** your guitar beside it.
 - A note you stop playing is let go when the string falls quiet or the next chord leaves it out.
 - Wrong notes happen, mostly on dense chords low on the neck: tell us which chords. More: [OWN-FX.md](OWN-FX.md#rhodes-ettorebox-beta-58).
+
+### ACOUSTIC: an acoustic guitar from a piezo
+
+Beta 59's SYN model, for a guitar with a piezo: an electric with a piezo bridge, an acoustic, a silent guitar, a classical.
+It adds the body of an acoustic guitar, which a piezo does not hear.
+
+- **GUITAR:** DREADNOUGHT, GIBSON (round shoulders), TAYLOR (grand auditorium), OM, JUMBO, PARLOR, NYLON (classical),
+  FLAMENCO, RESO (a resonator's cone). The pedal shows the full name, `GUITAR 1/9`.
+- **PIEZO:** the strings of the guitar you play, STEEL or NYLON. On a nylon piezo the body adds the air; on a steel one
+  NYLON and FLAMENCO also soften the pick.
+- **MIX:** from all piezo (0) to all body (100). Start at 70: the level holds across it. **BASS** and **TREBLE:** ±12 dB.
+- **Start like this:** the piezo into the pedal, SYN on ACOUSTIC, the AMP off, a little ROOM or HALL. A 90 Hz low cut is
+  built in, as on a stage. It adds no latency.
+- It costs more than the other SYN models: with a NAM amp on as well, watch the DSP figure.
+- 12-STRING in PIT plays into it ([12-STRING](#12-string-in-pit)). More: [OWN-FX.md](OWN-FX.md#acoustic-ettorebox-beta-59).
+
+### 12-STRING in PIT
+
+Beta 59 moved 12-STRING from SYN to PIT, with the same settings (OCTAVE, DETUNE, TONE): it now plays with a SYN model
+(ACOUSTIC, PAD, an organ), and its octave goes through the body too. It wobbles less: the octave keeps only its top, as a
+twelve-string's thin octave strings do (TONE sets where it starts, 670 Hz at noon). A preset with SYN's 12-STRING still plays
+it.
+
+### SMART HARM: a harmony in the key
+
+Beta 59's PIT model: one or two voices a step of the scale from the note you play. In A minor a third over A is C, over B it
+is D, over C it is E: the third is major or minor as the key wants.
+
+- **KEY:** AUTO, or C to B. On AUTO the pedal finds the key from what you played in the last seconds; on its page the SCALE
+  row shows it (`E MIN`; `-` until it has heard about half a second of notes: no harmony before then).
+- **SCALE:** MAJOR or MINOR, with a key set (AUTO finds both: a major key and its relative minor have the same notes).
+- **VOICE 1** and **VOICE 2:** -OCT, -6TH, -5TH, -4TH, -3RD, +3RD, +4TH, +5TH, +6TH, +OCT (VOICE 2 can be OFF). A note out of
+  the scale takes the step of the one above it (G# in A minor as A: B over it).
+- **MIX:** the voices' level; your guitar goes through as it is.
+- One note at a time: on chords the voices fade out. They come about 25 ms after the pick; bends and vibrato carry them
+  along. For a fixed interval, HARMONIZER is still there. More: [OWN-FX.md](OWN-FX.md#smart-harm-ettorebox-beta-59).
+
+### FEEDBACKER: feedback on cue
+
+Beta 59's SYN model. Hold a note: after **DELAY** (0.2 to 3 s) a tone grows over **RISE** (0.1 to 3 s), on the note
+(**HARMONIC** NOTE), its octave, its 12th (an octave and a fifth) or two octaves up; **LEVEL** sets how loud.
+
+- It follows bends and vibrato. It stops when you let the note go, damp the string or pick another note.
+- The SYN is before the amp: a driven NAM profile makes the tone its feedback.
+- Put the SYN on a switch's **HOLD** job ([6.3](#63-each-scenes-switches)) to have it only while you hold the switch.
+- It hears one note: on a chord it follows the one it hears best, often the root.
+
+### 80S RACK: the late-80s session rack
+
+Beta 59's MOD model: the stack of the late-80s studio racks (a compressor, a three-voice stereo chorus and a detune) as one
+block.
+
+- **COMP:** the compressor, in front of everything: 0 is OFF, up to a strong squash that still lets the pick through.
+- **CHORUS:** the chorus's level: three lines (left, centre and right in STEREO), each swept by a slow and a fast wave and by
+  **RATE**; **DEPTH** sets how far.
+- **DETUNE:** two still voices, a few cents up and down (3 to 25 cents, the louder the further).
+- In STEREO it is wide; in MONO everything sums without loss. A delay and a long reverb after it are the classic setting.
 
 ### Parallel paths (path B)
 
@@ -427,8 +488,9 @@ acoustic sound with the amp off, one per scene.
   (`EDITED` until SAVE).
 - **The preset's own:** GT's GTR TONE, PICKUP and INPUT stay the preset's in every scene (a scene can have its own tone and
   input step over them, below).
-- **Names:** up to 3 letters each (`VRS`, `CHS`, `SOL`), typed in the web editor; shown on the tiles and on PLAY. A name
-  typed makes the preset `EDITED`: SAVE keeps it.
+- **Names:** up to 8 letters each (`VERSE`, `CHORUS 2`, `SOLO`; 3 before beta 59), typed in the web editor; shown on the
+  tiles and on PLAY. A name typed makes the preset `EDITED`: SAVE keeps it. An editor or a build before beta 59 sees the first
+  3 letters.
 - **Switches:** each scene has its own ([6.3](#63-each-scenes-switches)). A new scene starts with those of the scene it was
   made from.
 - **The footswitches in SCENES' view:** SETTINGS' **SCENE FOOTSW**: **SCENES** (the default) or **PRESETS**. In a preset
@@ -514,6 +576,7 @@ boost dark red while on. The footer says the expression pedal's job.
 | **SCENE 1** to **4** | goes to that scene | |
 | **TAP** | taps the tempo ([Tempo and note values](#tempo-and-note-values)) | |
 | **NEXT** / **PREV PRESET** | steps the presets | |
+| a block **HOLD** (beta 59) | the block on while you hold the switch (off if it was on), back as it was when you let go. On the Chocolate it acts at the press and recalls no scene | |
 
 The expression pedal's jobs:
 
@@ -773,11 +836,10 @@ For the curious, and for anyone who wants to help. Each topic links the document
   through simulated power cuts, the installer and the editor against simulated pedals. [BUILDING.md](BUILDING.md).
 - **The simulator:** `make sim` runs the pedal's own screen, editor and preset code on your computer, with a front panel
   you can click, and the sound through bundled guitar loops. [SIMULATOR.md](SIMULATOR.md).
-- **The room left** in beta 58: 74,952 bytes of the app's 644,928 in the flash (beta 55: 708; beta 56 took out the factory
-  models and presets, the learned controls and the fonts' size, beta 57 the fitted amps; RHODES took 5.6 KB), 3,136 bytes of
-  main RAM and 4,840 of the RAM code window, where the audio code runs (beta 57 freed 2,464 there, RHODES took 1,728). The
-  tight one now is the low RAM below the main RAM: 540 bytes of 24,576 free (path B's queue is there). Every new feature has
-  to pay for itself.
+- **The room left** in beta 59: 39,400 bytes of the app's 644,928 in the flash (beta 58: 74,952; ACOUSTIC's 18 bodies took
+  most of the difference), 2,048 bytes of main RAM (SMART HARM's ears took about 1 KB) and 472 of the RAM code window, where
+  the audio code runs (beta 58: 4,840). The low RAM below the main RAM: 540 bytes of 24,576 free (path B's queue is there).
+  The RAM code window is the tight one now: every new feature has to pay for itself.
 
 ## 13. What it leaves out
 

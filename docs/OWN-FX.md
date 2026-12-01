@@ -355,6 +355,91 @@ the bands' energies, a pick) and `rh_look` (at a look: the notes), both in the f
 buffers (12 KB), so it takes no new RAM. Prototyped first on the bundled loops (`build/demo-strumenti`, not in the
 repository). Tests: `tests/engine/rhodes.c`.
 
+## ACOUSTIC (ettorebox beta 59)
+
+The body of an acoustic guitar for a piezo, which hears the strings at the bridge and nothing of the wood: GUITAR (nine
+bodies), PIEZO (STEEL or NYLON: the strings played), MIX, BASS, TREBLE. The old ACOUSTIC, for a magnetic pickup, is still in
+the code as OLD ACOUSTIC, out of the list.
+
+**The images.** 18 of them (nine bodies, two piezos), 512 taps each (11.6 ms: in the acoustic IRs the user has, 90 to 98 %
+of the energy lies there), minimum phase, made by `tools/mkacoustic.py` into `engine/px_acoustic.h`: family averages of those
+IRs' curves (`tools/acoustic_curves.json`, 120 points each: no IR is in the repository) shaped per body (PARLOR an OM with a
+mid bump and less low end; NYLON a classical's curve, rolled off above 2 kHz; RESO a cone), with a synthetic grain of wood
+(400 modes, 3 dB apart at random) so it does not sound like an EQ. On a nylon piezo the images add the air a classical's IR
+has over its piezo. Each image as loud as the dry guitar (BS.1770), and a trim per body (`AC_TRIM_DB`).
+
+**The convolution.** The release's partitioned FFT convolution (`ir_run`, for its user IRs), 8 partitions of 64, over the
+SYN block's buffers (its spectra in `syn_buf`, its blocks in `syn_cb`): no new RAM, the FFT tables behind pointers there. It
+runs on whole blocks (`ac_run`, in the RAM code), its FFTs and its loading (`ac_load`, at a change of GUITAR or PIEZO, a full
+change) in the flash. No latency.
+
+**The rest.** MIX on a -4.5 dB law between piezo and body, so the level holds across it (within 0.5 dB on the loops); a
+90 Hz high-pass, as on a stage; NYLON and FLAMENCO from a steel piezo hold the pick's top down (a 2 kHz shelf on the attack),
+FLAMENCO's notes shorter; RESO's cone rings (5 modes, 1.2 to 4.6 kHz); BASS and TREBLE shelves at 120 Hz and 4 kHz.
+
+## 12-STRING in PIT (ettorebox beta 59)
+
+SYN's 12-STRING as a PIT model, so it plays with a SYN model (ACOUSTIC, PAD, an organ). Its octave wobbled (8.6 to 10 dB a
+second on TONE3000's DI loops): the octave was the whole guitar an octave up, and each of its partials lies on one of the
+guitar's own even ones, so every splice of the shifter, and DETUNE's few cents, made them beat. Now the octave keeps only its
+top, as a twelve-string's thin octave strings do (a 4th-order high-pass from 300 Hz at TONE 0 to 1.5 kHz, 670 Hz at noon),
+and four taps a quarter of the window apart, each restarting in line with the loudest (`tw_voice`): 2.4 to 4.4 dB a second on
+the same loops. SYN's 12-STRING plays the same, out of the list.
+
+## SMART HARM (ettorebox beta 59)
+
+A harmonizer that keeps to the key: KEY (AUTO, C to B), SCALE (MAJOR, MINOR), VOICE 1, VOICE 2, MIX.
+
+**The voices.** HARMONIZER's shifter voices (`ps_voice_al`, windows 1100 up and 1400 down), each a step of the scale from
+the note heard: its semitone's step in the key (a note out of the scale: the one above it), plus the voice's steps, back to
+semitones. The shifter moves whatever comes in, so bends and vibrato carry the voices along; a new note's interval glides in
+20 ms.
+
+**The ears.** MONO SYNTH's YIN on rings of its own: a decimated ring at an eighth of the rate (16 bits, 512
+bytes, the input filtered as MONO's) and the shifter's own buffer at the full rate for the refinement. Every 128 samples: a
+note is taken on two clear estimates in a row (YIN's dip under 0.25) on the same semitone; one within 0.7 semitones of the
+note playing keeps its interval. Three estimates with no clear note (a chord, a pick's first milliseconds, silence) fade the
+voices in 15 ms; they come back in 8 ms only as a new note does. After a silence a voice is at half its level 25 ms after the
+pick.
+
+**AUTO.** Each clear estimate counts for its semitone; the counts fall to a third in 8 s. Every 186 ms the 24 keys'
+Krumhansl-Kessler profiles are laid over them (Pearson). The first key once 0.3 s of notes was heard (no voice before); another
+once it beats the key in use by 0.05 three times in a row. On TONE3000's Hammer Lead DI it hears E minor 0.6 s in (D major
+for a dorian passage); Mayer's blues, full of bends, is the hard case.
+
+**What it costs.** About 1 KB of main RAM (the ring and YIN's scratch: the PITCH block runs on one core at a time, and the
+SYN's tracker has its own), an estimate in the flash as MONO's (about 9,000 multiply-adds every 128 samples), the sample in the
+RAM code. `tests/engine/sharm.c`.
+
+## FEEDBACKER (ettorebox beta 59)
+
+Feedback on cue: DELAY, RISE, HARMONIC (NOTE, OCTAVE, 12TH, 2 OCT), LEVEL. A note held for DELAY (within 70 cents of where it
+has been for the last 0.1 s: vibrato passes, another note does not) starts a tone at the note or one of its harmonics, rising
+from -40 dB to LEVEL over RISE, dB by dB as feedback does: a sine with a little of its octave. From then on it follows the
+note (MONO SYNTH's tracker, 15 ms of glide). The note let go (MONO's key gate, or its level 26 dB under its slow one: a string
+damped) or another one picked: the tone falls 60 dB in 120 ms and DELAY starts again. The guitar goes through untouched; the
+SYN is before the amp, which makes the tone its own feedback. Its state is MONO's and the sitar's fields: no new RAM; its
+sample is in `syn_run` (the RAM code, 544 bytes of it). With a switch's HOLD job (MANUAL.md 6.3) it plays only while held.
+`tests/engine/fdbk.c`.
+
+## 80S RACK (ettorebox beta 59)
+
+The late-80s session rack as one MOD model, after the pedal in the video the user sent (Ghost Note Audio's Swirls) and its
+manual: RATE, DEPTH, CHORUS, DETUNE, COMP.
+
+- **COMP**, in front of everything: an RMS feed-forward compressor (3 ms detector, 15 ms attack so the pick comes through,
+  120 ms release), threshold -12 to -36 dB and ratio 2:1 to 10:1 with the knob, make-up for half of what a guitar at -18 dB
+  loses; 0 is OFF.
+- **CHORUS**, beside the dry sound: a tri-stereo chorus, three lines (left, centre, right) swept by a slow 0.37 Hz and a fast
+  4.1 Hz wave (the rack's own pair) and by RATE's (0.1 to 3 Hz), each a third of a turn from the next; 8 ms, +-3 ms with
+  DEPTH; a BBD's 7 kHz top.
+- **DETUNE**: two still voices, 3 to 25 cents up and down (SHIMMER's SOLA voice, `ox_voice`).
+- **STEREO**: the lines' and the voices' differences to the sides (on noise the two channels correlate 0.43); the mono sum
+  keeps all of it.
+
+Its state is the other MOD models' fields and `mod_buf`: no new RAM. `rk_run` (every sample) is in the flash. Level trim
++1.19 dB. `tests/engine/rack.c`.
+
 ## TREBLE BOOST
 
 A one-transistor germanium booster of the Rangemaster kind. In front of an amp on the edge of breakup (a NAM capture of a
