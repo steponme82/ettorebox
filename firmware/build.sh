@@ -189,6 +189,15 @@ PY
   # test build 13: the compiler's own assembly of px_dsp.o (the same flags): rv_block's loop heads, their shared cut path and
   # its frame (engine/px_dsp.c PX_LOOP_CAP; test build 12's crash had n at [sp+128], k at [sp+88], wo at [sp+132])
   $CC $FP -O2 -ffunction-sections -fno-builtin $DSPDEF $INC -S "$HERE/../engine/px_dsp.c" -o "$O/listings/px_dsp.s" 2>/dev/null || true
+  # ettorebox beta 58: without a NAM amp the second core runs the whole chain on a 2,816-byte stack its usual path fills to
+  # about 1,600 (the log's c1 line, K); RHODES' first image kept 868 bytes of arrays there in rh_look and crashed both cores at
+  # the first pick. A frame over 256 bytes in one of RHODES' functions fails the build (this check can)
+  if [ -n "$OP_BT" ] && [ -s "$O/listings/px_dsp.s" ]; then
+    awk '/^[A-Za-z_][A-Za-z0-9_]*:/ {f = $1 ~ /^(syn_rhodes|rh_block|rh_look|rh_out):$/ ? $1 : ""; next}
+         f != "" && /sp \+= -[0-9]+/ {n = $0; sub(/.*sp \+= -/, "", n); n += 0; print "stack frame " f " " n " bytes";
+                                       if (n > 256) bad = 1; f = ""}
+         END {exit bad}' "$O/listings/px_dsp.s" || { echo "a RHODES function's frame is over 256 bytes: the second core's stack (engine/px_dsp.c)"; exit 1; }
+  fi
   for b in btctrler/lmp.c btstack/a2dp_media_codec.c btstack/a2dp_sink.c; do
     $CC -Os -S -x ir "$HERE/../third_party/jieli-bt/$b.bc" -o "$O/listings/$(basename "$b").s" 2>/dev/null || true
   done

@@ -183,6 +183,7 @@ typedef struct {
     float s[PX_RH_NB][4];
     float acc[PX_RH_NB], e[PX_RH_NB], pk[PX_RH_NB], before[PX_RH_NB];
     float hist[PX_RH_HIST][PX_RH_NB];                  /* (log2 of the energies) */
+    float D[PX_RH_NB], D0[PX_RH_NB], q[PX_RH_NB];      /* (rh_look's work: here, not on the second core's 2.8 KB stack) */
     px_bq aa;                                          /* the low-pass before the bands' quarter rate */
     float ref, kref, flm, fx0, fx1, fx2, trem, tinc, lp, lpk, td0, bark, nl, bell, tdep;
     float katt, k1, ki1, ki2, kt, krel;                /* (the voices' shared decays, per sample) */

@@ -4418,10 +4418,14 @@ static void rh_out(float *D, float *q, int m)          /* a note's harmonics exp
             q[i] = sqrtf(D[i]);
         }
 }
+/* ettorebox beta 58's first image crashed both cores at the first pick: without a NAM amp the second core runs the chain, on a
+ * stack of 2,816 bytes its usual path fills to about 1,600, and this function kept its three band arrays there (868 bytes).
+ * They live in RHODES' state now; firmware/build.sh fails a build where one of RHODES' functions takes over 256 bytes */
+typedef char px_rh_fit[sizeof(px_rh_t) <= sizeof(float) * PX_PS_N && sizeof(px_rh_voice_t) * PX_RH_NV <= sizeof(float) * PX_SYN_CB ? 1 : -1];
 static __attribute__((noinline)) void rh_look(px_engine *e, int late)   /* 50 ms after a pick (late: 94): the notes, struck */
 {
     px_rh_t *const r = &e->syn_rh;
-    float D[PX_RH_NB], D0[PX_RH_NB], q[PX_RH_NB], dmax = 0.0f;
+    float *const D = r->D, *const D0 = r->D0, *const q = r->q, dmax = 0.0f;
     for (int m = 0; m < PX_RH_NB; m++) {
         float d = r->e[m] - r->before[m];
         if (d < 0.0f) d = 0.0f;

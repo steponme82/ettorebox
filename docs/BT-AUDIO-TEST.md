@@ -1934,10 +1934,14 @@ played, chords included (six at most, 50 ms after the pick, the later strings of
 two-operator FM electric piano with its tine, its bark and the suitcase's tremolo. Its settings: DECAY, BARK, BELL,
 TREMOLO, DRY. Also: `px_ir_user`'s empty stand-in left out of the pedal's image, as `px_nam_user`'s was (beta 56's crash).
 
-The room it takes: flash 74,952 bytes free (beta 57: 80,516), the RAM code window 4,840 free (6,568), main RAM
+The room it takes: flash 74,968 bytes free (beta 57: 80,516), the RAM code window 4,840 free (6,568), main RAM
 3,136 free (3,136), the low RAM 540 of 24,576 free (540). `INFO` says "v42 FX13" (the editor reads the catalogue
 again). The start-up screen says `BETA 58`. The release image is unchanged (`d96b2adf`). The package:
-`build/bt/BlackBox_942.fwsc`, SHA-256 `d5ef3d4d…`.
+`build/bt/BlackBox_942.fwsc`, SHA-256 `47f28afb…`. The first one, `d5ef3d4d…`, froze both cores as soon as RHODES played:
+without a NAM amp the second core runs the chain on a 2,816-byte stack its usual path fills to about 1,600, and `rh_look`
+kept 868 bytes of arrays there. They live in RHODES' state now (its frame 84 bytes), and `firmware/build.sh` fails a
+build where one of RHODES' functions takes over 256 bytes. On a computer RHODES costs about what MONO SYNTH does (4.5 µs
+for 64 samples against 4.9, TAPE FLUTE 5.4, without vector instructions): the CPU was not the cause.
 
 ### What to check
 
