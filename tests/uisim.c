@@ -701,6 +701,42 @@ static int scenes(const char *d)
         CHECK(!memcmp(px_scn[1], "CHS", 3) && px_scn[2][0] == 0, "names: the preset loaded again has them");
         memset(uis_scn, 0, sizeof uis_scn); memset(px_scn, 0, sizeof px_scn); memset(px_scn_saved, 0, sizeof px_scn_saved);
     }
+    {   /* ettorebox beta 59: names of up to 8 letters: SAVE writes them whole; PLAY's top takes room from the USB block's model,
+         * a SCENES tile too wide for its letters draws them smaller, a SWITCHES tile SC 1 above and the name under, the SWITCHES
+         * page's title whole (preset 9 as it was afterwards) */
+        const px_preset_t keep9 = saved[9];
+        const px_sr_t keep_sr9 = uis_sr[9];
+        const px_sc_t keep_sc9 = px_sc_tab[9];
+        const int keep_ok9 = saved_ok[9], keep_srok9 = uis_sr_ok[9];
+        memcpy(px_scn[0], "RITORNEL", 8); memcpy(px_scn[1], "WWWWWWWW", 8); memcpy(px_scn[3], "SOLO", 4);
+        char t[10];
+        px_scene_label(t, 0, 0);
+        CHECK(!strcmp(t, "RITORNEL"), "names (beta 59): a name of 8 letters, whole");
+        ui_scene_recall(0); px_live = 0;
+        PRESET.on[PX_B_CAB] = 1; PRESET.type[PX_B_CAB] = PX_USB_RET;
+        ui_action(UA_SAVE); save_confirm(); hold(0, 10);
+        CHECK(!ui_dirty() && !memcmp(uis_scn[9][0], "RITORNEL", 8) && !memcmp(uis_scn[9][1], "WWWWWWWW", 8), "names (beta 59): SAVE writes all 8 letters");
+        full(); shot(d, "scenes_named8_play_top");
+        const uint32_t lw = ft_width(&FT_SM, "RITORNEL") + 2u;
+        CHECK(count_col(236u - lw, P_NUM_Y + 29u, lw, 15, UI_ACC) > 0 && count_col(94, P_NUM_Y + 29u, 142u - lw, 15, UI_ACC) == 0 &&
+              count_col(94, P_NUM_Y + 29u, 142u - lw, 15, UI_DIM) > 0, "names (beta 59): RITORNEL on PLAY's top, USB RETURN beside it");
+        ui_scene_recall(3); hold(0, 10); full(); shot(d, "scenes_named8_play_top_short");
+        CHECK(!ui_dirty() && count_col(182, P_NUM_Y + 29u, 54, 15, UI_ACC) > 0 && count_col(94, P_NUM_Y + 29u, 88, 15, UI_ACC) == 0,
+              "names (beta 59): a short name where EDITED goes");
+        px_live = 2; hold(0, 10); full(); shot(d, "scenes_named8");
+        px_sw_clear(px_sc.cur);
+        px_sr.sw[px_sc.cur & 3u][0] = (uint8_t)(PX_J_SCENE << 4); px_sr.sw[px_sc.cur & 3u][1] = 0;
+        px_sr.sw[px_sc.cur & 3u][3] = (uint8_t)(PX_J_SCENE << 4); px_sr.sw[px_sc.cur & 3u][4] = 3;
+        px_live = 1; hold(0, 10); full(); shot(d, "switches_named8");
+        CHECK(px_sw_job(px_sc.cur, 0) == PX_J_SCENE && px_sw_job(px_sc.cur, 1) == PX_J_SCENE, "names (beta 59): two switches recall RITORNEL and SOLO");
+        tap(UB_PUSH); hold(0, 10); ui_render(); shot(d, "switches_page_named8");
+        CHECK(ui_mode == M_SWED, "names (beta 59): the SWITCHES page, the scene's name in its title");
+        swe_close(); hold(0, 10);
+        saved[9] = keep9; uis_sr[9] = keep_sr9; saved_ok[9] = keep_ok9; uis_sr_ok[9] = (uint8_t)keep_srok9; px_sc_tab[9] = keep_sc9;
+        memset(uis_scn, 0, sizeof uis_scn); st_gen++;
+        px_live = 0; load_preset(9); ui_home(); hold(0, 10); full();
+        CHECK(!ui_dirty() && px_scn[0][0] == 0 && !PRESET.on[PX_B_CAB], "names (beta 59): preset 9 as it was");
+    }
     {   /* beta 56: each scene its own switches; a new scene starts with those of the one left; a change is EDITED */
         ui_scene_recall(0); px_sw_clear(0); px_sr.sw[0][0] = (uint8_t)(PX_J_ON << 4 | PX_B_DELAY);
         px_sc.set &= (uint8_t)~4u;                     /* (SCENE 3 not made yet) */

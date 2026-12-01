@@ -103,6 +103,7 @@ static struct {
     int blk, type, np, item, mode, on;
 #if PX_OWN_FX
     uint8_t val[PX_NPAR + 1];          /* (test build 53: the GT page's six rows) */
+    uint8_t lw;                        /* (beta 59: PLAY's corner, its width: a scene's name of up to 8 letters) */
 #else
     uint8_t val[PX_NPAR];
 #endif
@@ -561,7 +562,8 @@ static UI_SMALL int ic_verdict(float pk, int db, int synth, int clipped, int *ch
     return *chg > 3 ? IC_LOW : *chg < -3 ? IC_HOT : IC_GOOD;
 }
 static int ic_db(int global) { return global ? px_in_db : px_in_eff(&PRESET, px_scene_tone(), px_scene_in_db()).db; }
-static int ic_clipped(void) { return ic.clip_t && ul.now - ic.clip_t < IC_HOLD; }
+static int ic_clipped(void) { return ic.clip_t && (int32_t)(ul.now - ic.clip_t) < (int32_t)IC_HOLD; }   /* (beta 59: clip_t,
+                                                        * now | 1, can be 1 ms past now: a clip missed for that ms) */
 /* the verdict as a line: "LOW +6 DB: AMP DRV" (the blocks of this preset that the level changes, as many as fit w px; "CLEAN"
  * where none does: INPUT is its volume), "GOOD", "HOT -3 DB", "CLIPS: GUITAR DOWN", "PLAY HARD TO CHECK" */
 static UI_SMALL void ic_text(char *t, uint16_t *c, int global, uint32_t w)
@@ -910,6 +912,12 @@ static void sc_fold(void)                              /* (SAVE: the scene playi
     px_sr.flags &= (uint8_t)(0xF0u | px_sc.set);        /* (beta 56: no sound kept for a scene there is not) */
 }
 static uint8_t sc_sel;                                 /* (SCENES' view: the tile the knob is on) */
+static uint32_t ui_scn_hash(uint32_t n)                /* (beta 59: scene n's name, its 8 letters: drawn again when it changes) */
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < PX_SCN_LEN; i++) h = (h ^ (uint8_t)px_scn[n & 3u][i]) * 16777619u;
+    return h ^ h >> 15;
+}
 #endif
 /* ===================================================== PLAY ======== */
 static void draw_play_top(int force)
@@ -935,28 +943,32 @@ static void draw_play_top(int force)
 #else
     int cm = ct == PX_CAB_IR ? px_ir_slot(PRESET.p[PX_B_CAB][0]) : -1;   /* v38: a user IR shows its name */
 #endif
+#if PX_OWN_FX
+    int d = ui_dirty();                                /* EDITED: the sound differs from its saved slot */
+    char lb[10];                                       /* (test build 49: else the scene playing, in a preset that has some; 50:
+                                                        * its name) */
+    px_scene_label(lb, px_sc.cur, 0);
+    d = d ? 1 : px_sc.set ? 2 + (int)((px_sc.cur + 4u * ui_scn_hash(px_sc.cur)) & 0x3FFFFFFFu) : 0;
+    const char *const ls = d == 1 ? "EDITED" : d ? lb : "";
+    uint32_t lw = ft_width(&FT_SM, ls) + 2u;           /* (beta 59: a name of 8 letters takes room from the USB block's model) */
+    lw = lw < 54u ? 54u : lw > 88u ? 88u : lw;
+    if (force || ct != uc.cab_t || co != uc.cab_on || cm != uc.cab_m || lw != uc.lw) {
+        ft_box(94, P_NUM_Y + 29u, 142u - lw, co ? px_type_name(PX_B_CAB, ct) : "", &FT_SM, UI_DIM, UI_BG, 0);
+        uc.cab_t = ct; uc.cab_on = co; uc.cab_m = cm;
+    }
+    if (force || d != uc.dirty || lw != uc.lw) {
+        ft_box(236u - lw, P_NUM_Y + 29u, lw, ls, &FT_SM, UI_ACC, UI_BG, 2);
+        uc.dirty = d; uc.lw = (uint8_t)lw;
+    }
+#else
     if (force || ct != uc.cab_t || co != uc.cab_on || cm != uc.cab_m) {
         char nm[12];
         const char *cn = px_type_name(PX_B_CAB, ct);
-#if PX_OWN_FX
-        (void)nm;
-        ft_box(94, P_NUM_Y + 29u, 88, co ? cn : "", &FT_SM, UI_DIM, UI_BG, 0);
-#else
         if (cm >= 0) { px_ir_name(cm, nm); cn = nm; }
         ft_box(94, P_NUM_Y + 29u, 88, co ? cn : "NO CAB", &FT_SM, UI_DIM, UI_BG, 0);
-#endif
         uc.cab_t = ct; uc.cab_on = co; uc.cab_m = cm;
     }
     int d = ui_dirty();                                /* EDITED: the sound differs from its saved slot */
-#if PX_OWN_FX
-    {   /* test build 49: else the scene playing, in a preset that has some (50: its name) */
-        const char *const nm = px_scn[px_sc.cur];
-        char t[10];
-        px_scene_label(t, px_sc.cur, 0);
-        d = d ? 1 : px_sc.set ? 2 + (int)px_sc.cur + 4 * (nm[0] + 128 * nm[1] + 16384 * nm[2]) : 0;
-        if (force || d != uc.dirty) { ft_box(182, P_NUM_Y + 29u, 54, d == 1 ? "EDITED" : d ? t : "", &FT_SM, UI_ACC, UI_BG, 2); uc.dirty = d; }
-    }
-#else
     if (force || d != uc.dirty) { ft_box(182, P_NUM_Y + 29u, 54, d ? "EDITED" : "", &FT_SM, UI_ACC, UI_BG, 2); uc.dirty = d; }
 #endif
     int nchg = force;
@@ -1062,10 +1074,13 @@ static UI_SMALL void draw_sw(int force)
             k |= b << 20 | (uint32_t)on << 19 | (uint32_t)(t & 255) << 8 | PRESET.p[b][0];
         } else if (j == PX_J_SCENE) {
             const uint32_t n = s[1] & 3u, on = px_sc.cur == n;
-            const char *const nm = px_scn[n];
             px_scene_label(l, n, 1);
+            if (ft_width(&FT_MD, l) + 16u + ft_width(&FT_SM, SW_KEY[i]) > 74u) {   /* (beta 59: a long name under, SC 2 above) */
+                u[0] = 0; b_str(u, l);
+                l[0] = 'S'; l[1] = 'C'; l[2] = ' '; l[3] = (char)('1' + n); l[4] = 0;
+            }
             bg = on ? UI_ACC : C_OFF; fg = on ? BLK : UI_TXT;
-            k |= n << 20 | on << 19 | (uint32_t)((nm[0] + 3 * nm[1] + 7 * nm[2]) & 0xFF);
+            k |= n << 20 | on << 19 | (ui_scn_hash(n) & 0x7FFFFu);
         } else if (j == PX_J_TAP) {
             l[0] = 0; b_str(l, "TAP"); b_num(u, pxt_bpm()); b_str(u, " BPM"); fg = UI_TXT;
             k |= pxt_bpm();
@@ -1091,7 +1106,8 @@ static void lv_tile(uint32_t i, uint32_t x, uint32_t y, uint32_t w, uint32_t k, 
     if (k == lv_key[i]) return;
     lv_key[i] = k;
     ui_rbox(x, y, w, 46, 6, bg, UI_BG);
-    ft_box(x + 5u, y + 2u, w - 12u - wn, l, &FT_MD, fg, bg, 0);
+    if (ft_width(&FT_MD, l) <= w - 12u - wn) ft_box(x + 5u, y + 2u, w - 12u - wn, l, &FT_MD, fg, bg, 0);
+    else ft_box(x + 5u, y + 6u, w - 12u - wn, l, &FT_SM, fg, bg, 0);   /* (beta 59: a name too wide, smaller) */
     if (wn) ft_box(x + w - 5u - wn, y + 6u, wn, r, &FT_SM, fg, bg, 2);
     ft_box(x + 3u, y + 27u, w - 6u, u, &FT_SM, fg, bg, 1);
 }
@@ -1118,10 +1134,9 @@ static UI_SMALL void draw_live(int force)
         }
         if (sv || b[i] >= PX_NBLK) {                   /* test build 49: a scene, lit while it plays; its switch's number */
             const uint32_t sn = sv ? i : b[i] - PX_NBLK, on = px_sc.cur == sn, sel = sv && sn == sc_sel;
-            const char *const nm = px_scn[sn];
             px_scene_label(l, sn, cols != 2u);          /* (its name; else "SCENE 2", "SC 2" three across) */
             b_str(u, "HOLD "); b_str(u, SW_KEY[PX_SW_A + (sn & 3u)]);   /* (beta 56: the Chocolate's button that recalls it) */
-            lv_tile(i, x, y, w, 0x80000000u | sn << 24 | on << 23 | sel << 22 | (uint32_t)((nm[0] + 3 * nm[1] + 7 * nm[2]) & 0xFF) << 8,
+            lv_tile(i, x, y, w, 0x80000000u | sn << 24 | on << 23 | sel << 22 | (ui_scn_hash(sn) & 0x3FFFFFu),
                     on ? UI_ACC : C_OFF, on ? BLK : UI_TXT, l, r, u);
             if (sv) {                                  /* (the knob's: a ring) */
                 const uint16_t rc = sel ? WHT : UI_BG;
@@ -2314,6 +2329,7 @@ static UI_SMALL void swe_draw(void)
     uint32_t h = (uint32_t)swe.row | (uint32_t)swe.part << 4 | (uint32_t)swe.open << 7 | px_sc.cur << 8 | (uint32_t)px_g6.boost_sw << 12;
     h ^= px_sw_hash() * 0x9E3779B1u;
     for (int b = 0; b < PX_NBLK; b++) h = (h ^ PRESET.type[b]) * 16777619u;
+    for (uint32_t n = 0; n < PX_SC_N; n++) h = (h ^ ui_scn_hash(n)) * 16777619u;   /* (beta 59: the scenes' names) */
     if (h == swe_shown) return;
     swe_shown = h;
     {

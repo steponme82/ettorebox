@@ -132,7 +132,7 @@ let s = sim(["--dump", flash1]);
 await s.ready;
 let ed = new Editor(s.access);
 const info = await ed.connect();
-ok(info && info.proto === (FX ? 10 : 4) && info.version === (FX ? FXV : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
+ok(info && info.proto === (FX ? 11 : 4) && info.version === (FX ? FXV : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
 ok(info && info.nblk === 12 && info.npar === 5 && info.nslot === 52 && info.nameMax === 13, "INFO: 12 blocks, 5 parameters, 52 slots, names of 13");
 const t0 = Date.now();
 const cat = await ed.catalog();
@@ -476,8 +476,8 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const eq = cat.blocks.findIndex((b) => b.label === "EQ"), dly = cat.blocks.findIndex((b) => b.label === "DLY");
-  ok(inf.proto === 10 && !ed.hasPresetLearn && ed.hasScenes && ed.hasScenes10 && ed.hasInputPerPreset,
-     "protocol 10 (ettorebox beta 56): scenes with their sounds and switches, MAP's settings bytes, the preset's input; nothing learned (6 to 9: a preset's own controls)");
+  ok(inf.proto === 11 && !ed.hasPresetLearn && ed.hasScenes && ed.hasScenes10 && ed.hasInputPerPreset && ed.sceneNameMax === 8,
+     "protocol 11 (ettorebox beta 59; 10, beta 56): scenes with their sounds and switches, names of 8 letters, MAP's settings bytes, the preset's input; nothing learned (6 to 9: a preset's own controls)");
   // MAP: GUITAR TONE and PICKUP, PLAY VIEW, SCENE+SWITCH, SCENE FOOTSW
   let m = await ed.pedalMap();
   ok(m.rc === 0 && m.more && m.more.tone === 0 && m.more.pickup === 0 && m.more.view === 0 && !m.more.sceneWins && !m.more.feetPresets,
@@ -675,6 +675,16 @@ if (FX) {
   ok(sc.rc === 0 && sc.names[0] === "A" && sc.names[2] === "CHO", "SCENE: a name of one character");
   const bn1 = await ed.request(33, [4, 1, 65, 0, 66]), bn2 = await ed.request(33, [4, 1, 127, 0, 0]), bn3 = await ed.request(33, [4, 4, 65, 0, 0]);
   ok(bn1[0] === 1 && bn2[0] === 1 && bn3[0] === 1, "SCENE: a character after a name's end, one past ASCII 126, a fifth scene: refused");
+  if (ed.info.proto >= 11) {   // protocol 11 (ettorebox beta 59): names of up to 8 letters; 3, as an editor before it sends them
+    sc = await ed.sceneName(3, "ritornello");
+    ok(sc.rc === 0 && sc.names[3] === "RITORNEL" && sc.names[2] === "CHO" && sc.saved.names[3] === "",
+       "SCENE: scene 4 named RITORNEL (typed ritornello: 8 letters at most, protocol 11): a change until SAVE");
+    const old3 = await ed.request(33, [4, 1, 86, 69, 82]);
+    ok(old3[0] === 0 && (await ed.scenes()).names[1] === "VER", "SCENE: a name in 3 bytes, as an editor before beta 59 sends it, taken");
+    const b9 = await ed.request(33, [4, 1, 65, 66, 67, 0, 68, 0, 0, 0]);
+    ok(b9[0] === 1 && (await ed.scenes()).names[1] === "VER", "SCENE: a letter after an 8-letter name's end: refused");
+    sc = await ed.sceneName(1, "");
+  }
   if (ed.hasInputPerPreset) {   // protocol 8 (test build 53): a scene's own tone; the GT page's input settings
     let t = await ed.sceneTone(1, 2);
     ok(t.rc === 0 && (t.set & 2) && t.tones && t.tones[1] === 2 && t.masks.every((x) => x < 4096) && (await ed.state()).dirty,
@@ -701,7 +711,8 @@ if (FX) {
   ok(await ed.save(other) === 0 && (await ed.state()).slot === other, "SAVE into another slot");
   const sc2 = await ed.scenes();
   ok(sc2.saved.set === sc.set && sc2.saved.masks[2] === 1 << dly, "SAVE into another slot takes its scenes along");
-  ok(sc2.saved.names[2] === "CHO" && sc2.saved.names[0] === "A" && !(await ed.state()).dirty, "SAVE keeps the scenes' names (test build 50)");
+  ok(sc2.saved.names[2] === "CHO" && sc2.saved.names[0] === "A" && (ed.info.proto < 11 || sc2.saved.names[3] === "RITORNEL") && !(await ed.state()).dirty,
+     "SAVE keeps the scenes' names (test build 50; 8 letters, beta 59)");
   if (ed.hasInputPerPreset) ok(sc2.saved.tones && sc2.saved.tones[1] === 2 && sc2.saved.steps && sc2.saved.steps[1] === 5 &&
                                (await ed.state()).preset.p[B_GATE][4] === 14,
                                "SAVE keeps scene 2's tone and INPUT step, and the GT page's INPUT (test build 53)");
@@ -719,7 +730,8 @@ if (FX) {
   ok((await ed.state()).slot === other, "power cycle: the pedal starts on the slot saved last");
   sc = await ed.scenes();
   ok(sc.set === sc2.saved.set && sc.masks[2] === 1 << dly && sc.cur === sc2.saved.cur, "power cycle: the preset opens with its scenes, in the scene it was saved in");
-  ok(sc.names && sc.names[2] === "CHO" && sc.names[0] === "A" && sc.names[1] === "", "power cycle: the scenes' names are still there (test build 50)");
+  ok(sc.names && sc.names[2] === "CHO" && sc.names[0] === "A" && sc.names[1] === "" && (ed.info.proto < 11 || sc.names[3] === "RITORNEL"),
+     "power cycle: the scenes' names are still there (test build 50; RITORNEL whole, beta 59)");
   await ed.select(slot);
   const scOther = await ed.scenes();
   await ed.select(other);
@@ -738,7 +750,7 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const B_DLY = 9, B_MOD = 8;
-  ok(inf.proto === 10 && ed.hasTempo && inf.version === FXV, `protocol 9 (beta 55): note values and the tempo, INFO ${FXV} (beta 56)`);
+  ok(inf.proto === 11 && ed.hasTempo && inf.version === FXV, `protocol 9 (beta 55): note values and the tempo, INFO ${FXV} (protocol 11, beta 59)`);
   let st = await ed.state();
   ok(st.tempo === 120 && st.own === 0 && st.preset.tempo === 0, "STATE: 120 BPM playing, the preset has none of its own");
   ok(await ed.setParam(B_DLY, 0, 105) === 105 && await ed.setParam(B_DLY, 0, 111) === 108, "SET: TIME 1/8. (105); past 1/2 (111), 1/2 (108)");

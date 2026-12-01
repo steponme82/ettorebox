@@ -113,7 +113,7 @@ static void st_sc_pack(uint8_t *b)
 #define ST_SN_HALF 26u
 #define ST_SN_LEN (4u + ST_SN_HALF * 12u + 4u)         /* 320 */
 typedef char st_sn_check[(ST_SN_OFF + 2u * ST_SN_LEN <= 0x1F00u && ST_SN_LEN <= ST_PL_LEN && 2u * ST_SN_HALF == ST_NSLOT &&
-                          sizeof px_scn == 12u) ? 1 : -1];
+                          PX_SC_N * PX_SCN_HEAD == 12u) ? 1 : -1];   /* (beta 59: the names' first 3 letters) */
 static uint8_t st_sn_ok;                               /* (the copy in use: its two records read right, bits 0 and 1) */
 static uint8_t st_sn_put = 0xFFu, st_sn_drop = 0xFFu;  /* (the next commit: a save's slot, a reset's) */
 static int st_sn_valid(uint32_t base, uint32_t h)      /* record h of a copy reads right (read into the shared buffer) */
@@ -129,23 +129,30 @@ static void st_sn_pack(uint8_t *b, uint32_t h)         /* record h for the copy 
     const uint32_t T = 4u + ST_SN_HALF * 12u;
     if (!st_sn_valid(st_cur, h)) memset(b, 0, ST_SN_LEN);   /* (none in the copy in use: none) */
     b[0] = 'O'; b[1] = 'P'; b[2] = 'N'; b[3] = (uint8_t)('1' + h);
-    if (st_sn_put / ST_SN_HALF == h) memcpy(b + 4u + (st_sn_put % ST_SN_HALF) * 12u, px_scn, 12u);
+    if (st_sn_put / ST_SN_HALF == h)                   /* (beta 59: each name's first 3 letters; px_scstore.h keeps the rest) */
+        for (uint32_t n = 0; n < PX_SC_N; n++) memcpy(b + 4u + (st_sn_put % ST_SN_HALF) * 12u + n * PX_SCN_HEAD, px_scn[n], PX_SCN_HEAD);
     if (st_sn_drop / ST_SN_HALF == h) memset(b + 4u + (st_sn_drop % ST_SN_HALF) * 12u, 0, 12u);
     const uint32_t c = ota_crc16(b + 4, ST_SN_HALF * 12u, 0);
     b[T] = (uint8_t)c; b[T + 1u] = (uint8_t)(c >> 8); b[T + 2u] = b[T + 3u] = 0xFFu;
 }
 static void st_sn_pack0(uint8_t *b) { st_sn_pack(b, 0u); }
 static void st_sn_pack1(uint8_t *b) { st_sn_pack(b, 1u); }
+static void sr_names_get(uint32_t slot, char (*nm)[PX_SCN_LEN]);   /* (px_scstore.h, beta 59: letters 4 to 8) */
 static void px_scn_load(uint32_t slot)                 /* the playing preset's names (load_preset, PX_SC_LOAD) */
 {
     const uint32_t h = slot / ST_SN_HALF;
+    char hd[PX_SC_N * PX_SCN_HEAD];
     memset(px_scn, 0, sizeof px_scn);
+    memset(hd, 0, sizeof hd);
     if (slot < ST_NSLOT && (st_sn_ok >> h & 1u))
-        (void)ota_fread(st_cur + ST_SN_OFF + h * ST_SN_LEN + 4u + (slot % ST_SN_HALF) * 12u, px_scn, sizeof px_scn);
-    for (uint32_t i = 0; i < sizeof px_scn; i++) {     /* (what is not a letter the screen draws: none) */
-        char *const c = &px_scn[0][0] + i;
-        if ((uint8_t)*c < 0x20u || (uint8_t)*c > 0x7Eu) *c = 0;
-    }
+        (void)ota_fread(st_cur + ST_SN_OFF + h * ST_SN_LEN + 4u + (slot % ST_SN_HALF) * 12u, hd, sizeof hd);
+    for (uint32_t n = 0; n < PX_SC_N; n++) memcpy(px_scn[n], hd + n * PX_SCN_HEAD, PX_SCN_HEAD);
+    sr_names_get(slot, px_scn);                        /* (beta 59: the rest, where the first 3 are the ones they were saved with) */
+    for (uint32_t n = 0; n < PX_SC_N; n++)             /* (what is not a letter the screen draws: the name ends there) */
+        for (uint32_t i = 0, end = 0; i < PX_SCN_LEN; i++) {
+            char *const c = &px_scn[n][i];
+            if (end || (uint8_t)*c < 0x20u || (uint8_t)*c > 0x7Eu) { *c = 0; end = 1; }
+        }
     memcpy(px_scn_saved, px_scn, sizeof px_scn);
 }
 /* test build 53: the scenes' INPUT steps (px_midi.h px_si_tab), after the names: "OPSI", 52 presets x 4 scenes x 3 bits (78

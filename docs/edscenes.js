@@ -3,7 +3,8 @@
 // "Scenes"). Four sets of blocks on and off a preset; recalling one switches the blocks to it, as CC 65 to 68 and the
 // footswitches do on the pedal. The scene playing is the blocks as they are now: switching a block changes it, as on the
 // pedal. Another scene's blocks are set here directly. SAVE keeps them with the sound; recalling one is no change. Since test
-// build 50 a scene has a name of up to 3 characters, typed here only: the pedal shows it in place of SCENE n. Since test build
+// build 50 a scene has a name of up to 3 characters (8 from ettorebox beta 59, protocol 11), typed here only: the pedal shows it
+// in place of SCENE n. Since test build
 // 53 (protocol 8) a guitar tone of its own, over the preset's (the GT page's GTR TONE, else the SETTINGS page's). Since ettorebox
 // beta 56 (protocol 10) a scene is a whole sound, each block's model and settings too, and it has its own switches: what the
 // pedal's FOOT L and FOOT R (in PLAY's SWITCHES view), the Chocolate's A to D and the expression pedal do while it plays.
@@ -213,12 +214,13 @@ function draw() {
         text: open ? "Close" : "Edit scenes", onclick: () => { open = !open; render(); } })),
     open && grid(order));
 }
-// (test build 50) a scene's name: up to 3 characters, in capitals as the pedal draws them; empty, the pedal shows SCENE n
+// (test build 50) a scene's name: up to 3 characters (beta 59: 8, Editor.sceneNameMax), in capitals as the pedal draws them;
+// empty, the pedal shows SCENE n
 function nameField(n) {
-  const f = h("input", { class: "sc-name", value: sc.names[n], maxLength: 3, spellcheck: false, autocomplete: "off", autocapitalize: "characters",
-    "aria-label": `Name of scene ${n + 1}, 3 characters at most`, placeholder: "–",
-    oninput: () => { const t = cleanSceneName(f.value); if (t !== f.value.trim()) f.value = t; },
-    onchange: () => { const t = cleanSceneName(f.value); f.value = t; if (t !== sc.names[n]) change(() => app.ed.sceneName(n, t)); },
+  const f = h("input", { class: "sc-name", value: sc.names[n], maxLength: app.ed.sceneNameMax, spellcheck: false, autocomplete: "off", autocapitalize: "characters",
+    "aria-label": `Name of scene ${n + 1}, ${app.ed.sceneNameMax} characters at most`, placeholder: "–",
+    oninput: () => { const t = cleanSceneName(f.value, app.ed.sceneNameMax); if (t !== f.value.trim()) f.value = t; },
+    onchange: () => { const t = cleanSceneName(f.value, app.ed.sceneNameMax); f.value = t; if (t !== sc.names[n]) change(() => app.ed.sceneName(n, t)); },
     onkeydown: (e) => { if (e.key === "Enter") f.blur(); } });
   return f;
 }
@@ -269,7 +271,7 @@ function grid(order) {
           Array.from({ length: N }, (_, n) => { const w = i === "exp" ? expWords(n) : switchWords(n, i);
             return h("td", {}, h("button", { type: "button", class: `sc-sw${w === NONE || w.job === "none" ? " none" : ""}${w.boost ? " boost" : ""}`, text: w.short, title: w.long,
               "aria-label": `${i === "exp" ? "Expression pedal" : SW_LABEL[i]} in ${title(n)}: ${w.long}. Change it`, onclick: () => openSwitch(n, i) })); })))))),
-    h("p", { class: "dim small", text: `The scene playing is the blocks as they are: switch one and the scene keeps it. Another scene's blocks are set here, and setting one stores it.${has10() ? " Each scene keeps its whole sound, every block's model and settings: change them while it plays, or Take it gives a scene the sound playing. The model is shown where it is not the one playing." : ""}${sc.names ? " A name of up to 3 characters shows on the pedal in place of SCENE n." : ""}${sc.tones ? " TONE: the scene's own guitar tone; Preset follows the preset's (its GT page, else SETTINGS)." : ""}${sc.steps ? " INPUT: the scene's level over the patch's, for a quieter pickup (a piezo)." : ""}${has10() ? " Switches: what each does while the scene plays (FOOT L and FOOT R in the pedal's SWITCHES view; the Chocolate's A to D held 0.6 s recall scenes 1 to 4)." : ""} Save the preset to keep its scenes; recalling a scene is not a change.` }),
+    h("p", { class: "dim small", text: `The scene playing is the blocks as they are: switch one and the scene keeps it. Another scene's blocks are set here, and setting one stores it.${has10() ? " Each scene keeps its whole sound, every block's model and settings: change them while it plays, or Take it gives a scene the sound playing. The model is shown where it is not the one playing." : ""}${sc.names ? ` A name of up to ${app.ed.sceneNameMax} characters shows on the pedal in place of SCENE n.` : ""}${sc.tones ? " TONE: the scene's own guitar tone; Preset follows the preset's (its GT page, else SETTINGS)." : ""}${sc.steps ? " INPUT: the scene's level over the patch's, for a quieter pickup (a piezo)." : ""}${has10() ? " Switches: what each does while the scene plays (FOOT L and FOOT R in the pedal's SWITCHES view; the Chocolate's A to D held 0.6 s recall scenes 1 to 4)." : ""} Save the preset to keep its scenes; recalling a scene is not a change.` }),
     h("div", { class: "sc-forget" }, Array.from({ length: N }, (_, n) => n).filter((n) => stored(n) && n !== sc.cur).map((n) =>
       h("button", { type: "button", class: "btn small", text: `Forget scene ${n + 1}`, title: "Not stored any more: recalled, it takes the blocks as they are",
         onclick: () => change(() => app.ed.sceneForget(n)) }))));

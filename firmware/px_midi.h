@@ -312,10 +312,13 @@ static uint8_t px_vol_at;
 #define PX_EXP_DUAL(b) ((void)0)                       /* (the firmware's: the engine's px_exp_dual, the two-job pedal's block) */
 #endif
 static void px_midi_dual_sync(uint32_t slot);         /* (below: the engine told the block of the preset's two-job pedal) */
-/* test build 50: the scenes' names, typed in the web editor: 3 letters each, every preset (px_store.h "OPN1" and "OPN2"), shown
- * on the pedal in place of SCENE 2. Only the playing preset's are in RAM: px_scn as it plays (the editor changes them, SAVE
- * writes them), px_scn_saved as its slot has them (EDITED). A name ends at its first 0 */
-#define PX_SCN_LEN 3u
+/* test build 50: the scenes' names, typed in the web editor, every preset, shown on the pedal in place of SCENE 2. Only the
+ * playing preset's are in RAM: px_scn as it plays (the editor changes them, SAVE writes them), px_scn_saved as its slot has them
+ * (EDITED). A name ends at its first 0, and every byte after it is 0. ettorebox beta 59: up to 8 letters (they were 3): the
+ * first 3 in px_store.h's "OPN1" and "OPN2", where builds 50 to 58 read them, the other 5 in the preset's scene-record sector
+ * (px_scstore.h) */
+#define PX_SCN_LEN 8u
+#define PX_SCN_HEAD 3u
 static char px_scn[PX_SC_N][PX_SCN_LEN], px_scn_saved[PX_SC_N][PX_SCN_LEN];
 static void px_scn_load(uint32_t slot);                /* (px_store.h: the slot's, from the copy in use) */
 /* ettorebox beta 56: the playing preset's scene record (px_scstore.h keeps one a preset, in a flash area of its own): each

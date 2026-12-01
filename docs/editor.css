@@ -612,7 +612,7 @@ a.tone-u[href] { text-decoration: underline; }
 .sc-grid table { border-collapse: collapse; font-size: 0.8125rem; }
 .sc-grid th, .sc-grid td { padding: 4px 12px; text-align: center; border-block-end: 1px solid var(--line-soft); }
 .sc-grid thead small { display: block; font-weight: 500; color: var(--dim); }
-.sc-grid .sc-name { display: block; margin: 4px auto 0; inline-size: 6ch; min-block-size: 30px; padding-inline: 4px; text-align: center; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.sc-grid .sc-name { display: block; margin: 4px auto 0; inline-size: 11ch; max-inline-size: 100%; min-block-size: 30px; padding-inline: 4px; text-align: center; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
 .sc-grid tbody th { text-align: start; border-inline-start: 3px solid var(--c); }
 .sc-grid input { inline-size: 20px; block-size: 20px; accent-color: var(--acc); }
 .sc-grid .sc-tone { min-block-size: 30px; padding-inline: 6px; font-size: 0.75rem; }   /* (test build 53: a scene's tone) */

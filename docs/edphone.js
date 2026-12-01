@@ -429,7 +429,7 @@ function drawScenes() {
       h("button", { type: "button", role: "tab", class: n === sc.cur ? "now" : "", "aria-selected": n === dlgN ? "true" : "false",
         text: sceneTitle(n), onclick: () => { dlgN = n; drawScenes(); } }))),
     h("div", { class: "dlg-body" }, sceneForm(dlgN),
-      h("p", { class: "dim small", text: "Save the preset to keep its scenes; playing a scene is not a change. A name of up to 3 characters shows on the pedal in place of SCENE n." })));
+      h("p", { class: "dim small", text: `Save the preset to keep its scenes; playing a scene is not a change. A name of up to ${app.ed.sceneNameMax} characters shows on the pedal in place of SCENE n.` })));
 }
 
 export function initPhone() {

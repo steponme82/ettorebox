@@ -13,8 +13,9 @@ export const C = { INFO: 1, CAT_BLOCK: 2, CAT_TYPE: 3, TEXTS: 4, STATE: 5, SET: 
   NAM_LIST: 19, NAM_WRITE: 20, NAM_COMMIT: 21, NAM_ERASE: 22, DIAG: 23, IR_LIST: 24, IR_WRITE: 25, IR_COMMIT: 26, IR_ERASE: 27,
   USB_AUDIO: 28, MIDI_IN: 29, MAP: 30, NAM_RENAME: 31, PL: 32, SCENE: 33, TEMPO: 34, GLOBALS: 35, PATH: 36 };
 export const NAM_CHUNK = 112;     // bytes per NAM_WRITE (firmware/px_models.h NM_CHUNK)
-// test build 50: a scene's name as the pedal keeps it: 3 characters of ASCII 32..126 at most, in capitals as the pedal draws them
-export const cleanSceneName = (s) => String(s ?? "").toUpperCase().replace(/[^\x20-\x7E]/g, "").trim().slice(0, 3).trim();
+// test build 50: a scene's name as the pedal keeps it: ASCII 32..126, in capitals as the pedal draws them, max characters at most
+// (Editor.sceneNameMax: 8 from protocol 11, ettorebox beta 59; 3 before)
+export const cleanSceneName = (s, max = 8) => String(s ?? "").toUpperCase().replace(/[^\x20-\x7E]/g, "").trim().slice(0, max).trim();
 // protocol 8 (test build 53): the GT page's input settings, as firmware/px_midi.h keeps them. GTR TONE in the pedal's knob order
 // (1..9; 0 SETTINGS': the SETTINGS page's GUITAR TONE), PICKUP (1..3; 0 SETTINGS'), both in the GT block's 4th setting (tone +
 // 10 x pickup); INPUT in its 5th (0 SETTINGS', 1..21 -10..+10 dB). A scene's tone: the same 0..9, 0 the preset's
@@ -493,13 +494,15 @@ export class Editor {
   // bit each, in the catalogue's block order). The scene playing is the blocks as they are now. Nothing here writes the
   // flash: SAVE keeps them with the sound, as on the pedal.
   // -> { rc (0 ok, 1 invalid), cur (the scene playing), set (the scenes stored, a bit each), masks [4], names [4] (test build
-  //    50: each scene's name, up to 3 characters, "" none; null from a pedal before it), tones [4] (protocol 8: each scene's
+  //    50: each scene's name, up to 3 characters, 8 from protocol 11, "" none; null from a pedal before it), tones [4] (protocol 8: each scene's
   //    GUITAR TONE, 0 the preset's, 1..9 in the pedal's knob order; null before it), steps [4] (each scene's INPUT step over the
   //    patch's, 0..7: SCENE_STEPS_DB), saved: { cur, set, masks, names, tones, steps } (as
   //    saved with the preset) }
   get hasScenes() { return !!(this.info && this.info.proto >= 6); }
   // protocol 10 (ettorebox beta 56): each scene a whole sound and its own switches; GLOBALS, PATH, the boost; nothing learned
   get hasScenes10() { return !!(this.info && this.info.proto >= 10); }
+  // protocol 11 (ettorebox beta 59): a scene's name of up to 8 characters (3 before)
+  get sceneNameMax() { return this.info && this.info.proto >= 11 ? 8 : 3; }
   _sc(r) {
     const q = new Reader(r), rc = q.b();
     const one = () => { const cur = q.b(), set = q.b(), masks = []; for (let i = 0; i < 4; i++) masks.push(q.b() | q.b() << 7); return { cur, set, masks }; };
@@ -508,7 +511,7 @@ export class Editor {
       if (q.i + 12 > q.a.length) return null;
       return Array.from({ length: 4 }, () => { const b = [q.b(), q.b(), q.b()], z = b.indexOf(0); return String.fromCharCode(...(z < 0 ? b : b.slice(0, z))); });
     };
-    const nn = names(), sn = nn && names();
+    let nn = names(), sn = nn && names();
     const four = () => (q.i + 4 > q.a.length ? null : [q.b(), q.b(), q.b(), q.b()]);   // (protocol 8: after the names)
     const tn = nn && four(), ts = tn && four(), st = ts && four(), ss = st && four();   // (the tones, then the INPUT steps)
     let ten = null;                                                  // (protocol 10: the scenes' sounds and switches)
@@ -518,6 +521,11 @@ export class Editor {
       for (let n = 0; n < 4; n++) { const b = q.bytes(SCENE_SW); switches.push(flags >> (4 + n) & 1 ? decodeSwitches(b) : null); }
       ten = { flags, sounds, switches };
     }
+    if (ten && sn && q.i + 40 <= q.a.length) {        // (protocol 11: the names' characters 4 to 8, as they play and as saved)
+      const more = (a) => a.map((s) => { const b = q.bytes(5), z = b.indexOf(0), t = String.fromCharCode(...(z < 0 ? b : b.slice(0, z)));
+        return s.length === 3 ? s + t : s; });
+      nn = more(nn); sn = more(sn);
+    }
     return { rc, ...now, names: nn, tones: tn, steps: st, ...(ten || {}), saved: { ...saved, names: sn, tones: ts, steps: ss } };
   }
   async scenes() { return this._sc(await this.request(C.SCENE)); }
@@ -525,10 +533,11 @@ export class Editor {
   async sceneSet(n, mask) { return this._sc(await this.request(C.SCENE, [2, n, mask & 0x7F, (mask >> 7) & 0x1F])); }   // (stored; the
   // scene playing switches its blocks to it)
   async sceneForget(n) { return this._sc(await this.request(C.SCENE, [3, n])); }          // (it takes the blocks as they are when next recalled)
-  // test build 50: scene n's name, as cleanSceneName leaves it ("" none: the pedal shows SCENE n); a change until SAVE
+  // test build 50: scene n's name, as cleanSceneName leaves it, sceneNameMax characters at most ("" none: the pedal shows SCENE
+  // n); a change until SAVE
   async sceneName(n, text) {
-    const t = cleanSceneName(text);
-    return this._sc(await this.request(C.SCENE, [4, n, ...[0, 1, 2].map((i) => (i < t.length ? t.charCodeAt(i) : 0))]));
+    const m = this.sceneNameMax, t = cleanSceneName(text, m);
+    return this._sc(await this.request(C.SCENE, [4, n, ...Array.from({ length: m }, (_, i) => (i < t.length ? t.charCodeAt(i) : 0))]));
   }
   // protocol 8: scene n's own GUITAR TONE (0: the preset's, 1..9: BRIGHT, NATURAL, SMOOTH, WARM, WARMER, PUNCHY, DARK, DARKER,
   // MUDDY); a scene not stored is stored as things are. A change until SAVE

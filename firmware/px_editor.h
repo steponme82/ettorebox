@@ -23,7 +23,9 @@
 #define ED_H1 0x4Fu
 #define ED_H2 0x50u
 #if PX_OWN_FX
-#define ED_PROTO 10u                            /* 10: ettorebox beta 56: SCENE's sounds and switches (7, 8; after the steps),
+#define ED_PROTO 11u                            /* 11: ettorebox beta 59: scene names of up to 8 letters (SCENE: 4, n, 8
+                                                 * letters, 3 as before taken; letters 4 to 8 of the names as they play and as
+                                                 * saved after the switches); 10: ettorebox beta 56: SCENE's sounds and switches (7, 8; after the steps),
                                                  * GLOBALS, PATH, the boost after STATE's tempo; MAP and PL learn nothing, IR
                                                  * none, block 6 the USB block; 9: ettorebox beta 55, the tempo: note values (TIME, RATE past 100: SET, PUT,
                                                  * the presets), TEMPO, the tempo after STATE's and SLOT_GET's preset and as
@@ -214,15 +216,18 @@ static void ed_sc(const px_sc_t *c)
     for (uint32_t i = 0; i < PX_SC_N; i++) { ed_b(c->mask[i] & PX_SC_BLOCKS); ed_b((c->mask[i] & PX_SC_BLOCKS) >> 7); }   /* (53: the
                                                      * blocks alone: the tones follow the names) */
 }
-/* test build 50: the scenes' names (px_midi.h px_scn), PX_SCN_LEN characters each, 0 after the end; one as SCENE takes it: ASCII
- * 32..126 up to its first 0, nothing after it */
-static void ed_scn(const char (*s)[PX_SCN_LEN])
+/* test build 50: the scenes' names (px_midi.h px_scn), 0 after the end; one as SCENE takes it: ASCII 32..126 up to its first 0,
+ * nothing after it. Beta 59: up to 8 letters; letters a to b-1 of each, the first 3 where builds 50 to 58 sent them (an editor
+ * before 59 reads on), the rest after the switches */
+static void ed_scn(const char (*s)[PX_SCN_LEN], uint32_t a, uint32_t b)
 {
-    for (uint32_t i = 0; i < PX_SC_N; i++) for (uint32_t j = 0; j < PX_SCN_LEN; j++) ed_b((uint8_t)s[i][j]);
+    for (uint32_t i = 0; i < PX_SC_N; i++) for (uint32_t j = a; j < b; j++) ed_b((uint8_t)s[i][j]);
 }
-static int ed_scn_ok(const uint8_t *c)
+static uint32_t ed_scn_n(uint32_t n) { return n - 2u < PX_SCN_LEN ? n - 2u : PX_SCN_LEN; }   /* (SCENE 4's letters: 3 from an
+                                                        * editor before 59, 8 from one after) */
+static int ed_scn_ok(const uint8_t *c, uint32_t len)
 {
-    for (uint32_t j = 0, end = 0; j < PX_SCN_LEN; j++) {
+    for (uint32_t j = 0, end = 0; j < len; j++) {
         if (!c[j]) end = 1;
         else if (end || c[j] < 32u || c[j] > 126u) return 0;
     }
@@ -699,14 +704,17 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                 if (a[0] == 5u) px_sc.mask[sn] = (uint16_t)((px_sc.mask[sn] & PX_SC_BLOCKS) | (uint32_t)a[2] << PX_SC_TONE_SH);
                 else px_si = (uint16_t)px_si_with(px_si, sn, a[2]);
             }
-            else if (a[0] == 4u && n >= 2u + PX_SCN_LEN && ed_scn_ok(a + 2)) memcpy(px_scn[sn], a + 2, PX_SCN_LEN);   /* (a change
+            else if (a[0] == 4u && n >= 2u + PX_SCN_HEAD && ed_scn_ok(a + 2, ed_scn_n(n))) {
+                memset(px_scn[sn], 0, PX_SCN_LEN); memcpy(px_scn[sn], a + 2, ed_scn_n(n));
+            }   /* (a change
                                                                                                      * until SAVE: ui_dirty) */
             else if (a[0] == 7u && n >= 2u + PX_SNAP_LEN && ed_snap_ok(a + 2)) ed_snap_set(sn, a + 2);   /* (protocol 10) */
             else if (a[0] == 8u && n >= 2u + PX_SR_SW && ed_sw_ok(a + 2)) ed_sw_set(sn, a + 2);
             else rc = 1;
         }
         ed_b((uint32_t)rc); ed_sc(&px_sc); ed_sc(&px_sc_tab[cur_preset < 52u ? cur_preset : 0u]);
-        ed_scn(px_scn); ed_scn(px_scn_saved);          /* (test build 50: the names as they play and as saved, after what 49 sent,
+        ed_scn(px_scn, 0, PX_SCN_HEAD); ed_scn(px_scn_saved, 0, PX_SCN_HEAD);   /* (test build 50: the names as they play and as
+                                                        * saved, their first 3 letters, after what 49 sent,
                                                         * so its editor reads on) */
         for (k = 0; k < PX_SC_N; k++) ed_b(px_sc_tone(px_sc.mask[k]));   /* (test build 53: the tones, as they play and as saved) */
         for (k = 0; k < PX_SC_N; k++) ed_b(px_sc_tone(px_sc_tab[cur_preset < 52u ? cur_preset : 0u].mask[k]));
@@ -717,6 +725,7 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                                         for (i = 0; i < PX_SNAP_LEN; i++) ed_b(q[i] == 0xFFu ? 127u : q[i]); }   /* then each scene's
                                                         * sound, the one playing as it is now (127: none kept), then its switches */
         for (k = 0; k < PX_SC_N; k++) for (i = 0; i < PX_SR_SW; i++) ed_b(ed_sw_byte(px_sr.sw[k], i));
+        ed_scn(px_scn, PX_SCN_HEAD, PX_SCN_LEN); ed_scn(px_scn_saved, PX_SCN_HEAD, PX_SCN_LEN);   /* (protocol 11: letters 4 to 8) */
         break;
 #endif
 #if PX_OWN_FX

@@ -243,11 +243,14 @@ await check("scenes: CC 65 to 68 recall SCENE 1 to 4, learnable on the pedal and
   const t = pedalLearn(new Array(PEDAL_MAP_N).fill(null), 20, { kind: "scene", n: 0 }, MAP_PRESS);
   assert.deepEqual(t[0], { src: 20, dst: 65, mode: MAP_PRESS });
 });
-await check("a scene's name: 3 characters of ASCII 32..126, in capitals (docs/pxedit.js cleanSceneName)", () => {
-  assert.equal(cleanSceneName("chorus"), "CHO");
+await check("a scene's name: 8 characters of ASCII 32..126 (3 for a pedal before protocol 11), in capitals (docs/pxedit.js cleanSceneName)", () => {
+  assert.equal(cleanSceneName("chorus"), "CHORUS");
+  assert.equal(cleanSceneName("ritornello"), "RITORNEL");
+  assert.equal(cleanSceneName("chorus", 3), "CHO");
   assert.equal(cleanSceneName(" v1 "), "V1");
   assert.equal(cleanSceneName("\u00e92b"), "2B");                       // (what the pedal cannot draw is left out)
-  assert.equal(cleanSceneName("a b c"), "A B");
+  assert.equal(cleanSceneName("a b c", 3), "A B");
+  assert.equal(cleanSceneName("a b c d e"), "A B C D");
   assert.equal(cleanSceneName(""), ""); assert.equal(cleanSceneName(null), "");
 });
 await check("a two-job pedal (protocol 7): a pedal on a block's setting, not the GATE's, never a switch; its kind is the mode's low bits", () => {

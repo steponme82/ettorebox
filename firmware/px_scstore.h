@@ -11,7 +11,9 @@
  * Bytes 0xF00..0xFFF of every sector are never written: the update loaders (ours and the stock ones) look for an update
  * record there, and an erased window is never one (as the pairings' sectors, bt/bt_ps.h).
  *
- * Writes happen inside px_store.h's st_commit (the audio held, as for a save): one sector erased and 3.5 KB programmed more.
+ * ettorebox beta 59: after the 9 records, before the header, the names of their scenes past the first 3 letters (sr_names_get).
+ *
+ * Writes happen inside px_store.h's st_commit (the audio held, as for a save): one sector erased and 3.7 KB programmed more.
  * The playing preset's record is read at each preset load (PX_SC_LOAD) with ota_fread, which the Bluetooth image may call
  * with the audio running (px_usb.h). */
 #pragma once
@@ -52,6 +54,58 @@ static int sr_hdr_get(uint32_t sec, sr_hdr_t *h)       /* the sector's header, i
     return h->magic == SR_MAGIC && h->ver == SR_VER && h->per == SR_PER && h->idx < SR_NIDX &&
            (h->len_lo | (uint32_t)h->len_hi << 8) == SR_LEN;
 }
+/* ettorebox beta 59: the scenes' names past their first 3 letters (px_midi.h px_scn; the first 3 stay in px_store.h's "OPN1" and
+ * "OPN2", where builds 50 to 58 read them), after each sector's 9 records: "N8", then for each of its 9 presets and each of their
+ * 4 scenes 6 bytes, a check of the name's first 3 letters and its letters 4 to 8 (0 after the end), then the CRC16 of those 216
+ * bytes. Written with the records, before the header. A name whose first 3 letters are not the ones it was saved with (renamed by
+ * a build before 59, which writes only those) keeps them alone; a sector written before 59 has none: names of 3 letters */
+#define SR_NT_OFF (SR_HDR + SR_PER * SR_LEN)           /* 3580 */
+#define SR_NT_ONE (1u + PX_SCN_LEN - PX_SCN_HEAD)      /* 6 */
+#define SR_NT_N   (SR_PER * PX_SC_N * SR_NT_ONE)       /* 216 */
+#define SR_NT_LEN (2u + SR_NT_N + 2u)                  /* 220: it ends at 3800, under 0xF00 */
+typedef char sr_nt_check[(SR_NT_OFF + SR_NT_LEN <= 0xF00u && SR_NT_LEN <= sizeof st_pl_buf && SR_NT_N % 24u == 0u &&
+                          SR_NSEC <= 16u) ? 1 : -1];
+static uint16_t sr_nt_has;                             /* (the sectors whose names read right, a bit each) */
+static uint8_t sr_nt_sum(const char *nm)               /* a name's first 3 letters' check, 1..255; 0: it has not 3 */
+{
+    uint32_t v = 0x2Du;
+    if (!nm[0] || !nm[1] || !nm[2]) return 0;
+    for (uint32_t i = 0; i < PX_SCN_HEAD; i++) v = v * 33u + (uint8_t)nm[i];
+    return (uint8_t)(1u + (v ^ v >> 8) % 255u);
+}
+static int sr_nt_ok(uint32_t sec)                      /* the sector's names read right (24 bytes at a time: no buffer) */
+{
+    uint8_t b[24];
+    uint32_t c = 0;
+    if (ota_fread(sr_at(sec) + SR_NT_OFF, b, 2u) || b[0] != 'N' || b[1] != '8') return 0;
+    for (uint32_t k = 0; k < SR_NT_N; k += sizeof b) {
+        if (ota_fread(sr_at(sec) + SR_NT_OFF + 2u + k, b, sizeof b)) return 0;
+        c = ota_crc16(b, sizeof b, c);
+    }
+    if (ota_fread(sr_at(sec) + SR_NT_OFF + 2u + SR_NT_N, b, 2u)) return 0;
+    return (b[0] | (uint32_t)b[1] << 8) == (c & 0xFFFFu);
+}
+/* letters 4 to 8 of slot's names (px_store.h px_scn_load, after their first 3), from the copy in use: where a name's first 3
+ * letters have the check they were saved with */
+static void sr_names_get(uint32_t slot, char (*nm)[PX_SCN_LEN])
+{
+    uint8_t b[PX_SC_N * SR_NT_ONE];
+    const uint32_t idx = slot / SR_PER;
+    if (slot >= ST_NSLOT || sr_sec[idx] == 0xFFu || !(sr_nt_has >> sr_sec[idx] & 1u) ||
+        ota_fread(sr_at(sr_sec[idx]) + SR_NT_OFF + 2u + (slot % SR_PER) * sizeof b, b, sizeof b)) return;
+    for (uint32_t n = 0; n < PX_SC_N; n++) {
+        const uint8_t s = sr_nt_sum(nm[n]);
+        if (s && b[n * SR_NT_ONE] == s) memcpy(nm[n] + PX_SCN_HEAD, b + n * SR_NT_ONE + 1u, SR_NT_ONE - 1u);
+    }
+}
+static void sr_names_put(uint8_t *e, const char (*nm)[PX_SCN_LEN])   /* (sr_write: one preset's 24 bytes) */
+{
+    memset(e, 0, PX_SC_N * SR_NT_ONE);
+    for (uint32_t n = 0; n < PX_SC_N; n++) {
+        e[n * SR_NT_ONE] = sr_nt_sum(nm[n]);
+        if (e[n * SR_NT_ONE]) memcpy(e + n * SR_NT_ONE + 1u, nm[n] + PX_SCN_HEAD, SR_NT_ONE - 1u);
+    }
+}
 /* boot (px_store.h st_load): each index's newest whole sector */
 static void sr_boot(void)
 {
@@ -63,6 +117,8 @@ static void sr_boot(void)
         if (sr_sec[h.idx] != 0xFFu && (int32_t)(h.seq - seq[h.idx]) <= 0) continue;
         sr_sec[h.idx] = (uint8_t)s; seq[h.idx] = h.seq;
     }
+    sr_nt_has = 0;                                     /* (beta 59: and which of them have the names' letters 4 to 8) */
+    for (uint32_t i = 0; i < SR_NIDX; i++) if (sr_sec[i] != 0xFFu && sr_nt_ok(sr_sec[i])) sr_nt_has |= (uint16_t)(1u << sr_sec[i]);
     sr_put = 0xFFu;
 }
 static uint8_t sr_put_from = 0xFFu;
@@ -100,7 +156,8 @@ static void px_sr_load(uint32_t slot)                  /* (PX_SC_LOAD: the playi
 }
 
 /* write slot's record into a spare sector with its 8 neighbours, the header last; 0 = ok. The record: r (RAM), else slot
- * from's as stored (a copy), else blank (from >= ST_NSLOT). Called with the audio held (st_commit) */
+ * from's as stored (a copy), else blank (from >= ST_NSLOT); its scenes' names (beta 59): px_scn with r, else from's, else none.
+ * Called with the audio held (st_commit) */
 static int sr_write(uint32_t slot, const px_sr_t *r, uint32_t from)
 {
     const uint32_t idx = slot / SR_PER, old = sr_sec[idx];
@@ -116,6 +173,7 @@ static int sr_write(uint32_t slot, const px_sr_t *r, uint32_t from)
     }
     if (sp == SR_NSEC) return -1;
     sr_next = (uint8_t)((sp + 1u) % SR_NSEC);
+    sr_nt_has &= (uint16_t)~(1u << sp);
     if (fl_erase4k(sr_at(sp), &t)) return -2;
     for (uint32_t j = 0; j < SR_PER; j++) {            /* the 9 records: this one new, the others from the old sector */
         const uint32_t s2 = idx * SR_PER + j, at = sr_at(sp) + SR_HDR + j * SR_LEN;
@@ -130,6 +188,21 @@ static int sr_write(uint32_t slot, const px_sr_t *r, uint32_t from)
         c = ota_crc16((const uint8_t *)b, SR_LEN, c);
         if (fl_write(at, (const uint8_t *)b, SR_LEN)) return -3;
     }
+    {   /* beta 59: the names' letters 4 to 8, slot's new, the others' from the old sector, before the header */
+        uint8_t *const nt = st_pl_buf, cp[PX_SC_N * SR_NT_ONE];
+        uint8_t *const e = nt + 2u + (slot % SR_PER) * sizeof cp;
+        const uint32_t fs = from < ST_NSLOT ? sr_sec[from / SR_PER] : 0xFFu;
+        const int has_cp = !r && fs != 0xFFu && (sr_nt_has >> fs & 1u) &&
+                           !ota_fread(sr_at(fs) + SR_NT_OFF + 2u + (from % SR_PER) * sizeof cp, cp, sizeof cp);
+        if (old == 0xFFu || !(sr_nt_has >> old & 1u) || ota_fread(sr_at(old) + SR_NT_OFF, nt, SR_NT_LEN)) memset(nt, 0, SR_NT_LEN);
+        nt[0] = 'N'; nt[1] = '8';
+        if (r) sr_names_put(e, (const char (*)[PX_SCN_LEN])px_scn);
+        else if (has_cp) memcpy(e, cp, sizeof cp);
+        else memset(e, 0, sizeof cp);
+        const uint32_t nc = ota_crc16(nt + 2, SR_NT_N, 0);
+        nt[2u + SR_NT_N] = (uint8_t)nc; nt[3u + SR_NT_N] = (uint8_t)(nc >> 8);
+        if (fl_write(sr_at(sp) + SR_NT_OFF, nt, SR_NT_LEN)) return -3;
+    }
     memset(&h, 0, sizeof h);
     h.magic = SR_MAGIC; h.idx = (uint8_t)idx; h.ver = SR_VER; h.per = SR_PER;
     h.len_lo = (uint8_t)SR_LEN; h.len_hi = (uint8_t)(SR_LEN >> 8); h.crc = (uint16_t)c; h.pad = 0xFFu;
@@ -141,6 +214,7 @@ static int sr_write(uint32_t slot, const px_sr_t *r, uint32_t from)
         if (!sr_hdr_get(sp, &back) || memcmp(&back, &h, sizeof h) || sr_crc_of(sp) != (c & 0xFFFFu)) return -5;
     }
     sr_sec[idx] = (uint8_t)sp;
+    if (sr_nt_ok(sp)) sr_nt_has |= (uint16_t)(1u << sp);   /* (beta 59: its names read back; else 3 letters, the record kept) */
     return 0;
 }
 /* st_commit, with the audio held: the record a save, a reset or a copy left to write (sr_put: its slot; sr_put_from: 0xFF the

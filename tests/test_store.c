@@ -583,7 +583,7 @@ int main(void)
             px_preset_factory(&q, 5);
             CHECK(st_save(5, &q) == 0, "names: a name with a byte that is no letter");
             reboot(); px_scn_load(5);
-            CHECK(px_scn[1][0] == 'A' && px_scn[1][1] == 0 && px_scn[1][2] == 'B', "names: what is no letter reads as 0 (the name ends there)");
+            CHECK(px_scn[1][0] == 'A' && px_scn[1][1] == 0 && px_scn[1][2] == 0, "names: what is no letter reads as 0, and the name ends there");
             memset(nor + st_cur + ST_SN_OFF, 0xFF, 2u * ST_SN_LEN);
             reboot(); px_scn_load(40);
             CHECK(px_scn[2][0] == 0 && st_sn_ok == 0u, "names: a copy without them (builds before 50): none");
@@ -797,6 +797,98 @@ int main(void)
             }
             CHECK(window, "scene records: bytes 0xF00..0xFFF of every sector written are erased (the update loaders' window)");
             CHECK(SR_HDR + SR_PER * SR_LEN <= 0xF00u && SR_LEN == 396u, "scene records: 9 records of 396 bytes (the parallel section in each) and the header under 0xF00");
+        }
+        {   /* ettorebox beta 59: names of up to 8 letters, the first 3 in "OPN1" and "OPN2" as before, letters 4 to 8 after the
+             * records of the preset's scene-record sector, with a check of the first 3: through a power cycle; a neighbour's kept
+             * when another preset of the sector is saved; a name renamed by a build before 59 (its first 3 alone): those 3; a
+             * sector of a build before 59 (no names after the records), one whose names' CRC fails: the first 3; a reset: none;
+             * a power cut at any step of a save: the old name, the new, or the first 3 of either, never a mix */
+            static const char *const N8[PX_SC_N] = {"RITORNEL", "SOLO", "AB", "XYZ"};
+            px_preset_t q;
+            memset(px_scn, 0, sizeof px_scn);
+            for (uint32_t n = 0; n < PX_SC_N; n++) memcpy(px_scn[n], N8[n], strlen(N8[n]));
+            px_preset_factory(&q, 11);
+            CHECK(st_save(11, &q) == 0, "names (beta 59): preset 12 saved with names of 8, 4, 2 and 3 letters");
+            memset(px_scn, 0, sizeof px_scn); memcpy(px_scn[0], "BRIDGE 2", 8);
+            px_preset_factory(&q, 12);
+            CHECK(st_save(12, &q) == 0, "names (beta 59): preset 13, in the same sector, saved with its own");
+            reboot(); px_scn_load(11);
+            int a = 1;
+            for (uint32_t n = 0; n < PX_SC_N; n++) {
+                char w[PX_SCN_LEN] = {0};
+                memcpy(w, N8[n], strlen(N8[n]));
+                if (memcmp(px_scn[n], w, PX_SCN_LEN)) a = 0;
+            }
+            a = a && !memcmp(px_scn_saved, px_scn, sizeof px_scn);
+            px_scn_load(12);
+            CHECK(a && !memcmp(px_scn[0], "BRIDGE 2", 8) && px_scn[1][0] == 0,
+                  "names (beta 59): all 8 letters through a power cycle, each preset its own, the neighbour's kept");
+            const uint32_t sec = sr_sec[11u / SR_PER], nt = SR_BASE + sec * 0x1000u + SR_NT_OFF;
+            CHECK(sec != 0xFFu && (sr_nt_has >> sec & 1u) && nor[nt] == 'N' && nor[nt + 1u] == '8' && SR_NT_OFF + SR_NT_LEN <= 0xF00u,
+                  "names (beta 59): letters 4 to 8 after the records, \"N8\", under the update loaders' window");
+            {   /* a build before 59 renames scene 1 of preset 12: its "OPN1" alone, CRC and all */
+                uint8_t *const r = nor + st_cur + ST_SN_OFF;
+                const uint32_t T = 4u + ST_SN_HALF * 12u;
+                memcpy(r + 4u + 11u * 12u, "VER", 3);
+                const uint32_t c = ota_crc16(r + 4, ST_SN_HALF * 12u, 0);
+                r[T] = (uint8_t)c; r[T + 1u] = (uint8_t)(c >> 8);
+                reboot(); px_scn_load(11);
+                CHECK(!memcmp(px_scn[0], "VER\0\0\0\0\0", 8) && !memcmp(px_scn[1], "SOLO\0\0\0\0", 8),
+                      "names (beta 59): a name renamed by a build before 59: its 3 letters alone, the others whole");
+                memcpy(r + 4u + 11u * 12u, "RIT", 3);
+                const uint32_t c2 = ota_crc16(r + 4, ST_SN_HALF * 12u, 0);
+                r[T] = (uint8_t)c2; r[T + 1u] = (uint8_t)(c2 >> 8);
+            }
+            {   /* the names' CRC fails; then a sector of a build before 59 (nothing after the records) */
+                nor[nt + 2u + 11u % SR_PER * 24u + 3u] ^= 0x01;
+                reboot(); px_scn_load(11);
+                const int crc = !memcmp(px_scn[0], "RIT\0\0\0\0\0", 8) && !(sr_nt_has >> sec & 1u);
+                nor[nt + 2u + 11u % SR_PER * 24u + 3u] ^= 0x01;
+                reboot(); px_scn_load(11);
+                const int back = !memcmp(px_scn[0], "RITORNEL", 8);
+                static uint8_t keep[SR_NT_LEN];
+                memcpy(keep, nor + nt, SR_NT_LEN); memset(nor + nt, 0xFF, SR_NT_LEN);
+                reboot(); px_scn_load(11);
+                CHECK(crc && back && !memcmp(px_scn[0], "RIT\0\0\0\0\0", 8) && !memcmp(px_scn[1], "SOL\0\0\0\0\0", 8) &&
+                      !memcmp(px_scn[2], "AB\0\0\0\0\0\0", 8),
+                      "names (beta 59): names whose CRC fails, a sector of a build before 59: their first 3 letters");
+                memcpy(nor + nt, keep, SR_NT_LEN);
+                reboot();
+            }
+            {   /* a power cut at every step of a save, from VERSE123 to CHORUS45 */
+                static uint8_t area[0x9000], store[0x4000];
+                memset(px_scn, 0, sizeof px_scn); memcpy(px_scn[2], "VERSE123", 8);
+                px_preset_factory(&q, 11);
+                CHECK(st_save(11, &q) == 0, "names (beta 59): VERSE123 saved");
+                memcpy(area, nor + 0xE5000u, sizeof area); memcpy(store, nor + 0xF0000u, sizeof store);
+                const uint32_t seq0 = st_seq, cur0 = st_cur;
+                int olds = 0, news = 0, heads = 0, bad = 0;
+                for (int cut = 0; cut < 16000; cut += 11) {
+                    memcpy(nor + 0xE5000u, area, sizeof area); memcpy(nor + 0xF0000u, store, sizeof store);
+                    st_seq = seq0; st_cur = cur0;
+                    reboot();
+                    memset(px_scn, 0, sizeof px_scn); memcpy(px_scn[2], "CHORUS45", 8);
+                    ops = 0; cut_at = cut; dead = 0;
+                    st_save(11, &q);
+                    cut_at = -1; dead = 0;
+                    reboot(); px_scn_load(11);
+                    if (!memcmp(px_scn[2], "CHORUS45", 8)) news++;
+                    else if (!memcmp(px_scn[2], "VERSE123", 8)) olds++;
+                    else if (!memcmp(px_scn[2], "CHO\0\0\0\0\0", 8) || !memcmp(px_scn[2], "VER\0\0\0\0\0", 8)) heads++;
+                    else bad++;
+                }
+                printf("    (power cuts: %d old, %d new, %d the first 3 letters)\n", olds, news, heads);
+                CHECK(!bad && olds && news, "names (beta 59): a power cut at any step of a save: the old name, the new, or the first 3 letters of either");
+                memcpy(nor + 0xE5000u, area, sizeof area); memcpy(nor + 0xF0000u, store, sizeof store);
+                st_seq = seq0; st_cur = cur0;
+                reboot();
+            }
+            CHECK(st_reset(11) == 0, "names (beta 59): preset 12 back to its factory sound");
+            reboot(); px_scn_load(11);
+            const int none = px_scn[0][0] == 0 && px_scn[1][0] == 0 && px_scn[2][0] == 0 && px_scn[3][0] == 0;
+            px_scn_load(12);
+            CHECK(none && !memcmp(px_scn[0], "BRIDGE 2", 8), "names (beta 59): a reset drops them all, the neighbour's stay");
+            memset(px_scn, 0, sizeof px_scn);
         }
     }
 #endif
