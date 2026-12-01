@@ -8,6 +8,7 @@ import { knobIndex, indexKnob, KINDS } from "./pxlib.js";
 import { t3kLink } from "./pxt3k.js";
 import { TONES, PICKUPS, GT_TONE_K, gtTone, gtPickup, gtPack, NOTES, syncTop, noteName, usesNotes, B_SFX } from "./pxedit.js";
 import { globalsNow, loadGlobals, saveGlobals } from "./edmidi.js";
+import { pedalArt } from "./edpedal.js";
 
 let dragging = null;
 
@@ -458,6 +459,11 @@ function renderPage(fromPush) {
   sel.setAttribute("aria-label", `${B.name} type`);
   const one = vis.length < 2;
   sel.disabled = one; $("tprev").disabled = one; $("tnext").disabled = one;
+  {   // ettorebox beta 59: the model drawn as the gear it stands for (its first setting's text names the NAM model, the body)
+    const t0 = T.params[0] && T.params[0].texts ? T.params[0].texts[p.p[b][0]] || "" : "";
+    const art = pedalArt(B.label, T.name, is, p.p[b] || [], t0, B.color), box = $("bart");
+    if (box.dataset.k !== art) { box.innerHTML = art; box.dataset.k = art; }
+  }
 
   const box = $("params");
   const names = (T.params[0] && T.params[0].texts ? T.params[0].texts.join("|") : "");     // (the slots' names change)
