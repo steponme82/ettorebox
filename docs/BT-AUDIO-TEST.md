@@ -1961,6 +1961,34 @@ for 64 samples against 4.9, TAPE FLUTE 5.4, without vector instructions): the CP
 
 7. The editor (reload the page): SYN lists RHODES with its five settings.
 
+## Test build 60 (ettorebox beta 60): the Chocolate's long presses, no MIDI numbers of the pedal's own, SCENES' live view
+
+Beta 59 with (MANUAL.md, sections 5 and 6):
+- **The Chocolate tells a long press itself.** SETTINGS' **CHOC A** to **CHOC D** (CC 1 to 4 at first) are the short
+  presses: the button's job in the scene playing, at once (nothing is timed on the pedal any more). The new rows **LONG A**
+  to **LONG D** (CC 51 to 54 at first) are the long presses: scene 1 to 4 in every preset.
+- **Nothing else is read from a controller.** The pedal's own numbers are gone (CC 7, 8 to 31, 33 to 115, 64 to 69, 116 to
+  119 do nothing); the expression pedal has no number until **EXP CC** is set (OFF at first; a pedal that had the old CC 117
+  gets OFF). Program Change and the clock as before. A message that does nothing is still shown on SETTINGS and in the editor.
+- **SCENES' view for playing live:** the number and the name in one row (EDITED, else the amp, at the right), then what A to D
+  do in the scene playing, in their colours, the expression pedal's job, and the four scenes with the button whose long
+  press recalls each (`LONG A`).
+- **The web editor** (protocol 12): the long presses' numbers in the MIDI section, the LIVE page's `LONG` line, the controls
+  table empty until something is learned; it keeps the catalogue under a fingerprint of it (a phone kept beta 59's first
+  catalogue, FEEDBACKER without FIFTH), and looks for a pedal that stopped answering again every 4 s.
+
+The room it takes: flash 36,020 bytes free (beta 59: 38,384), main RAM 2,016 free (2,048), the RAM code window 1,256 free
+(1,272). `INFO` says "v42 FX15". The start-up screen says `BETA 60`. The release image is unchanged (`d96b2adf`).
+
+### What to check
+
+1. The start-up screen says `BETA 60`; SETTINGS shows CHOC A to D on CC 1 to 4, LONG A to D on CC 51 to 54, EXP CC OFF.
+2. The Chocolate set to short presses on CC 1 to 4 and long ones on CC 51 to 54: a short press does the scene's job at once,
+   a long press recalls its scene, and no long press changes a model or a setting any more.
+3. PLAY VIEW SCENES: the compact top; a block switched by A lights its line in the block's colour; the scene playing amber.
+4. The editor on the phone (MIDIWeb), the Chocolate linked to the pedal: send a few presses; the editor stays up. If it goes
+   black, `node tools/op.mjs log --count 1` right after, before anything else.
+
 ## Test build 59 (ettorebox beta 59): ACOUSTIC, SMART HARM, FEEDBACKER, 80S RACK, HOLD, 8-letter scene names
 
 Beta 58 with (MANUAL.md, section 4; OWN-FX.md):

@@ -251,17 +251,20 @@ function paintLive10(st, p, sc) {
     sub && h("span", { class: "lv-sub2", text: sub }),
     note && h("span", { class: "lv-note2", text: note }),
     h("i", { class: "lv-pos", "aria-hidden": "true", style: expPos < 0 ? null : `inline-size:${Math.round(expPos * 100 / 127)}%` }));
-  // the six switches: what a press does in this scene, and the Chocolate's hold (scenes 1 to 4)
+  // the six switches: what a press does in this scene, and the Chocolate's hold (scenes 1 to 4; protocol 12: its long press,
+  // the number the Chocolate sends for it)
   const tile = (i) => {
     const sw = switchWords(cur, i), choc = i >= 2, cc = choc && g ? g.choc[i - 2] : null;
+    const lcc = choc && twelve() && g && g.long ? g.long[i - 2] : null, hd = twelve() ? "LONG " : "HOLD ";
     const lit = sw.boost ? boostOn : sw.scene !== undefined ? cur === sw.scene : sw.b !== undefined && !/A\/B$/.test(sw.short) ? !!p.on[sw.b] : false;
     const col = sw.b !== undefined ? blk(sw.b).color : sw.boost ? "oklch(0.7 0.17 25)" : "var(--acc)";
     return h("button", { type: "button", class: `lv-ft${cc !== null && downs.has(cc) ? " down" : ""}${cc !== null && helds.has(cc) ? " held" : ""}`, "data-cc": cc === null ? null : String(cc),
-      "aria-label": `${i < 2 ? (i ? "Right footswitch" : "Left footswitch") : `Button ${LETTERS[i - 2]}${cc === null ? "" : `, CC ${cc}`}`}: ${sw.long}${choc ? `; held, ${scLong(i - 2)}` : ""}. Change it in this scene`,
+      "data-lcc": lcc === null ? null : String(lcc),
+      "aria-label": `${i < 2 ? (i ? "Right footswitch" : "Left footswitch") : `Button ${LETTERS[i - 2]}${cc === null ? "" : `, CC ${cc}`}`}: ${sw.long}${choc ? (twelve() ? `; its long press${lcc === null ? " (no number)" : `, CC ${lcc}`}, ${scLong(i - 2)}` : `; held, ${scLong(i - 2)}`) : ""}. Change it in this scene`,
       onclick: () => openSwitch(cur, i) },
       h("span", { class: "lv-l" }, i < 2 ? (i ? "R" : "L") : LETTERS[i - 2], h("small", { text: i < 2 ? "FOOT" : cc === null ? "OFF" : `CC ${cc}` })),
       h("span", { class: `lv-p${lit ? " lit" : ""}`, style: `--c:${col}`, text: sw.short }),
-      choc && h("span", { class: `lv-hd${cur === i - 2 ? " lit" : ""}`, style: "--c:var(--acc)" }, h("small", { text: "HOLD " }), scShort(i - 2)));
+      choc && h("span", { class: `lv-hd${cur === i - 2 ? " lit" : ""}`, style: "--c:var(--acc)" }, h("small", { text: hd }), twelve() && lcc === null ? "—" : scShort(i - 2)));
   };
   fill(page.pedalEl, [0, 1].map(tile));
   fill(page.feetEl, [2, 3, 4, 5].map(tile));
@@ -274,9 +277,13 @@ async function toggleBoost() {
 
 // ---- what the controller sends the pedal: the button just pressed, held; the pedal's position; a button being named ----
 const tilesOf = (cc) => document.querySelectorAll(`.lv-ft[data-cc="${cc}"]`);
+// (protocol 12, ettorebox beta 60) a button's tile by its long press's number too: the Chocolate tells a long press itself
+const longTilesOf = (cc) => document.querySelectorAll(`.lv-ft[data-lcc="${cc}"]`);
+const twelve = () => !!(app.ed && app.ed.hasLong);
 function heard(m) {
   if (m.type !== "cc") return;
-  for (const el of tilesOf(m.cc)) { el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit"); }
+  for (const el of [...tilesOf(m.cc), ...longTilesOf(m.cc)]) { el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit"); }
+  if (twelve() && m.cc !== expCc()) { if (naming) nameFrom(m); return; }   // (nothing timed here: no hold)
   if (m.cc === expCc()) {
     expPos = m.value;
     const bar = document.querySelector(".lv-exp .lv-pos");

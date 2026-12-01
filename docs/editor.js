@@ -65,12 +65,17 @@ async function connect() {
     if (was !== "lost") say(`The pedal stopped answering while it was read (${e.message}). Check the cable and try again.`, "err");
   } finally { connecting = false; }
 }
+let retryTimer = 0;
 function lost() {
   if (app.conn !== "ready") return;
   clearInterval(pingTimer);
   if (app.ed) app.ed.close();
   app.ed = null;
   setConn("lost");
+  // (ettorebox beta 60) over Bluetooth a pedal that stopped answering often keeps its port (no port change to wake us): look
+  // for it again every 4 s while the link stays lost
+  clearInterval(retryTimer);
+  retryTimer = setInterval(() => { if (app.conn !== "lost") { clearInterval(retryTimer); return; } connect(); }, 4000);
 }
 // v42: the pedal leaves USB on purpose (USB AUDIO changed, edmidi.js): let go of it, and look again once it is back
 // (it comes back as another USB device about 3 s later; a port change finds it sooner)

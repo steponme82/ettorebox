@@ -357,7 +357,7 @@ Beta 55. The delay's TIME and a modulation's RATE can follow a tempo: turn them 
 - **The row** shows the note, and under it its place among the notes. Turn back past `1/16` to the knob's own values.
 - **The tempo**, one for the pedal, is set by:
   - **a tap**: a switch on TAP in the scene playing ([6.3](#63-each-scenes-switches)), the pedal's own footswitch in STOMP,
-    a controller's CC 116, or the web editor's TAP. Two taps 200 ms to 2 s apart set it, then the last three are
+    or the web editor's TAP. Two taps 200 ms to 2 s apart set it, then the last three are
     averaged; a pause of more than 2 s starts over. The footer says `TEMPO 120 BPM`.
   - **MIDI clock**, with SETTINGS' CLOCK > TEMPO on. A Start puts the beat there.
   - **a preset** that has its own (below), when it is loaded.
@@ -460,8 +460,8 @@ The last fader of the chain pushed up, as on a mixer: a solo louder, the same so
 output's soft limiter, and glides in 23 ms, with no click.
 
 - **Each preset its own amount:** SETTINGS' **BOOST HERE**, +0 to +12 dB (+6 dB until you set it).
-- **One switch for every preset:** SETTINGS' **BOOST SWITCH**: FOOT L, FOOT R or one of the Chocolate's A to D (a tap; its
-  hold still recalls its scene). CC 69 does it too (64 and up on, below off).
+- **One switch for every preset:** SETTINGS' **BOOST SWITCH**: FOOT L, FOOT R or one of the Chocolate's A to D (a press; its
+  long press still recalls its scene).
 - **You see it at once:** the whole screen turns dark red, `BOOST +6` takes VOL's place at the top, and its switch's tile
   in SWITCHES' view lights.
 - **Across presets:** SETTINGS' **BOOST STAYS** ON keeps it as it is when you change preset; OFF (the default) starts each
@@ -471,7 +471,7 @@ output's soft limiter, and glides in 23 ms, with no click.
 
 ### Presets
 
-52 slots. Load them with the footswitches, the preset list, Program Change 0 to 51, or CC 118 / 119. Save with a long
+52 slots. Load them with the footswitches, the preset list, Program Change 0 to 51, or a switch on NEXT or PREV in the scene playing. Save with a long
 PUSH. Rename them in the web editor. A sound saved into another slot takes its scenes (their sounds, names and switches)
 and its boost along; a slot cleared back to its starting sound loses them.
 
@@ -481,8 +481,9 @@ Like Helix's snapshots: four scenes a preset, and since beta 56 each one is a **
 model and its five settings. One preset can hold a clean Fender, a jazz amp with another EQ, a high-gain lead and an
 acoustic sound with the amp off, one per scene.
 
-- **Recall:** hold the Chocolate's A, B, C or D for 0.6 s (scenes 1 to 4, in every preset); CC 65 to 68 (any value) from
-  any controller; the footswitches in SCENES' view; or the knob and PUSH there.
+- **Recall:** a long press of the Chocolate's A, B, C or D (scenes 1 to 4, in every preset: the Chocolate tells a long press
+  itself and sends CC 51 to 54 for it, [6.3](#63-each-scenes-switches)); the footswitches in SCENES' view; or the knob and
+  PUSH there.
 - **What you hear at a change:** a setting that differs, or a block that goes on or off, glides (as by hand). Another model
   for a block, a NAM profile or the amp switched on or off sounds like a preset change (a short gap while it loads).
 - **What a scene keeps:** the scene playing keeps what you change while it plays: go to another scene and back, it is as
@@ -498,6 +499,10 @@ acoustic sound with the amp off, one per scene.
   made from.
 - **The footswitches in SCENES' view:** SETTINGS' **SCENE FOOTSW**: **SCENES** (the default) or **PRESETS**. In a preset
   with no scene yet they step the presets: make the first with the knob and PUSH (or in the web editor).
+- **SCENES' view, for playing live** (beta 60): the preset's number and name in one row (EDITED at the right, else the amp
+  playing); under it, small, what a press of A, B, C and D does in the scene playing, each in its block's colour while the
+  block is on (the boost red while on, the scene playing amber), and the expression pedal's job (or `NO NUMBER` while EXP CC
+  is OFF); then the four scenes, each with the button whose long press recalls it (`LONG A`).
 - **Tone and input:** each scene can have a guitar tone of its own (the web editor's scenes grid, TONE: **Preset**, or one
   of the nine), over the preset's GTR TONE, and an INPUT step over the preset's INPUT (INPUT: **Patch**, or -6, -3, +3, +6,
   +9, +12, +15 dB; or the input check while the scene plays). SAVE keeps them with the scene.
@@ -529,8 +534,8 @@ seconds the pedal finds it, links and listens to it, with no phone in between. N
 
 - The Chocolate must be in a MIDI mode, the kind in which a phone lists it as "FootCtrl Bluetooth". In CubeSuite's
   "Manufacturer" mode (`CU` on its display) it is a keyboard, not a MIDI device, and the pedal skips it.
-- Its switches do what they send: Program Change loads presets. Its four buttons A to D on Control Change are the
-  pedal's own: set the Chocolate as below, and the pedal knows them ([6.3](#63-each-scenes-switches)).
+- Program Change loads presets. Of its Control Changes the pedal reads only what SETTINGS names: its buttons A to D, their
+  long presses and the expression pedal ([6.3](#63-each-scenes-switches)); any other number does nothing (beta 60).
 - The first Chocolate the pedal links after power-on is the only one it takes until the next power-off (another player's
   Chocolate on stage is never taken).
 - A Chocolate connected to a phone's app does not advertise, so the pedal cannot find it: close the app.
@@ -554,14 +559,19 @@ confirmed on a pedal. Details: [BT-AUDIO-TEST.md](BT-AUDIO-TEST.md), "Test build
 
 Since beta 56 nothing is learned on the pedal any more: each scene says what each switch does, and SWITCHES' view shows it.
 
-**Set the Chocolate once** (CubeSuite, its official app): mode 4 (Advanced Custom Mode 1), each of A, B, C, D on
-**Press-Release**, Control Change 1, 2, 3 and 4, value 127 on press and 0 on release. The pedal then tells a tap from a
-hold. Other numbers work too: SETTINGS' **CHOC A** to **CHOC D** (turn the knob, or press the button and hold FX on the row:
-it takes the number it heard). The expression pedal is CC 117 (SETTINGS' **EXP CC**, with **EXP HEEL** and **EXP TOE** for
-what it sends at each end, taken the same way).
+**Set the Chocolate once** (CubeSuite, its official app): each of A, B, C, D with a **short press** on Control Change 1, 2,
+3 and 4 and a **long press** on Control Change 51, 52, 53 and 54, value 127. The Chocolate tells a short press from a long
+one itself; the pedal times nothing (beta 60). Other numbers work too: SETTINGS' **CHOC A** to **CHOC D** (the short presses)
+and **LONG A** to **LONG D** (the long ones): turn the knob, or press the button and hold FX on the row, and it takes the
+number it heard. A button that sends 127 and 0 at alternate presses: SETTINGS' **SWITCH** on **LATCH** (every message is a
+press).
 
-**In every preset**, A, B, C or D **held 0.6 s** recalls scene 1, 2, 3 or 4. A **tap** does the button's job in the scene
-playing, when you let go.
+The expression pedal has **no number** until you give it one (SETTINGS' **EXP CC**, OFF by default; **EXP HEEL** and
+**EXP TOE** for what it sends at each end, taken the same way). Nothing else is read from a controller: no number is the
+pedal's own any more ([6.5](#65-the-pedals-own-midi-numbers)).
+
+**In every preset**, a **long press** of A, B, C or D recalls scene 1, 2, 3 or 4. A **press** does the button's job in the
+scene playing, at once. HOLD (a block while held) needs a button that sends 127 when pressed and 0 when let go.
 
 **SWITCHES' view** (PLAY VIEW SWITCHES, or both footswitches to STOMP) shows six tiles, FOOT L, FOOT R and A to D, each with
 its job: a block lit in its colour while on, with its model under it; a scene lit while it plays; TAP with the tempo; the
@@ -612,24 +622,21 @@ Whatever turns the effect on and off changes the pedal's job: its button, a swit
 
 ### 6.5 The pedal's own MIDI numbers
 
-From any controller, over Bluetooth or USB, on SETTINGS' CHANNEL (OMNI by default):
+Since beta 60 the pedal has **none** a controller can use: a Control Change number does something only when SETTINGS names
+it. From any controller, over Bluetooth or USB, on SETTINGS' CHANNEL (OMNI by default):
 
 | Message | Does |
 | --- | --- |
 | Program Change 0 to 51 | load preset 1 to 52 |
-| CC 7 | MASTER volume |
-| CC 8 to 19 | flip a block on or off (SETTINGS' SWITCH: MOMENT or LATCH) |
-| CC 20 to 31 | a block on (64 and up) or off |
-| CC 52 to 63 | a block's model |
-| each setting's own number | that setting, 0 to 127 as 0 to 100 (the table: [MIDI.md](MIDI.md)); not GT's GTR TONE + PICKUP and INPUT: CC 36 and 37 do nothing |
-| CC 64 (64 and up) | a SYN PAD catches the chord |
-| CC 65 to 68 (any value) | recall scene 1 to 4 |
-| CC 116 (64 and up) | a tap of the tempo ([Tempo and note values](#tempo-and-note-values)) |
-| CC 117 | the expression pedal: a WHAMMY when on, else a WAH or AUTO WAH when on (a WAH with AUTO OFF: a move brings it in), else the volume |
-| CC 118 / 119 (64 and up) | next / previous preset |
+| CHOC A to CHOC D (CC 1 to 4 at first) | a press: the button's job in the scene playing ([6.3](#63-each-scenes-switches)) |
+| LONG A to LONG D (CC 51 to 54 at first) | a long press, as the Chocolate sends it: scene 1 to 4 |
+| EXP CC (OFF at first) | the expression pedal: the scene's job; AUTO, a WHAMMY when on, else a WAH or AUTO WAH when on, else the volume |
+| any other number | nothing (the MIDI page and the web editor still show it, to take it on a row) |
 
-With SETTINGS' SEND on, the pedal sends Program Change and Control Change for what you do on it (a note value as 127). With
-CLOCK > TEMPO on, a computer's MIDI clock sets the tempo, and Start the beat.
+Tap tempo, next and previous preset, a scene, a block's flip and the boost are jobs of the switches in each scene.
+
+With SETTINGS' SEND on, the pedal sends Program Change and Control Change for what you do on it (the numbers in
+[MIDI.md](MIDI.md); a note value as 127). With CLOCK > TEMPO on, a computer's MIDI clock sets the tempo, and Start the beat.
 
 ## 7. Bluetooth
 
@@ -757,12 +764,13 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 10 for this fir
 | CHANNEL | OMNI, 1 to 16 | OMNI | the MIDI channel the pedal listens and sends on |
 | SEND | ON, OFF | ON | the pedal sends Program and Control Change for what you do on it |
 | CLOCK > TEMPO | ON, OFF | OFF | a computer's MIDI clock sets the tempo, which note values follow (beta 54 and before: CLOCK > DELAY, the delay's time) |
-| SWITCH | MOMENT, LATCH | MOMENT | how CC 8 to 19 flip a block: MOMENT for a switch that sends 127 then 0 when let go, LATCH for one that sends one message a press |
+| SWITCH | MOMENT, LATCH | MOMENT | how the Chocolate's buttons count: MOMENT, 64 and up is a press (127 then 0 when let go); LATCH, every message is a press (a button that alternates 127 and 0) |
 | PLAY VIEW | CHAIN, SWITCHES, SCENES | CHAIN | PLAY's view, and so the footswitches' mode (also: hold CAB, or both footswitches) |
 | SCENE FOOTSW | SCENES, PRESETS | SCENES | what the footswitches do in SCENES' view |
 | VOL PEDAL | AT INPUT, BEFORE DLY | AT INPUT | where the expression pedal's volume acts |
-| CHOC A to CHOC D | OFF, CC 0 to CC 125 | CC 1 to CC 4 | the Chocolate's buttons: held 0.6 s, scenes 1 to 4; a tap, the scene's job. Hold FX on the row to take the number just heard |
-| EXP CC | OFF, CC 0 to CC 125 | CC 117 | the expression pedal's number (its job: the scene's) |
+| CHOC A to CHOC D | OFF, CC 0 to CC 125 | CC 1 to CC 4 | the Chocolate's buttons, a press: the scene's job, at once. Hold FX on the row to take the number just heard |
+| LONG A to LONG D | OFF, CC 0 to CC 125 | CC 51 to CC 54 | the same buttons' long presses, as the Chocolate sends them: scenes 1 to 4 in every preset |
+| EXP CC | OFF, CC 0 to CC 125 | OFF | the expression pedal's number (its job: the scene's); none until it is set |
 | EXP HEEL, EXP TOE | 0 to 127 | 0, 127 | what the pedal sends at its heel and at its toe; hold FX on the row with the pedal there to take it |
 | BOOST SWITCH | NONE, FOOT L, FOOT R, CHOC A to CHOC D | NONE | the switch that turns the boost on and off, in every preset and scene |
 | BOOST STAYS | OFF, ON | OFF | ON: the boost stays as it is from one preset to the next; OFF: a preset starts without it |

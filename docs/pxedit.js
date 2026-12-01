@@ -168,6 +168,8 @@ export class Editor {
       try {
         const r = new Reader(await this.request(C.INFO, [], 600));
         const info = { proto: r.b(), version: r.s(), identity: r.s(), nblk: r.b(), npar: r.b(), nslot: r.b(), nameMax: r.b(), port: input.name };
+        // (protocol 12, ettorebox beta 60: the catalogue's fingerprint, which the kept catalogue is filed under)
+        if (r.i + 3 <= r.a.length) info.cat = (r.b() | r.b() << 7 | r.b() << 14).toString(36);
         if (info.proto >= 1) { this.info = info; return info; }
       } catch (_) { }
       input.onmidimessage = null;
@@ -190,7 +192,8 @@ export class Editor {
   // short (a phone's Bluetooth link that stopped answering) keeps the types it read, in the page and in the browser under
   // "-part", and the next connect goes on from there instead of starting over (ettorebox beta 55)
   async catalog(progress = () => {}) {
-    const key = `openpocket-cat-${this.info.identity}-${this.info.version}`, partKey = `${key}-part`, nblk = this.info.nblk;
+    // (protocol 12: under the catalogue's fingerprint too: beta 59's builds all said "v42 FX14", and a phone kept an older one)
+    const key = `openpocket-cat-${this.info.identity}-${this.info.version}${this.info.cat ? `-${this.info.cat}` : ""}`, partKey = `${key}-part`, nblk = this.info.nblk;
     const whole = (c) => !!c && !c.part && Array.isArray(c.blocks) && c.blocks.length === nblk;
     const begun = (c) => !!c && c.part === true && Array.isArray(c.blocks) && c.blocks.length <= nblk &&
       c.blocks.every((x) => x && typeof x.label === "string" && Array.isArray(x.types));
@@ -256,7 +259,12 @@ export class Editor {
     }
     this.cat = { blocks };
     catMem.set(key, this.cat);
-    try { localStorage.setItem(key, JSON.stringify(this.cat)); localStorage.removeItem(partKey); } catch (_) { }
+    try {
+      // (the same pedal's older catalogues go: a phone's browser keeps little)
+      const mine = `openpocket-cat-${this.info.identity}-`;
+      for (const k of Object.keys(localStorage)) if (k.startsWith(mine) && k !== key) localStorage.removeItem(k);
+      localStorage.setItem(key, JSON.stringify(this.cat));
+    } catch (_) { }
     if (this.hasNam) await this.namTexts();
     if (this.hasIr) await this.irTexts();
     return this.cat;
@@ -501,6 +509,9 @@ export class Editor {
   get hasScenes() { return !!(this.info && this.info.proto >= 6); }
   // protocol 10 (ettorebox beta 56): each scene a whole sound and its own switches; GLOBALS, PATH, the boost; nothing learned
   get hasScenes10() { return !!(this.info && this.info.proto >= 10); }
+  // protocol 12 (ettorebox beta 60): the Chocolate tells its long presses itself (GLOBALS' long numbers, scene 1-4); the pedal
+  // reads only A-D, their long presses and the expression pedal from a controller, no number of its own
+  get hasLong() { return !!(this.info && this.info.proto >= 12); }
   // protocol 11 (ettorebox beta 59): a scene's name of up to 8 characters (3 before)
   get sceneNameMax() { return this.info && this.info.proto >= 11 ? 8 : 3; }
   _sc(r) {
@@ -553,7 +564,10 @@ export class Editor {
     const q = new Reader(r), rc = q.b(), off = (v) => (v === 127 ? null : v);
     const choc = [q.b(), q.b(), q.b(), q.b()].map(off), expCc = off(q.b()), expHeel = q.b(), expToe = q.b(), boostSw = q.b(), flags = q.b();
     const start = [q.b(), q.b(), q.b(), q.b()].map(off), boost = []; for (let i = 0; i < 52; i++) boost.push(q.b());
-    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn: !!q.b() };
+    const boostOn = !!q.b();
+    // (protocol 12: the Chocolate's long presses, the numbers it sends for them; null where a pedal before it has none)
+    const long = q.i + 4 <= q.a.length ? [q.b(), q.b(), q.b(), q.b()].map(off) : null;
+    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn, long };
   }
   async globals() { return this._globals(await this.request(C.GLOBALS)); }
   async boost(on) { return this._globals(await this.request(C.GLOBALS, [on ? 1 : 0])); }   // (the boost alone, nothing written)
@@ -561,7 +575,7 @@ export class Editor {
     const v = (x) => (x === null || x === undefined ? 127 : x & 127);
     const raw = g.boostRaw ? [...g.boostRaw] : g.boostDb.map((d) => (d === 6 ? 0 : 1 + d));
     return this._globals(await this.request(C.GLOBALS, [...g.choc.map(v), v(g.expCc), g.expHeel & 127, g.expToe & 127, g.boostSw & 127,
-      g.boostStays ? 1 : 0, ...g.start.map(v), ...raw.map((b) => b & 127), g.boostOn ? 1 : 0], 4000));
+      g.boostStays ? 1 : 0, ...g.start.map(v), ...raw.map((b) => b & 127), g.boostOn ? 1 : 0, ...(this.hasLong && g.long ? g.long.map(v) : [])], 4000));
   }
   // protocol 10: the playing preset's parallel section, Helix's path B: split and merge (columns of the order, the merge one past
   // the last; null none), the blocks on path B, the two paths' levels (0 off, 1..37: -30..+6 dB, 31: 0 dB). A change until SAVE

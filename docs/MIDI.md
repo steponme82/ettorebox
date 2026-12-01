@@ -8,6 +8,13 @@ checklist for the first test is [MIDI-TEST.md](MIDI-TEST.md).
 as a separate test package (OpenPocket v37 MIDI TEST), not in the normal installer. **Bluetooth MIDI is only in the separate
 Bluetooth test image** ([BLE-TEST.md](BLE-TEST.md)).
 
+**Ettorebox (the Bluetooth image) since beta 60:** the pedal reads **none** of the Control Change numbers below from a
+controller. It reads only the numbers SETTINGS names: the Chocolate's A to D (CHOC A to CHOC D, CC 1 to 4 at first: a press,
+the button's job in the scene playing, at once), their long presses (LONG A to LONG D, CC 51 to 54 at first: the Chocolate
+tells a long press itself; scenes 1 to 4) and the expression pedal (EXP CC, OFF at first); Program Change and the clock as
+below. Every other message is only shown (the MIDI page, the web editor's monitor). With SEND on it still sends the numbers
+below for what you change on it. [MANUAL.md](MANUAL.md), "6. Controllers".
+
 ## What the pedal does
 
 **Receives** (USB, from the host):
@@ -105,11 +112,13 @@ for them.
 Since beta 56 the Bluetooth image learns no controls: the sections below, from "Learned on the pedal" to "PLAY VIEW", tell
 how test builds 40 to beta 55 worked. In their place each scene of a preset says what each switch does (MANUAL.md, 6.3):
 
-- **The Chocolate's A to D** send CC 1 to 4 by default (the Chocolate in its mode 4, Press-Release: 127 when pressed, 0 when
-  let go); SETTINGS' CHOC A to CHOC D, or the editor's MIDI section, Controller, change the numbers (OFF: none). Held 0.6 s,
-  A to D recall scenes 1 to 4 in every preset; a tap does its job in the scene playing when it is let go: nothing, a block
-  on and off, a block's two models in turn, a scene, TAP, the next or the previous preset.
-- **The expression pedal** sends CC 117 by default (SETTINGS' EXP CC, with EXP HEEL and EXP TOE for its travel). In each
+- **The Chocolate's A to D** send CC 1 to 4 by default; SETTINGS' CHOC A to CHOC D, or the editor's MIDI section, Controller,
+  change the numbers (OFF: none). A press does its job in the scene playing, at once (beta 60; before, when it was let go):
+  nothing, a block on and off, a block's two models in turn, a scene, TAP, the next or the previous preset, HOLD.
+- **Their long presses** (beta 60): the Chocolate tells a long press from a short one itself and sends its own numbers for
+  it, CC 51 to 54 by default (SETTINGS' LONG A to LONG D); they recall scenes 1 to 4 in every preset. Until beta 59 the pedal
+  timed a hold of A to D itself (0.6 s, the Chocolate in its mode 4, Press-Release).
+- **The expression pedal** has no number until SETTINGS' EXP CC is set (beta 60; CC 117 before), with EXP HEEL and EXP TOE for its travel. In each
   scene it is the pedal's own (as CC 117 always was: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else the
   volume), nothing, or a block's setting from heel to toe, with the volume while that block is off (two jobs).
 - **The pedal's FOOT L and FOOT R** do their scene's job in PLAY's SWITCHES view.

@@ -151,10 +151,14 @@ function fromPedalIn(x) {
 // (protocol 10) what a controller's message does on the pedal: the Chocolate's A to D (held: a scene; a tap: the scene's job),
 // the expression pedal (the scene's job), else the pedal's own numbers
 function sceneMeaning(m) {
-  const i = g6 ? g6.choc.indexOf(m.cc) : -1;
-  if (i >= 0) return `the Chocolate's ${"ABCD"[i]}: held 0.6 s, scene ${i + 1}; a tap, ${g6.boostSw === 3 + i ? "the boost" : "this scene's job (the scenes' Switches)"}`;
+  const i = g6 ? g6.choc.indexOf(m.cc) : -1, twelve = !!(app.ed && app.ed.hasLong);
+  const job = (n) => (g6.boostSw === 3 + n ? "the boost" : "this scene's job (the scenes' Switches)");
+  if (i >= 0) return twelve ? `the Chocolate's ${"ABCD"[i]}: ${job(i)}` : `the Chocolate's ${"ABCD"[i]}: held 0.6 s, scene ${i + 1}; a tap, ${job(i)}`;
+  const l = twelve && g6 && g6.long ? g6.long.indexOf(m.cc) : -1;
+  if (l >= 0) return `the Chocolate's ${"ABCD"[l]}, long press: scene ${l + 1}`;
   if (g6 && m.cc === g6.expCc) return "the expression pedal: this scene's job (the scenes' Switches)";
-  return pedalMeaning(m);
+  // (protocol 12, ettorebox beta 60: the pedal answers no number of its own from a controller)
+  return twelve ? "not read: the pedal reads the Chocolate's A to D, their long presses and the expression pedal (Settings below)" : pedalMeaning(m);
 }
 function startCatch(m) {
   const tgt = learning, d = pedalDst(tgt);
@@ -403,12 +407,15 @@ function renderConn() {
 
 // ---- the map ----
 const learnedFor = (tgt) => cfg.mappings.filter((m) => sameTgt(m.tgt, tgt) && (m.slot === null || m.slot === app.st.slot));
+// (protocol 12, ettorebox beta 60) the pedal has no numbers of its own: the table's controls start empty, and show only what
+// this page learned
+const ownNumbers = () => !(app.ed && app.ed.hasLong);
 function cell(tgt, title, cc, extra) {
   const key = `${tgt.kind}:${tgt.b}:${tgt.k ?? 0}`, on_ = learning && sameTgt(learning, tgt), got = learnedFor(tgt);
   return h("button", { type: "button", class: `cc-cell${on_ ? " learning" : ""}${got.length ? " has" : ""}`, "data-t": key, "aria-pressed": on_ ? "true" : "false",
     title: on_ ? "Waiting for a control. Click again to stop." : `Click, then ${pedalLearns() ? "press a switch of the footswitch linked to the pedal, or " : ""}move a control on your controller: it will drive ${tgtName(tgt)}.`, onclick: () => startLearn(tgt) },
     h("span", { class: "cc-n", text: title }),
-    h("span", { class: "cc-c", text: on_ ? "Move a control…" : `CC ${cc}${extra ? ` · ${extra}` : ""}` }),
+    h("span", { class: "cc-c", text: on_ ? "Move a control…" : ownNumbers() ? `CC ${cc}${extra ? ` · ${extra}` : ""}` : got.length ? "" : "—" }),
     got.map((m) => h("span", { class: "cc-l", text: `← ${srcName(m.src)}` })));
 }
 function renderMap() {
@@ -450,8 +457,9 @@ function renderMap() {
         // (test build 53, protocol 8: the GT block's GTR TONE + PICKUP and INPUT are set on the pedal or here, by no controller)
         const setUp = T.params[k] && B.label === "GT" && k >= 3 && !!(app.ed && app.ed.hasInputPerPreset);
         return h("td", {}, T.params[k] && !setUp ? cell({ kind: "param", b, k }, T.params[k].name, ccParam(b, k))
-          : h("span", { class: "cc-cell none", title: setUp ? `${T.params[k].name}: set on the pedal or in the Sound section, never by a controller (CC ${ccParam(b, k)} does nothing).`
-            : `${T.name} has no setting ${k + 1}: the pedal stores CC ${ccParam(b, k)} and ignores it.` }, h("span", { class: "cc-n", text: "–" }), h("span", { class: "cc-c", text: `CC ${ccParam(b, k)}` })));
+          : h("span", { class: "cc-cell none", title: !ownNumbers() ? (setUp ? `${T.params[k].name}: set on the pedal or in the Sound section, never by a controller.` : `${T.name} has no setting ${k + 1}.`)
+            : setUp ? `${T.params[k].name}: set on the pedal or in the Sound section, never by a controller (CC ${ccParam(b, k)} does nothing).`
+            : `${T.name} has no setting ${k + 1}: the pedal stores CC ${ccParam(b, k)} and ignores it.` }, h("span", { class: "cc-n", text: "–" }), h("span", { class: "cc-c", text: ownNumbers() ? `CC ${ccParam(b, k)}` : "" })));
       }));
   });
   const learned = cfg.mappings;
@@ -511,10 +519,12 @@ function renderMap10(el, { learnbar, learnstate, ccTable, learnedEl }) {
     h("div", { class: "set-c" }, ctls), note && h("p", { class: "set-n", text: note }));
   const grp = (title, rows) => h("section", { class: "set-grp" }, h("h3", { text: title }), rows);
   const more = h("details", { class: "cc-more", open: ccOpen, ontoggle: () => { ccOpen = more.open; } },
-    h("summary", { text: "The pedal's CC numbers, and a controller on this computer" }),
-    h("p", { class: "dim small", text: "A DAW or a controller on the pedal's USB port uses these numbers, fixed in the firmware; the names are this preset's. A controller plugged into this computer: click a control, then move a knob or press a switch on it; this page passes it on while it is open." }),
+    h("summary", { text: ownNumbers() ? "The pedal's CC numbers, and a controller on this computer" : "A controller on this computer" }),
+    h("p", { class: "dim small", text: app.ed && app.ed.hasLong
+      ? "Every control starts empty. A controller plugged into this computer: click a control, then move a knob or press a switch on it; this page passes it on while it is open. The pedal itself reads only the Chocolate's A to D, their long presses and the expression pedal, set above (with SEND on, it tells a computer what changes with the numbers in the MIDI reference)."
+      : "A DAW or a controller on the pedal's USB port uses these numbers, fixed in the firmware; the names are this preset's. A controller plugged into this computer: click a control, then move a knob or press a switch on it; this page passes it on while it is open." }),
     learnbar, learnstate, ccTable,
-    h("p", { class: "dim small", text: "CC 7 is the MASTER volume, CC 69 the boost. A setting is 0 to 127 for 0 to 100; a switch is on from 64." }),
+    h("p", { class: "dim small", text: app.ed && app.ed.hasLong ? "A setting is 0 to 127 for 0 to 100; a switch is on from 64." : "CC 7 is the MASTER volume, CC 69 the boost. A setting is 0 to 127 for 0 to 100; a switch is on from 64." }),
     h("h3", { text: "Learned by this page" }), learnedEl);
   el.append(
     h("div", { class: "card-head" }, h("h2", { id: "midimap-h", text: "Settings" })),
@@ -529,7 +539,8 @@ function renderMap10(el, { learnbar, learnstate, ccTable, learnedEl }) {
       row("Tails", [h("label", { class: "tick" }, c.tl, " Ring out")], "The delay and the reverb ring out when they go off, and across a preset change."),
       c.volat && row("Volume pedal", [c.volat], "Where the expression pedal's volume acts.")]),
     pmap && grp("Footswitches and screen", [
-      row("Flip numbers, CC 8 to 19", [c.sw]),
+      row(app.ed && app.ed.hasLong ? "Buttons" : "Flip numbers, CC 8 to 19", [c.sw],
+        app.ed && app.ed.hasLong ? "Each message a press: for buttons that alternate 127 and 0 (the Chocolate's A to D and their long presses)." : null),
       c.view && row("Play view", [c.view], "On the pedal, hold CAB to turn it round."),
       c.scfeet && row("Footswitches in the scenes view", [c.scfeet])]),
     pmap && c.us && grp("USB audio", [
@@ -543,7 +554,7 @@ function renderMap10(el, { learnbar, learnstate, ccTable, learnedEl }) {
 // the pedal's settings (MAP's): their controls, laid out by renderPmap (protocols 5 to 9) or renderMap10 (protocol 10)
 function pmapControls() {
   const c = {};
-  const sw = c.sw = h("select", { id: "pmapeach", "aria-label": "How the flip numbers 8 to 19 act", onchange: () => savePmap(pmap.entries, sw.value === "1") },
+  const sw = c.sw = h("select", { id: "pmapeach", "aria-label": app.ed && app.ed.hasLong ? "How the buttons' messages count" : "How the flip numbers 8 to 19 act", onchange: () => savePmap(pmap.entries, sw.value === "1") },
     h("option", { value: "0", text: "when the switch is let go (it sends 127, then 0)" }),
     h("option", { value: "1", text: "at each message (it alternates 127 and 0)" }));
   sw.value = pmap.each ? "1" : "0";
@@ -702,17 +713,23 @@ function controllerRows10(row) {
   const db = h("select", { id: "g6boostdb", "aria-label": "This preset's boost", onchange: () => { const d = [...g6.boostDb]; d[slot] = +db.value; saveGlobals({ boostDb: d, boostRaw: null }); } },
     Array.from({ length: 13 }, (_, i) => h("option", { value: String(i), text: `+${i} dB` })));
   db.value = String(g6.boostDb[slot]);
+  const twelve = !!(app.ed && app.ed.hasLong && g6.long);   // (protocol 12, ettorebox beta 60: the long presses' own numbers)
   return [
     row("Chocolate A to D", LET.map((l, i) => h("label", { class: "set-lab" }, h("span", { text: l }),
       ccSelect(`g6choc${l}`, `The Chocolate's ${l} sends`, g6.choc[i], (v) => { const c = [...g6.choc]; c[i] = v; saveGlobals({ choc: c }); }))),
-      "Held 0.6 s: scenes 1 to 4, in every preset; a tap does the scene's job. The Chocolate in its mode 4, Press-Release: 127 pressed, 0 let go."),
+      twelve ? "A press does the scene's job at once (its Switches, with the scenes). The numbers the Chocolate sends for a short press."
+        : "Held 0.6 s: scenes 1 to 4, in every preset; a tap does the scene's job. The Chocolate in its mode 4, Press-Release: 127 pressed, 0 let go."),
+    twelve && row("Long presses", LET.map((l, i) => h("label", { class: "set-lab" }, h("span", { text: l }),
+      ccSelect(`g6long${l}`, `The Chocolate's ${l} sends for a long press`, g6.long[i], (v) => { const c = [...g6.long]; c[i] = v; saveGlobals({ long: c }); }))),
+      "Scenes 1 to 4, in every preset. The Chocolate tells a long press itself: set it to send these numbers for one."),
     row("Expression pedal", [ccSelect("g6expcc", "The expression pedal sends", g6.expCc, (v) => saveGlobals({ expCc: v })),
       h("label", { class: "set-lab" }, h("span", { text: "heel" }), num("g6expheel", "What the pedal sends at its heel", g6.expHeel, (v) => saveGlobals({ expHeel: v }))),
       h("label", { class: "set-lab" }, h("span", { text: "toe" }), num("g6exptoe", "What the pedal sends at its toe", g6.expToe, (v) => saveGlobals({ expToe: v })))],
-      "What it does is each scene's own."),
+      twelve && g6.expCc === null ? "Off: the pedal reads none until its number is set. What it does is each scene's own." : "What it does is each scene's own."),
     row("Boost", [bsw, h("label", { class: "tick" }, keep, " Stays across presets"),
       h("label", { class: "set-lab" }, h("span", { text: "this preset" }), db)],
-      "The chain's last fader pushed up; the pedal's screen turns dark red while it is on. CC 69 too."),
+      twelve ? "The chain's last fader pushed up; the pedal's screen turns dark red while it is on."
+        : "The chain's last fader pushed up; the pedal's screen turns dark red while it is on. CC 69 too."),
   ];
 }
 
