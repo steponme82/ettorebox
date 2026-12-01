@@ -44,9 +44,10 @@ static int ntypes_old(int b)                           /* the models both builds
     while (n > 0 && (!strcmp(px_type_name(b, n - 1), "LOW OCTAVE") || !strcmp(px_type_name(b, n - 1), "PAD") ||
                      !strcmp(px_type_name(b, n - 1), "TREBLE BOOST") || !strcmp(px_type_name(b, n - 1), "TAPE FLUTE") ||
                      !strcmp(px_type_name(b, n - 1), "WAH") || !strcmp(px_type_name(b, n - 1), "RHODES") ||
-                     !strcmp(px_type_name(b, n - 1), "12-STRING") || !strcmp(px_type_name(b, n - 1), "ACOUSTIC"))) n--;   /* (beta 58:
-                                                        * RHODES; beta 59: PITCH's 12-STRING and SYN's new ACOUSTIC, last in
-                                                        * their lists: the release's own of those names are not last) */
+                     !strcmp(px_type_name(b, n - 1), "12-STRING") || !strcmp(px_type_name(b, n - 1), "ACOUSTIC") ||
+                     !strcmp(px_type_name(b, n - 1), "80S RACK"))) n--;   /* (beta 58: RHODES; beta 59: PITCH's 12-STRING, SYN's
+                                                        * new ACOUSTIC and MOD's 80S RACK, last in their lists: the release's own
+                                                        * of the first two names are not last) */
     return n;
 }
 /* test build 44: the Bluetooth image changes these on purpose (engine/px_dsp.c; tests/engine/synfix.c): SHIMMER's octave voice

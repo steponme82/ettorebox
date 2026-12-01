@@ -197,12 +197,12 @@ PY
   # ettorebox beta 58: without a NAM amp the second core runs the whole chain on a 2,816-byte stack its usual path fills to
   # about 1,600 (the log's c1 line, K); RHODES' first image kept 868 bytes of arrays there in rh_look and crashed both cores at
   # the first pick. A frame over 256 bytes in one of RHODES' functions fails the build (this check can). Beta 59: and in
-  # 12-STRING's shifter (tw_voice)
+  # 12-STRING's shifter (tw_voice), ACOUSTIC's block (ac_run, ac_load) and 80S RACK's sample (rk_run)
   if [ -n "$OP_BT" ] && [ -s "$O/listings/px_dsp.s" ]; then
-    awk '/^[A-Za-z_][A-Za-z0-9_]*:/ {f = $1 ~ /^(syn_rhodes|rh_block|rh_look|rh_out|tw_voice|ac_run|ac_load):$/ ? $1 : ""; next}
+    awk '/^[A-Za-z_][A-Za-z0-9_]*:/ {f = $1 ~ /^(syn_rhodes|rh_block|rh_look|rh_out|tw_voice|ac_run|ac_load|rk_run):$/ ? $1 : ""; next}
          f != "" && /sp \+= -[0-9]+/ {n = $0; sub(/.*sp \+= -/, "", n); n += 0; print "stack frame " f " " n " bytes";
                                        if (n > 256) bad = 1; f = ""}
-         END {exit bad}' "$O/listings/px_dsp.s" || { echo "a RHODES, 12-STRING or ACOUSTIC function's frame is over 256 bytes: the second core's stack (engine/px_dsp.c)"; exit 1; }
+         END {exit bad}' "$O/listings/px_dsp.s" || { echo "a RHODES, 12-STRING, ACOUSTIC or 80S RACK function's frame is over 256 bytes: the second core's stack (engine/px_dsp.c)"; exit 1; }
   fi
   for b in btctrler/lmp.c btstack/a2dp_media_codec.c btstack/a2dp_sink.c; do
     $CC -Os -S -x ir "$HERE/../third_party/jieli-bt/$b.bc" -o "$O/listings/$(basename "$b").s" 2>/dev/null || true

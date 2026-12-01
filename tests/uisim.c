@@ -512,6 +512,16 @@ static int pad_gestures(const char *d)
             if (PRESET.type[PX_B_SYN] == PX_SYN_ACOU) seen++;
         }
         CHECK(!left && seen == 2, "SYN's model row: ACOUSTIC twice in two turns round, never PWM SYNTH, TAPE FLUTE, SYN's 12-STRING or OLD ACOUSTIC");
+        {   /* and MOD's 80S RACK: five settings, COMP 0 OFF */
+            const uint8_t t2 = PRESET.type[PX_B_MOD];
+            char t[12];
+            PRESET.type[PX_B_MOD] = PX_MOD_RACK; { static const uint8_t K[5] = {50, 60, 70, 40, 0}; memcpy(PRESET.p[PX_B_MOD], K, 5); }
+            ui_blk = PX_B_MOD; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_mod_80s_rack");
+            px_param_text(PX_B_MOD, PX_MOD_RACK, 4, 0, t);
+            CHECK(ui_nitems() == 7 && !strcmp(px_type_name(PX_B_MOD, PX_MOD_RACK), "80S RACK") && !strcmp(t, "OFF"),
+                  "MOD's 80S RACK: MODEL, ON and five settings, COMP 0 OFF");
+            PRESET.type[PX_B_MOD] = t2;
+        }
         ui_mode = M_BLOCK;
         PRESET.type[PX_B_SYN] = t0; PRESET.type[PX_B_PITCH] = t1;
     }

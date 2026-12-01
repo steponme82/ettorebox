@@ -614,10 +614,17 @@ static const char *const PN_RD[] = {"RATE", "DEPTH"};
 static const char *const PN_BTR[] = {"RATE", "DEPTH", "SHAPE"};
 static const char *const PN_HTR[] = {"RATE", "DEPTH", "TONE"};
 static const char *const PN_ROT[] = {"SPEED", "DEPTH", "BALANCE"};
+#if PX_OWN_FX   /* ettorebox beta 59: 80S RACK, Michael Landau's rack in one block (rc_mod) */
+static const char *const PN_RACK[] = {"RATE", "DEPTH", "CHORUS", "DETUNE", "COMP"};
+#endif
 static const tdef T_MOD[PX_MOD_COUNT] = {
     {"CE CHORUS", 3, PN_RDM}, {"DIMENSION", 2, PN_DIM}, {"FLANGER", 5, PN_FLG}, {"PHASE 90", 2, PN_P90},
     {"SMALL STONE", 3, PN_STN}, {"UNI-VIBE", 3, PN_UVB}, {"OPTO TREMOLO", 2, PN_RD}, {"BIAS TREMOLO", 3, PN_BTR},
-    {"HARMONIC TREM", 3, PN_HTR}, {"ROTARY", 3, PN_ROT}, {"VIBRATO", 2, PN_RD}};
+    {"HARMONIC TREM", 3, PN_HTR}, {"ROTARY", 3, PN_ROT}, {"VIBRATO", 2, PN_RD}
+#if PX_OWN_FX
+    , {"80S RACK", 5, PN_RACK}
+#endif
+};
 
 /* =============================================================== delay ===== */
 static const char *const PN_DT[] = {"TIME", "FDBK", "MIX", "TONE"};
@@ -1042,6 +1049,9 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
     case PX_B_MOD:
         if (t == PX_MOD_DIMENSION && k == 0) { put_int(buf, 1 + (int)(x * 3.99f), 0); return 1; }
         if (t == PX_MOD_ROTARY && k == 0) { put_str(buf, v < 50 ? "SLOW" : "FAST"); return 1; }
+#if PX_OWN_FX
+        if (t == PX_MOD_RACK && k == 4 && v <= 0) { put_str(buf, "OFF"); return 1; }   /* (beta 59: no compressor) */
+#endif
         break;
     case PX_B_SYN:
         if ((t == PX_SYN_STRINGS || t == PX_SYN_CHOIR) && k == 0) { put_int(buf, (int)(syn_att_ms(x) + 0.5f), 0); return 1; }
@@ -2466,6 +2476,39 @@ static void rc_mod(px_engine *e)
         e->mod_depth = f01(q[1]); e->rot_bal = f01(q[2]);
         bq_lowpass(&e->mod_lp, sr, 800.0f, 0.7f);
         break;
+#if PX_OWN_FX
+    case PX_MOD_RACK: {
+        /* ettorebox beta 59: 80S RACK, the stack of Michael Landau's "Tales from the Bulge" in one block, as Ghost Note Audio's
+         * Swirls has it (its manual): a fast RMS compressor in front of everything (dbx 160X-like), then, beside the dry
+         * sound, a Tri-Stereo Chorus (Dyno-My-Piano's: three lines, left, centre and right, swept by a slow and a fast LFO,
+         * its "preset" pair, and by RATE's, a third of a turn apart, through a BBD's dark top) and a detune (two voices, one
+         * up and one down, still: SOLA, as SHIMMER's). STEREO: the lines' and the voices' differences to the sides; the three
+         * lines and the two voices summed in the middle, so the mono sound keeps them all. The block's own state is the other
+         * MOD models' (one at a time): mod_ph RATE's LFO, rot_d / rot_dt the slow one, rot_h / rot_ht the fast one; mod_base,
+         * mod_sweep the lines' delay and reach (DEPTH); mod_mix CHORUS, mod_depth DETUNE's level, ph_lo / ph_hi its two
+         * voices' steps, ph_z[0..1] their phases, uv_k[0..3] their offsets; uv_up the compressor's (1 - 1/ratio), mod_shape
+         * its threshold (a power), trem_g its detector, uv_lamp its gain, trem_att / trem_rel its attack and release,
+         * rot_dk the detector's, rot_hk the gain it aims at (every 16th sample), uv_dn the make-up */
+        const float dt = f01(q[3]), cp = f01(q[4]);
+        e->mod_inc = 0.1f * powf(30.0f, r) / sr;          /* RATE: 0.1 to 3 Hz (0.55 at noon) */
+        e->rot_dt = 0.37f / sr; e->rot_ht = 4.1f / sr;   /* (the TSC's preset pair: a slow and a fast LFO) */
+        e->mod_base = 0.008f * sr; e->mod_sweep = 0.003f * sr * f01(q[1]);   /* (8 ms, up to +-3 ms) */
+        e->mod_mix = f01(q[2]); e->mod_depth = 0.9f * dt;
+        {   /* DETUNE: the voices +-3 to +-25 cents apart, the more the louder (8.5 at noon) */
+            const float c = 3.0f + 22.0f * dt * dt, up = expf(c * 0.000577623f), dn = expf(-c * 0.000577623f);
+            e->ph_lo = (1.0f - up) / 1024.0f; e->ph_hi = (1.0f - dn) / 1024.0f;
+        }
+        bq_lowpass(&e->mod_lp, sr, 7000.0f, 0.7f);     /* (the BBD's top) */
+        if (cp > 0.0f) {                               /* COMP: threshold -12 to -36 dB, ratio 2:1 to 10:1, the pick let through */
+            const float th = -12.0f - 24.0f * cp, ra = 2.0f + 8.0f * cp;
+            e->uv_up = 1.0f - 1.0f / ra; e->mod_shape = powf(10.0f, th * 0.1f);
+            e->uv_dn = powf(10.0f, (-th - 18.0f) * e->uv_up * 0.5f * 0.05f);   /* (make-up: half of what a -18 dB guitar loses) */
+            e->trem_att = onepole_k(sr, 0.015f); e->trem_rel = onepole_k(sr, 0.12f); e->rot_dk = onepole_k(sr, 0.003f);
+            if (e->uv_lamp <= 0.0f || e->uv_lamp > 1.0f) e->uv_lamp = 1.0f;
+            if (e->rot_hk <= 0.0f || e->rot_hk > 1.0f) e->rot_hk = 1.0f;
+        } else { e->uv_up = 0.0f; e->uv_dn = 1.0f; e->uv_lamp = 1.0f; e->rot_hk = 1.0f; }
+    } break;
+#endif
     default:                                           /* vibrato: wet only */
         e->mod_inc = (2.0f + r * r * 12.0f) / sr;
         e->mod_base = 0.005f * sr; e->mod_sweep = f01(q[1]) * 0.004f * sr;
@@ -3078,7 +3121,11 @@ static uint8_t px_sdm_dirty = 1u;
 static int px_mod_st(int t)
 {
     return t == PX_MOD_CHORUS || t == PX_MOD_DIMENSION || t == PX_MOD_FLANGER || t == PX_MOD_PHASE90 || t == PX_MOD_STONE ||
-           t == PX_MOD_UNIVIBE || t == PX_MOD_ROTARY;
+           t == PX_MOD_UNIVIBE || t == PX_MOD_ROTARY
+#if PX_OWN_FX
+           || t == PX_MOD_RACK                         /* (beta 59: its lines and voices to the sides) */
+#endif
+           ;
 }
 static inline __attribute__((always_inline)) float px_side(int L, float w)
 {
@@ -3688,6 +3735,44 @@ static inline float mod_tap(const px_engine *e, float d)
     if (pos < 0.0f) pos += 2048.0f;
     return rd_herm(e->mod_buf, 2047, pos);
 }
+#if PX_OWN_FX
+/* ettorebox beta 59: 80S RACK, a sample (rc_mod tells what each field holds). l: RATE's LFO, as the block computed it */
+static __attribute__((noinline)) float ox_voice(const float *buf, int w, float *ph, float *off, float inc, float W, int first);
+#ifndef RK_SIDE
+#define RK_SIDE 1.0f                                   /* (the sides: L/R correlation 0.13 on a clean DI, the video about 0) */
+#endif
+static int rk_n;
+static __attribute__((noinline)) float rk_run(px_engine *e, float x, float l, float *sd, float strim)
+{
+    if (e->uv_up > 0.0f) {                             /* the compressor: on everything, the dry sound too */
+        e->trem_g += (x * x - e->trem_g) * e->rot_dk + 1e-20f;
+        if (!(rk_n++ & 15))                            /* (the gain aimed at, every 16th sample: the power's ratio to the threshold) */
+            e->rot_hk = e->trem_g > e->mod_shape ? powf(e->mod_shape / e->trem_g, 0.5f * e->uv_up) : 1.0f;
+        e->uv_lamp += (e->rot_hk - e->uv_lamp) * (e->rot_hk < e->uv_lamp ? e->trem_att : e->trem_rel);
+        x *= e->uv_lamp * e->uv_dn;
+    }
+    e->mod_buf[e->mod_w] = x;
+    e->rot_d = wrap1(e->rot_d + e->rot_dt); e->rot_h = wrap1(e->rot_h + e->rot_ht);
+    /* the three lines: each LFO's sine and cosine once, turned by a third for the other two lines */
+    const float ls = l, lc = lfo_sin(wrap1(e->mod_ph + 0.25f));
+    const float ss = lfo_sin(e->rot_d), sc = lfo_sin(wrap1(e->rot_d + 0.25f));
+    const float fs = lfo_sin(e->rot_h), fc = lfo_sin(wrap1(e->rot_h + 0.25f));
+    float m0 = 0.6f * ls + ss + 0.12f * fs;             /* (the line's sweep: RATE's, the slow one, the fast one's shimmer) */
+    float m1 = 0.6f * (-0.5f * ls + 0.8660254f * lc) + (-0.5f * ss + 0.8660254f * sc) + 0.12f * (-0.5f * fs + 0.8660254f * fc);
+    float m2 = 0.6f * (-0.5f * ls - 0.8660254f * lc) + (-0.5f * ss - 0.8660254f * sc) + 0.12f * (-0.5f * fs - 0.8660254f * fc);
+    const float g = e->mod_sweep * (1.0f / 1.72f);     /* (the three summed reach 1.72 at most) */
+    const float v0 = mod_tap(e, e->mod_base + g * m0), v1 = mod_tap(e, e->mod_base + g * m1), v2 = mod_tap(e, e->mod_base + g * m2);
+    float up = 0.0f, dn = 0.0f;
+    if (e->mod_depth > 0.0f) {                         /* the detune: two still voices, in phase where they come in (ox_align) */
+        up = ox_voice(e->mod_buf, e->mod_w, &e->ph_z[0], &e->uv_k[0], e->ph_lo, 1024.0f, 1);
+        dn = ox_voice(e->mod_buf, e->mod_w, &e->ph_z[1], &e->uv_k[2], e->ph_hi, 1024.0f, 1);
+    }
+    if (++e->mod_w >= 2048) e->mod_w = 0;
+    const float wm = bq_run(&e->mod_lp, (v0 + v1 + v2) * (1.0f / 3.0f));
+    if (sd) *sd = (bq_run(&px_sd_lp, RK_SIDE * (v0 - v2)) * e->mod_mix + RK_SIDE * (up - dn) * e->mod_depth) * strim;
+    return x + wm * e->mod_mix + 0.5f * (up + dn) * e->mod_depth;
+}
+#endif
 /* ---- reverb (v35) ----
  * One 16-bit ring for every line: the write pointer turns once per tick, unit u writes at (ptr + base u) and what it
  * wrote k ticks ago is at (ptr + base u + k). The tank works in the ring's units (x RV_Q): no scaling per access. */
@@ -6346,6 +6431,9 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                     lo *= 1.0f - 0.25f * e->mod_depth * (0.5f + 0.5f * lfo_sin(e->rot_d));
                     x = lo * (1.5f - e->rot_bal) + horn * (0.5f + e->rot_bal);
                 } break;
+#if PX_OWN_FX
+                case PX_MOD_RACK: x = rk_run(e, x, l, sdx_on ? &sdx[k] : 0, strim); break;   /* (beta 59: 80S RACK, rc_mod) */
+#endif
                 default: break;
                 }
             }
