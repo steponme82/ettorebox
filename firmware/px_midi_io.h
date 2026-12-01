@@ -85,13 +85,11 @@ static void px_midi_ble_write(const uint8_t *p, uint32_t n) { px_midi_ble_write_
 
 /* one received event packet, from either road; *touched: the sound changed */
 #if PX_OWN_FX
-/* ettorebox beta 56: the Chocolate's A-D (px_midi.h px_g6.choc): a press waits; let go within PXM_HOLD_MS, a tap: its job in
- * the scene playing (px_midi.h px_sr.sw), or the boost if it is the boost's switch; held that long, scene 1-4 once, in every
- * preset (px_midi_service), and the release is nothing. One button held at a time. They must be momentary (127 pressed, 0 let
- * go: the Chocolate's mode 4, Press-Release). Beta 59: a button whose job is HOLD acts at its press and again at its release,
- * no scene (mh_fired 2) */
-static uint8_t mh_src = 0xFFu, mh_dst, mh_fired;       /* the button held (its number, 0xFF none), its scene, done */
-static uint32_t mh_t;                                  /* the press's time (PXM_MS) */
+/* ettorebox beta 56: the Chocolate's A-D (px_midi.h px_g6.choc): a press, its job in the scene playing (px_midi.h px_sr.sw), or
+ * the boost if it is the boost's switch. Beta 59: a button whose job is HOLD acts at its press and again at its release. Beta 60:
+ * at once, nothing timed here: the Chocolate tells a long press itself, with numbers of its own (px_g6.lng, CC 51-54 by default),
+ * and a long press recalls scene 1-4 in every preset. A press is a value of 64 and up, the release one below it; with SETTINGS'
+ * SWITCH on EACH (a button that alternates 127 and 0), every message is a press */
 #endif
 static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)   /* (beta 55: out of line, PXM_SMALL) */
 {
@@ -126,27 +124,25 @@ static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *to
     if (m.type == PXM_CC) {                            /* test build 39: a control learned on the pedal, as the pedal's own */
         uint32_t c = m.d1, v = m.d2;
         if (c >= PXM_CC_FSL) return;                   /* (beta 54: 126 and 127 are the pedal's own footswitches, px_midi.h) */
-        const int bt = px_choc(c);
-        if (bt >= 0) {                                 /* ettorebox beta 56: the Chocolate's A-D. Held 0.6 s: scene 1-4, in every
-                                                        * preset (px_midi_service); let go sooner, a tap: its job in the scene
-                                                        * playing, or the boost if it is its switch. Both at the release */
-            if (v >= 64u) {
-                mh_src = (uint8_t)c; mh_dst = (uint8_t)bt; mh_t = ms; mh_fired = 0;
-                if (free_ui && px_g6.boost_sw != 3u + (uint32_t)bt && px_sw_job(px_sc.cur, PX_SW_A + (uint32_t)bt) == PX_J_HOLD) {
-                    PX_SW_HOLD(PX_SW_A + (uint32_t)bt, 1); mh_fired = 2u; *touched = 1;   /* (beta 59: HOLD, at once) */
-                }
-                return;
-            }
-            if (mh_src != c) return;                   /* (a release without its press) */
-            mh_src = 0xFFu;
-            if (mh_fired == 2u) { PX_SW_HOLD(PX_SW_A + (uint32_t)bt, 0); *touched = 1; return; }   /* (beta 59: HOLD let go) */
-            if (mh_fired || !free_ui) return;          /* (held: the scene came at 0.6 s, the release is nothing) */
+        const int bt = px_choc(c), lg = bt < 0 ? px_choc_long(c) : -1, down = v >= 64u || mid_cfg.each;
+        if (bt >= 0) {                                 /* ettorebox beta 56: the Chocolate's A-D, its job in the scene playing, or
+                                                        * the boost if it is its switch. Beta 60: at the press, at once */
+            const uint32_t i = PX_SW_A + (uint32_t)bt;
+            if (!down) { PX_SW_HOLD(i, 0); *touched = 1; return; }   /* (a release: a HOLD's block back, else nothing) */
+            if (!free_ui) return;
             if (px_g6.boost_sw == 3u + (uint32_t)bt) px_boost ^= 1u;
-            else { PX_SW_DO(PX_SW_A + (uint32_t)bt, ms); *touched = 1; }
+            else if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) { PX_SW_HOLD(i, 1); *touched = 1; } }   /* (beta 59:
+                                                        * HOLD, until the release; a button that latches cannot hold) */
+            else { PX_SW_DO(i, ms); *touched = 1; }
             return;
         }
-        if (c == px_g6.exp_cc && !px_sw_exp_in(&c, &v, &PRESET)) return;   /* (beta 56: the expression pedal, as the scene playing
-                                                        * has it; nothing learned any more: the rest are the pedal's own numbers) */
+        if (lg >= 0) {                                 /* beta 60: its long press, as the Chocolate sends it: scene 1-4 */
+            if (down && free_ui) { PXM_SCENE((uint32_t)lg); *touched = 1; }
+            return;
+        }
+        if (c != px_g6.exp_cc || !px_sw_exp_in(&c, &v, &PRESET)) return;   /* (beta 56: the expression pedal, as the scene playing
+                                                        * has it. Beta 60: nothing else, no number of the pedal's own: a message
+                                                        * that is none of these is only counted, for the MIDI page and the editor) */
         px_aw_feed(c, m.d2, ms, cur_preset, &PRESET);  /* (beta 55: the WAH's AUTO OFF, by the pedal's own value) */
         m.d1 = (uint8_t)c; m.d2 = (uint8_t)v;
     }
@@ -214,13 +210,6 @@ static void px_midi_service(void)
 #else
     while (ble_in_r != ble_in_w) px_midi_in(ble_in_q[ble_in_r++ % BLE_MQ], ms_now(), free_ui, &touched);
 #endif
-#endif
-#if PX_OWN_FX
-    if (mh_src != 0xFFu && !mh_fired && PXM_MS() - mh_t >= PXM_HOLD_MS) {   /* (beta 56: the Chocolate's A-D held long enough:
-                                                        * its scene, once) */
-        mh_fired = 1;
-        if (free_ui) { PXM_SCENE(mh_dst); touched = 1; }
-    }
 #endif
     if (midi_in_overflow && mi_r == mi_w) midi_in_overflow = 0;   /* usb.c stopped queueing on overflow: start over */
     if (touched) px_midi_tx_sync(&mid_tx, &PRESET, cur_preset);   /* what the host sent is not sent back */

@@ -205,14 +205,18 @@ static void st_eq_load(uint32_t base)                  /* the copy's EQ, or flat
 }
 /* ettorebox beta 56: the switches' page's and the boost's globals (px_midi.h px_g6) in sector 1's last 128 bytes, past the
  * update loaders' window (0x1F00..0x1F7F): "OPG6", the 65 bytes, the CRC, a spare byte. A copy without it (other firmware,
- * the builds before): the defaults (A-D on CC 1-4, the expression pedal on CC 117, no boost switch, every preset's boost 6 dB) */
+ * the builds before): the defaults (A-D on CC 1-4, no boost switch, every preset's boost 6 dB). Beta 60: "OPG7", the 69 bytes
+ * (the long presses' numbers last); an "OPG6" copy is read with the long presses on CC 51-54, and its expression pedal on CC 117,
+ * the number every build before gave it, goes OFF (nothing is read from a controller until it is set) */
 #define ST_G6_OFF 0x1F80u
 #define ST_G6_LEN (4u + sizeof(px_g6_t) + 3u)
-#define ST_G6_MAGIC 0x3647504Fu                         /* "OPG6" */
-typedef char st_g6_check[(ST_G6_OFF + ST_G6_LEN <= 0x2000u && ST_G6_LEN <= sizeof st_pl_buf && sizeof(px_g6_t) == 65u) ? 1 : -1];
+#define ST_G6_MAGIC 0x3747504Fu                         /* "OPG7" */
+#define ST_G6_MAGIC6 0x3647504Fu                        /* "OPG6": beta 56 to 59, 65 bytes */
+#define ST_G6_LEN6 65u
+typedef char st_g6_check[(ST_G6_OFF + ST_G6_LEN <= 0x2000u && ST_G6_LEN <= sizeof st_pl_buf && sizeof(px_g6_t) == 69u) ? 1 : -1];
 static void st_g6_pack(uint8_t *b)
 {
-    b[0] = 'O'; b[1] = 'P'; b[2] = 'G'; b[3] = '6';
+    b[0] = 'O'; b[1] = 'P'; b[2] = 'G'; b[3] = '7';
     memcpy(b + 4, &px_g6, sizeof px_g6);
     const uint32_t c = ota_crc16(b + 4, sizeof px_g6, 0);
     b[4u + sizeof px_g6] = (uint8_t)c; b[5u + sizeof px_g6] = (uint8_t)(c >> 8); b[6u + sizeof px_g6] = 0xFFu;
@@ -220,12 +224,17 @@ static void st_g6_pack(uint8_t *b)
 static void st_g6_load(uint32_t base)                  /* the copy's globals, or the defaults */
 {
     uint8_t *const b = st_pl_buf;
-    px_g6_t g;
+    px_g6_t g = PX_G6_DEF;
+    uint32_t n;
     px_g6 = PX_G6_DEF;
     if (!base || ota_fread(base + ST_G6_OFF, b, ST_G6_LEN)) return;
-    if ((b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24) != ST_G6_MAGIC) return;
-    if ((b[4u + sizeof g] | b[5u + sizeof g] << 8) != (ota_crc16(b + 4, sizeof g, 0) & 0xFFFFu)) return;
-    memcpy(&g, b + 4, sizeof g);
+    const uint32_t m = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
+    if (m == ST_G6_MAGIC) n = sizeof g;
+    else if (m == ST_G6_MAGIC6) n = ST_G6_LEN6;
+    else return;
+    if ((b[4u + n] | b[5u + n] << 8) != (ota_crc16(b + 4, n, 0) & 0xFFFFu)) return;
+    memcpy(&g, b + 4, n);                              /* (OPG6: the long presses stay the defaults') */
+    if (n == ST_G6_LEN6 && g.exp_cc == 117u) g.exp_cc = 0xFFu;
     if (px_g6_valid(&g)) px_g6 = g;
 }
 #include "px_scstore.h"                                 /* ettorebox beta 56: the presets' scene records, in their own area */

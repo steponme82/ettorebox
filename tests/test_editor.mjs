@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Editor, presetToJSON, presetFromJSON, filePresets, parsePresetFile, clonePreset } from "../docs/pxedit.js";
+import { Editor, presetToJSON, presetFromJSON, filePresets, parsePresetFile, clonePreset, C } from "../docs/pxedit.js";
 import { slotRef, presetSlot, indexKnob } from "../docs/pxlib.js";
 import { parseNam, levelTrim, packModel, readDi, a2Run, KERNELS, DILATIONS, NW } from "../docs/pxnam.js";
 import { parseWav, prepareIr, packIr, irName, resample, IR_LEN } from "../docs/pxir.js";
@@ -24,8 +24,11 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 // at most.
 const BLE = !!process.env.EDSIM_BLE;
 const FX = !!process.env.EDSIM_FX;           // the Bluetooth audio image's (tests/edsim.c -DPX_OWN_FX=1): protocol 5, test build 39
-const NOFIT = !!process.env.EDSIM_NOFIT;     // ettorebox beta 57's (-DPX_AMP_FIT=0): no fitted amp, INFO "FX12"; beta 58 "FX13"; 59 "FX14"
-const FXV = NOFIT ? "v39 FX14" : "v39 FX11";
+const NOFIT = !!process.env.EDSIM_NOFIT;     // ettorebox beta 57's (-DPX_AMP_FIT=0): no fitted amp, INFO "FX12"; beta 58 "FX13"; 59 "FX14";
+                                             // 60 "FX15"
+const FXV = NOFIT ? "v39 FX15" : "v39 FX11";
+const FXP = 12;                              // the Bluetooth image's editor protocol (ettorebox beta 60: GLOBALS' long presses, INFO's
+                                             // catalogue fingerprint; the pedal reads only A-D, their long presses and the pedal)
 const SIM = process.env.EDSIM || join(ROOT, "build", BLE ? "edsim_bt" : "edsim");
 const TMP = mkdtempSync(join(tmpdir(), "opedit-"));
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
@@ -132,13 +135,50 @@ let s = sim(["--dump", flash1]);
 await s.ready;
 let ed = new Editor(s.access);
 const info = await ed.connect();
-ok(info && info.proto === (FX ? 11 : 4) && info.version === (FX ? FXV : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
+ok(info && info.proto === (FX ? FXP : 4) && info.version === (FX ? FXV : "v39") && info.identity === "PocketX_939", `INFO: ${info && `${info.version} ${info.identity}`}`);
 ok(info && info.nblk === 12 && info.npar === 5 && info.nslot === 52 && info.nameMax === 13, "INFO: 12 blocks, 5 parameters, 52 slots, names of 13");
 const t0 = Date.now();
 const cat = await ed.catalog();
 const ntypes = cat.blocks.reduce((n, b) => n + b.types.length, 0);
 ok(cat.blocks.length === 12 && cat.blocks[5].label === "AMP" && cat.blocks[5].types.length === 9 && cat.blocks[5].types[8].name === "NAM", `catalogue: 12 blocks, ${ntypes} types (${Date.now() - t0} ms)`);
 ok(cat.blocks[11].label === "SYN" && cat.blocks[11].color === "#ff1494", `catalogue: the SYN block and its tile colour (${cat.blocks[11].color})`);
+// protocol 12 (ettorebox beta 60): INFO's 3 bytes after the name's length, the catalogue's fingerprint (firmware/px_editor.h
+// ed_cat_sum, 21 bits), the Bluetooth image's only. The editor files the catalogue it keeps under it (docs/pxedit.js catalog): the
+// same fingerprint is not read again, another one is (a build whose catalogue changed under the same version text), and the same
+// pedal's older catalogues leave the browser's storage (a Storage stand-in here: its keys are its own properties), another pedal's stay
+{
+  const raw = await ed.request(C.INFO, [], 600);
+  const head = 1 + (FX ? FXV : "v39").length + 1 + "PocketX_939".length + 1 + 4, f = raw.slice(head);
+  const fp = f.length === 3 ? (f[0] | f[1] << 7 | f[2] << 14).toString(36) : undefined;
+  ok(FX ? raw.length === head + 3 && typeof info.cat === "string" && info.cat === fp && parseInt(info.cat, 36) < 1 << 21 : raw.length === head && info.cat === undefined,
+     FX ? `INFO (protocol 12): the catalogue's fingerprint after the name's length (${info.cat})` : "INFO: no catalogue fingerprint (the release's protocol 4)");
+  const ls = new Map(), stub = globalThis.localStorage;
+  globalThis.localStorage = new Proxy({}, {
+    get: (_, k) => (k === "getItem" ? (x) => (ls.has(x) ? ls.get(x) : null) : k === "setItem" ? (x, v) => { ls.set(x, String(v)); }
+      : k === "removeItem" ? (x) => { ls.delete(x); } : ls.get(k)),
+    ownKeys: () => [...ls.keys()],
+    getOwnPropertyDescriptor: (_, k) => (ls.has(k) ? { value: ls.get(k), enumerable: true, configurable: true, writable: true } : undefined),
+  });
+  const base = `openpocket-cat-${info.identity}-${info.version}`, key0 = info.cat ? `${base}-${info.cat}` : base;
+  for (const k of [base, `${base}-0`, `${key0}-part`, "openpocket-cat-BlackBox_942-v42", "openpocket-other"]) ls.set(k, "{}");
+  let reads = 0;
+  ed.request = (cmd, ...a) => { if (cmd === C.CAT_BLOCK || cmd === C.CAT_TYPE) reads++; return Editor.prototype.request.call(ed, cmd, ...a); };
+  await ed.catalog();
+  const same = reads;
+  const other = ((parseInt(info.cat || "0", 36) ^ 0x2A5) & 0x1FFFFF).toString(36), key1 = `${base}-${other}`;
+  ed.info = { ...info, cat: other };
+  reads = 0;
+  const c1 = await ed.catalog();
+  const again = reads, names = (c) => c.blocks.map((b) => b.types.map((t) => t && t.name).join()).join("|");
+  ed.info = { ...info };
+  reads = 0;
+  await ed.catalog();
+  delete ed.request;
+  globalThis.localStorage = stub;
+  ok(same === 0 && again === 12 + ntypes && reads === 0 && names(c1) === names(cat) && ls.has(key1) &&
+     [...ls.keys()].sort().join() === [key1, "openpocket-cat-BlackBox_942-v42", "openpocket-other"].sort().join(),
+     `catalogue (protocol 12): kept under the fingerprint: the same not read again, another read again whole (${again} requests), the pedal's older ones dropped`);
+}
 if (FX) {   // (ettorebox beta 55: the WAH's fifth setting, AUTO OFF, its texts from the pedal: OFF, then tenths of a second)
   const wah = cat.blocks[3].types.find((t) => t.name === "WAH"), ao = wah && wah.params[4];
   ok(wah && wah.params.length === 5 && ao.name === "AUTO OFF" && ao.texts && ao.texts[0] === "OFF" && ao.texts[10] === "1.0 S" && ao.texts[100] === "10 S",
@@ -341,7 +381,10 @@ await s.end();
 s = sim([flash1]);
 await s.ready;
 ed = new Editor(s.access);
-await ed.connect();
+{
+  const info6 = await ed.connect();
+  ok(info6 && info6.cat === info.cat, `power cycle: INFO's catalogue fingerprint the same build's (${info6 && info6.cat})`);
+}
 list = await ed.list();
 {
   let u = await ed.usbAudio();
@@ -476,8 +519,8 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const eq = cat.blocks.findIndex((b) => b.label === "EQ"), dly = cat.blocks.findIndex((b) => b.label === "DLY");
-  ok(inf.proto === 11 && !ed.hasPresetLearn && ed.hasScenes && ed.hasScenes10 && ed.hasInputPerPreset && ed.sceneNameMax === 8,
-     "protocol 11 (ettorebox beta 59; 10, beta 56): scenes with their sounds and switches, names of 8 letters, MAP's settings bytes, the preset's input; nothing learned (6 to 9: a preset's own controls)");
+  ok(inf.proto === FXP && ed.hasLong && !ed.hasPresetLearn && ed.hasScenes && ed.hasScenes10 && ed.hasInputPerPreset && ed.sceneNameMax === 8,
+     "protocol 12 (ettorebox beta 60; 11, beta 59; 10, beta 56): the long presses, scenes with their sounds and switches, names of 8 letters, MAP's settings bytes, the preset's input; nothing learned (6 to 9: a preset's own controls)");
   // MAP: GUITAR TONE and PICKUP, PLAY VIEW, SCENE+SWITCH, SCENE FOOTSW
   let m = await ed.pedalMap();
   ok(m.rc === 0 && m.more && m.more.tone === 0 && m.more.pickup === 0 && m.more.view === 0 && !m.more.sceneWins && !m.more.feetPresets,
@@ -534,25 +577,44 @@ if (FX) {
     let st0 = await ed.state();
     ok(st0.boost && st0.boost.on === false && st0.boost.db === 6, "STATE (protocol 10): the boost off, this preset's +6 dB");
     let g = await ed.globals();
-    ok(g.rc === 0 && g.choc.join() === "1,2,3,4" && g.expCc === 117 && g.expHeel === 0 && g.expToe === 127 && g.boostSw === 0 && !g.boostStays &&
-       g.start.every((x) => x === null) && g.boostDb.every((d) => d === 6) && !g.boostOn,
-       "GLOBALS: the Chocolate on CC 1-4, the pedal on CC 117 from 0 to 127, no boost switch, the boost +6 dB everywhere and off");
+    ok(g.rc === 0 && g.choc.join() === "1,2,3,4" && g.expCc === null && g.expHeel === 0 && g.expToe === 127 && g.boostSw === 0 && !g.boostStays &&
+       g.start.every((x) => x === null) && g.boostDb.every((d) => d === 6) && !g.boostOn && Array.isArray(g.long) && g.long.join() === "51,52,53,54",
+       "GLOBALS: the Chocolate on CC 1-4, their long presses on CC 51-54 (protocol 12), the pedal OFF (no number), from 0 to 127, no boost switch, the boost +6 dB everywhere and off");
     const bd = [...g.boostDb]; bd[slot] = 9;
-    g = await ed.setGlobals({ ...g, choc: [20, null, 3, 4], boostSw: 3, boostStays: true, boostDb: bd, boostRaw: null, boostOn: true, start: [slot, null, null, null] });
+    g = await ed.setGlobals({ ...g, choc: [20, null, 3, 4], boostSw: 3, boostStays: true, boostDb: bd, boostRaw: null, boostOn: true, start: [slot, null, null, null],
+      long: [60, null, 53, 54], expCc: 117 });
     st0 = await ed.state();
     ok(g.rc === 0 && g.choc[0] === 20 && g.choc[1] === null && g.boostSw === 3 && g.boostStays && g.boostDb[slot] === 9 && g.boostOn && g.start[0] === slot &&
        st0.boost.on && st0.boost.db === 9, "GLOBALS: A on CC 20, B off, the boost on A, it stays, this preset +9 dB, on; a starting point; STATE says so");
+    ok(g.long.join() === "60,,53,54" && g.long[1] === null && g.expCc === 117, "GLOBALS (protocol 12): LONG A on CC 60, LONG B OFF (127 on the wire); the pedal on CC 117");
     const bad = await ed.setGlobals({ ...g, expHeel: 50, expToe: 50 });
     ok(bad.rc === 1 && bad.expToe === 127, "GLOBALS: the heel and the toe the same: refused, the ones set kept");
+    {   // protocol 12: an editor before it sends no long presses (ED_G6_LEN + 1 bytes): they stay; one on 126 (no number): refused
+      const p12 = ed.info;
+      ed.info = { ...p12, proto: 11 };
+      const old = await ed.setGlobals({ ...g, long: [1, 2, 3, 4] });
+      ed.info = p12;
+      const bad126 = await ed.setGlobals({ ...g, long: [126, null, 53, 54] });
+      ok(old.rc === 0 && old.long.join() === "60,,53,54" && bad126.rc === 1 && bad126.long.join() === "60,,53,54",
+         "GLOBALS (protocol 12): an editor before 12 sends no long presses, they stay; LONG A on CC 126 refused, the ones set kept");
+    }
     g = await ed.setGlobals({ ...g, choc: [1, 2, 3, 4], boostOn: false });
     g = await ed.boost(true);
     ok(g.rc === 0 && g.boostOn && g.choc.join() === "1,2,3,4" && (await ed.state()).boost.on, "GLOBALS, one byte: the boost on alone (the LIVE page's BOOST)");
-    {
+    {   // protocol 12 (ettorebox beta 60): CC 69 is no number of the pedal's any more; the Chocolate's A, the boost's switch here
+        // (BOOST SWITCH on CHOC A, CC 1), switches it at its press, its release nothing
       let pushed = null;
       ok(await ed.watch(true) > 0, "WATCH: on");
       ed.onState = (x) => { pushed = x; };
+      await sleep(100); pushed = null;
       s.cc(69, 0); await sleep(150);
-      ok(pushed && pushed.boost && !pushed.boost.on, "CC 69 from a controller: the boost off, the change pushed (protocol 10)");
+      const kept = (await ed.state()).boost.on && !(pushed && pushed.boost && !pushed.boost.on);
+      pushed = null;
+      s.cc(1, 127); await sleep(150);
+      const off = pushed && pushed.boost && !pushed.boost.on;
+      s.cc(1, 0); await sleep(150);
+      ok(kept && off && !(await ed.state()).boost.on,
+         "CC 69 from a controller: nothing any more (protocol 12); A, the boost's switch: the boost off at its press, the change pushed, the release nothing");
       ed.onState = null;
     }
     // PATH: the parallel section
@@ -652,10 +714,17 @@ if (FX) {
   ed.onState = () => pushes++;
   s.cc(CC_SCENE0, 127); await sleep(150);
   sc = await ed.scenes();
-  ok(sc.cur === 0 && await maskNow() === m0 && pushes > 0, "CC 65 from a controller recalls scene 1, the blocks as they played; the change pushed");
-  s.cc(CC_SCENE0 + 2, 127); await sleep(150);
+  ok(sc.cur === 2 && await maskNow() === 1 << dly, "CC 65 from a controller: no scene any more (protocol 12)");
+  pushes = 0;
+  s.cc(51, 127); await sleep(150);
+  const was51 = (await ed.scenes()).cur;                      // (LONG A is on CC 60 here, GLOBALS above: CC 51 is nothing)
+  s.cc(60, 127); await sleep(150);
   sc = await ed.scenes();
-  ok(sc.cur === 2 && await maskNow() === 1 << dly, "CC 67 recalls scene 3");
+  ok(was51 === 2 && sc.cur === 0 && await maskNow() === m0 && pushes > 0,
+     "LONG A (CC 60, as GLOBALS set it; CC 51 nothing) from a controller recalls scene 1, the blocks as they played; the change pushed");
+  s.cc(60, 0); s.cc(53, 127); await sleep(150);
+  sc = await ed.scenes();
+  ok(sc.cur === 2 && await maskNow() === 1 << dly, "its release nothing; LONG C (CC 53) recalls scene 3");
   ed.onState = null;
   ok(await ed.save(slot) === 0, "SAVE: the preset with its scenes");
   sc = await ed.sceneRecall(0);
@@ -735,6 +804,11 @@ if (FX) {
   ok(m.more && m.more.tone === 8 && m.more.pickup === 1 && m.more.view === 2 && m.more.sceneWins && m.more.feetPresets,
      "power cycle: GUITAR TONE, PICKUP, PLAY VIEW and the two scene rows are still there");
   ok(m.more.volAt === 1, "power cycle: VOL PEDAL still BEFORE DLY (test build 51)");
+  {
+    const g8 = await ed.globals();
+    ok(g8.rc === 0 && g8.long && g8.long.join() === "60,,53,54" && g8.expCc === 117 && g8.choc.join() === "1,2,3,4",
+       "power cycle: LONG A on CC 60, LONG B OFF, EXP CC 117 still there (protocol 12, the store's OPG7)");
+  }
   ok((await ed.state()).slot === other, "power cycle: the pedal starts on the slot saved last");
   sc = await ed.scenes();
   ok(sc.set === sc2.saved.set && sc.masks[2] === 1 << dly && sc.cur === sc2.saved.cur, "power cycle: the preset opens with its scenes, in the scene it was saved in");
@@ -749,6 +823,76 @@ if (FX) {
   await s.end();
 }
 
+// ---- 8b. protocol 12 (ettorebox beta 60): what a controller's Control Change does on the pedal (tests/edsim.c "#cc", as
+// firmware/px_midi_io.h px_midi_in): only the Chocolate's A-D (their jobs in the scene playing, at the press, at once; HOLD until
+// the release), their long presses (scenes 1-4) and the expression pedal (once EXP CC is set) are read; the pedal's own numbers do
+// nothing; every message is counted and pushed (MIDI_IN) to a watching editor ----
+if (FX) {
+  s = sim([]);
+  await s.ready;
+  ed = new Editor(s.access);
+  await ed.connect();
+  const dly = cat.blocks.findIndex((b) => b.label === "DLY"), rev = cat.blocks.findIndex((b) => b.label === "REV");
+  const got = [];
+  ed.onMidiIn = (x) => got.push(x);
+  ok(await ed.watch(true) === 3, "WATCH 3: what a controller sends the pedal is pushed too");
+  const now = async () => { const x = await ed.state(); return { on: [...x.preset.on], p: x.preset.p.map((r) => [...r]), slot: x.slot, tempo: x.tempo, boost: x.boost.on }; };
+  let sent = 0;
+  const cc = async (n, v, ms = 60) => { s.cc(n, v); sent++; await sleep(ms); };
+  await ed.setParam(dly, 2, 50);
+  const a0 = await now(), sc0 = (await ed.scenes()).cur;
+  for (const [n, v] of [[20 + dly, 0], [20 + dly, 127], [8 + dly, 0], [ccParam(dly, 0), 9], [7, 0], [64, 127], [65 + 2, 127], [69, 127],
+    [116, 127], [116, 127], [117, 30], [118, 127], [119, 127], [126, 127], [127, 127]]) await cc(n, v, 30);
+  await sleep(150);
+  const a1 = await now();
+  ok(JSON.stringify(a1) === JSON.stringify(a0) && (await ed.scenes()).cur === sc0,
+     "#cc: the pedal's own numbers (ON, flip, a setting, MASTER, 64, a scene, 69, 116, 117, 118, 119) and 126 / 127: nothing (protocol 12)");
+  // scene 1's own switches: A the DELAY on and off, B HOLD the REVERB; the pedal on the DELAY's third setting (one job)
+  let sc = await ed.sceneSwitches(sc0, { sw: [{ job: 0 }, { job: 0 }, { job: 1, block: dly, a: 0, b: 0 }, { job: 7, block: rev, a: 0, b: 0 }, { job: 0 }, { job: 0 }],
+    exp: { job: 2, block: dly, k: 2, dual: false, heel: 0, toe: 100 } });
+  ok(sc.rc === 0 && sc.switches[sc0].sw[2].job === 1 && sc.switches[sc0].sw[3].job === 7, "SCENE 8: A on the DELAY, B HOLD the REVERB, the pedal on DLY's third setting");
+  await cc(1, 127, 150);
+  const b1 = await now();
+  await cc(1, 0, 150);
+  const b2 = await now();
+  ok(b1.on[dly] === (a0.on[dly] ? 0 : 1) && b2.on[dly] === b1.on[dly], "#cc: A (CC 1) does its job at its press, at once (the DELAY switched); its release nothing");
+  await cc(2, 127, 150);
+  const h1 = await now();
+  await cc(2, 0, 150);
+  const h2 = await now();
+  ok(h1.on[rev] === (a0.on[rev] ? 0 : 1) && h2.on[rev] === a0.on[rev], "#cc: B's job HOLD: the REVERB switched while B is held, back at its release");
+  await cc(52, 127, 150);
+  const l2 = (await ed.scenes()).cur;
+  await cc(52, 0); await cc(51, 127, 150);
+  const l1 = (await ed.scenes()).cur;
+  ok(l2 === 1 && l1 === 0, "#cc: LONG B (CC 52) recalls scene 2, its release nothing, LONG A (CC 51) scene 1");
+  await cc(117, 127, 150);
+  const e0 = (await now()).p[dly][2];
+  let g = await ed.setGlobals({ ...(await ed.globals()), expCc: 117 });
+  await cc(117, 127, 150);
+  const e1 = (await now()).p[dly][2];
+  await cc(117, 0, 150);
+  const e2 = (await now()).p[dly][2];
+  ok(e0 === 50 && g.rc === 0 && g.expCc === 117 && e1 === 100 && e2 === 0,
+     "#cc: EXP CC OFF, CC 117 nothing; set to 117, the scene's pedal: DLY's third setting 100 at the toe, 0 at the heel");
+  g = await ed.setGlobals({ ...g, boostSw: 3 });
+  await cc(1, 127, 150);
+  const o1 = await now();
+  await cc(1, 0, 150);
+  const o2 = await now();
+  ok(g.rc === 0 && o1.boost && o1.on[dly] === b2.on[dly] && o2.boost, "#cc: A the boost's switch: the boost on at its press, A's job not done; its release nothing");
+  let m = await ed.pedalMap();
+  m = await ed.setPedalMap(true, m.entries, m.inputDb, m.tails, m.btPower, m.outMode, m.usb, m.more, m.eq);
+  await cc(1, 0, 150);
+  ok(m.rc === 0 && m.each && !(await now()).boost, "#cc: SWITCH LATCH: A's 0 is a press too (the boost off)");
+  for (let i = 0; i < 40 && !(got.length && got.at(-1).count === (sent & 127)); i++) await sleep(20);
+  ok(got.length > 0 && got.every((x) => x.type === "cc") && got.at(-1).count === (sent & 127) && got.at(-1).n1 === 1 && got.at(-1).n2 === 0,
+     `MIDI_IN: all ${sent} Control Changes counted, read or not, the last pushed with the count (${got.length} pushes)`);
+  ed.onMidiIn = null;
+  await bleCheck(s);
+  await s.end();
+}
+
 // ---- 9. protocol 9 (ettorebox beta 55): TIME's and RATE's note values, the tempo (STATE, TEMPO, PUT, SLOT_GET and SLOT_PUT's
 // tail), SAVE keeping it with a preset that has a note value, a preset without leaving it; then a power cycle ----
 if (FX) {
@@ -758,7 +902,7 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const B_DLY = 9, B_MOD = 8;
-  ok(inf.proto === 11 && ed.hasTempo && inf.version === FXV, `protocol 9 (beta 55): note values and the tempo, INFO ${FXV} (protocol 11, beta 59)`);
+  ok(inf.proto === FXP && ed.hasTempo && inf.version === FXV, `protocol 9 (beta 55): note values and the tempo, INFO ${FXV} (protocol 12, beta 60)`);
   let st = await ed.state();
   ok(st.tempo === 120 && st.own === 0 && st.preset.tempo === 0, "STATE: 120 BPM playing, the preset has none of its own");
   ok(await ed.setParam(B_DLY, 0, 105) === 105 && await ed.setParam(B_DLY, 0, 111) === 108, "SET: TIME 1/8. (105); past 1/2 (111), 1/2 (108)");

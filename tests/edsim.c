@@ -451,35 +451,25 @@ static void command(const char *l)
 #if PX_OWN_FX
     else if (sscanf(l, "#cc %d %d", &v, &w) == 2 && v >= 0 && v < 128 && w >= 0 && w < 128) {
         /* test build 39: a Control Change from a controller (the footswitch linked over Bluetooth, or one on USB), as
-         * px_midi_io.h's px_midi_in takes it: counted (MIDI_IN to a watching editor), read through the controls learned on the
-         * pedal, then the pedal's own map (118 / 119 step the preset; test build 49: 65 to 68 recall a scene; ettorebox beta
-         * 55: 116 at 64 and up taps the tempo, px_midi.h px_midi_tap; beta 56: 69 the boost; 64 and 117 are not simulated) */
+         * px_midi_io.h's px_midi_in takes it: counted (MIDI_IN to a watching editor), then, ettorebox beta 60, only the
+         * Chocolate's A-D (a press: the scene's job at once, or the boost when it is its switch; HOLD until the release), their
+         * long presses (scene 1-4) and the expression pedal (the scene's job; CC 117's own is not simulated). No number of the
+         * pedal's own any more */
         uint32_t c = (uint32_t)v, x = (uint32_t)w, mv = master_vol;
         int mset = 0;
-        static int sim_mh = -1;                        /* (beta 56: the Chocolate's button down, and since when) */
-        static uint32_t sim_mh_t;
-        const int bt = px_choc(c);
+        const int bt = px_choc(c), lg = bt < 0 ? px_choc_long(c) : -1, down = x >= 64u || mid_cfg.each;
         mid_last[0] = PXM_CC; mid_last[1] = (uint8_t)v; mid_last[2] = (uint8_t)w;
         mid_in_n++;
-        if (bt >= 0) {                                 /* (ettorebox beta 56: the Chocolate's A-D, as px_midi_io.h has them: held
-                                                        * 0.6 s, scene 1-4 (here at the release); a tap, the scene's job, or the
-                                                        * boost when it is its switch) */
-            if (x >= 64u) { sim_mh = bt; sim_mh_t = ms_now(); }
-            else if (sim_mh == bt) {
-                sim_mh = -1;
-                if (ms_now() - sim_mh_t >= PXM_HOLD_MS) ui_scene_recall((uint32_t)bt);
-                else if (px_g6.boost_sw == 3u + (uint32_t)bt) px_boost ^= 1u;
-                else ui_sw_do(PX_SW_A + (uint32_t)bt, ms_now());
-            }
+        if (bt >= 0) {
+            const uint32_t i = PX_SW_A + (uint32_t)bt;
+            if (!down) ui_sw_hold(i, 0);
+            else if (px_g6.boost_sw == 3u + (uint32_t)bt) px_boost ^= 1u;
+            else if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) ui_sw_hold(i, 1); }
+            else ui_sw_do(i, ms_now());
         }
-        else if (c == px_g6.exp_cc && !px_sw_exp_in(&c, &x, &PRESET)) { }   /* (beta 56: the scene's pedal, nothing) */
-        else if (px_learn_feed(c, x)) { }              /* (test build 46: a learn on a block page takes it) */
-        else if (px_midi_map_in(&c, &x, cur_preset, &PRESET)) {
-            if (c == PXM_CC_NEXT || c == PXM_CC_PREV) { if (x >= 64u) ui_preset_step(c == PXM_CC_NEXT ? 1 : -1); }
-            else if (c - PXM_CC_SCENE0 < PX_SC_N) ui_scene_recall(c - PXM_CC_SCENE0);
-            else if (c == PXM_CC_TAP) { if (x >= 64u) px_midi_tap(ms_now()); }
-            else if (c == PXM_CC_BOOST) px_boost = (uint8_t)(x >= 64u);   /* (beta 56: CC 69, the boost) */
-            else if (px_midi_cc_apply(&PRESET, c, x, &mv, &mset) == 0 && mset) master_vol = mv;
+        else if (lg >= 0) { if (down) ui_scene_recall((uint32_t)lg); }
+        else if (c == px_g6.exp_cc && px_sw_exp_in(&c, &x, &PRESET) && c != PXM_CC_EXP) {
+            if (px_midi_cc_apply(&PRESET, c, x, &mv, &mset) == 0 && mset) master_vol = mv;
         }
         printf("#cc ok\n");
         fflush(stdout);

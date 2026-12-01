@@ -23,7 +23,10 @@
 #define ED_H1 0x4Fu
 #define ED_H2 0x50u
 #if PX_OWN_FX
-#define ED_PROTO 11u                            /* 11: ettorebox beta 59: scene names of up to 8 letters (SCENE: 4, n, 8
+#define ED_PROTO 12u                            /* 12: ettorebox beta 60: GLOBALS' long presses (px_midi.h px_g6.lng, after
+                                                 * the boost's byte, read and written), INFO's catalogue fingerprint (3 bytes
+                                                 * after the name's length, ed_cat_sum); the pedal reads no number of its own
+                                                 * from a controller any more (px_midi_io.h); 11: ettorebox beta 59: scene names of up to 8 letters (SCENE: 4, n, 8
                                                  * letters, 3 as before taken; letters 4 to 8 of the names as they play and as
                                                  * saved after the switches); 10: ettorebox beta 56: SCENE's sounds and switches (7, 8; after the steps),
                                                  * GLOBALS, PATH, the boost after STATE's tempo; MAP and PL learn nothing, IR
@@ -284,6 +287,33 @@ static void ed_sw_set(uint32_t sn, const uint8_t *q)
     px_sr.flags |= (uint8_t)(0x10u << sn);
     if (sn == px_sc.cur) px_midi_dual_sync(cur_preset);
 }
+#if PX_OWN_FX
+/* ettorebox beta 60 (protocol 12): the catalogue's fingerprint, sent with INFO: the blocks' labels and model counts, every model's
+ * name, whether it is listed, its settings' names and the texts of each at 0, 50 and 100. The web editor keeps a catalogue under
+ * it (docs/pxedit.js catalog): a build whose catalogue changes is read again even where its version text did not (beta 59's
+ * builds all said "FX14", and a phone kept FEEDBACKER without FIFTH) */
+static uint32_t ed_sum_s(uint32_t h, const char *s) { while (*s) h = (h ^ (uint8_t)*s++) * 16777619u; return (h ^ 0xFFu) * 16777619u; }
+static uint32_t ed_cat_sum(void)
+{
+    uint32_t h = 2166136261u, b, t, k, v;
+    char x[12];
+    for (b = 0; b < PX_NBLK; b++) {
+        const uint32_t nt = (uint32_t)px_ntypes((int)b);
+        h = ed_sum_s(h, px_block_label((int)b)) ^ nt;
+        for (t = 0; t < nt; t++) {
+            const uint32_t np = (uint32_t)px_nparams((int)b, (int)t);
+            h = (ed_sum_s(h, px_type_name((int)b, (int)t)) ^ np ^ (uint32_t)px_type_listed((int)b, (int)t) << 4) * 16777619u;
+            for (k = 0; k < np; k++) {
+                h = ed_sum_s(h, px_param_name((int)b, (int)t, (int)k));
+                if (b == PX_B_AMP && t == PX_AMP_NAM && k == 0u) continue;   /* (the NAM MODEL's texts are the user's places'
+                                                        * names, which change with an upload: the editor asks them anyway) */
+                for (v = 0; v <= 100u; v += 50u) { x[8] = 0; if (ED_PARAM_TEXT(b, t, (int)k, (int)v, x)) h = ed_sum_s(h, x); }
+            }
+        }
+    }
+    return h;
+}
+#endif
 /* GLOBALS: choc A-D, exp cc, exp heel, exp toe, boost switch, flags, the 4 starting points, the 52 boosts (127: OFF or none) */
 #define ED_G6_LEN (4u + 5u + 4u + 52u)
 static void ed_g6_put(const px_g6_t *g)
@@ -344,9 +374,10 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                  * mode bit 6, px_midi.h PXM_PL_DUAL; MAP's last byte bit 4, VOL PEDAL); "v42 FX8" since test build 53 (the GT
                  * page's GTR TONE + PICKUP and INPUT, engine/px_dsp.c PN_GATE) */
 #if !PX_AMP_FIT
-        ed_b(ED_PROTO); ed_str(OP_VERSION " FX14", 15);   /* (ettorebox beta 57: "FX12", the catalogue without the fitted amps;
+        ed_b(ED_PROTO); ed_str(OP_VERSION " FX15", 15);   /* (ettorebox beta 57: "FX12", the catalogue without the fitted amps;
                                                         * beta 58: "FX13", SYN's RHODES; beta 59: "FX14", PITCH's 12-STRING,
-                                                        * "~" before a model left out of the lists) */
+                                                        * "~" before a model left out of the lists; beta 60: "FX15", FEEDBACKER's
+                                                        * FIFTH, and the fingerprint after the name's length) */
 #else
         ed_b(ED_PROTO); ed_str(OP_VERSION " FX11", 15);
 #endif
@@ -356,6 +387,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         ed_b(ED_PROTO); ed_str(OP_VERSION, 15); ed_str(FELUCCA_ID_PTR, 27);
 #endif
         ed_b(PX_NBLK); ed_b(PX_NPAR); ed_b(ST_NSLOT); ed_b(ED_NAME_MAX);
+#if PX_OWN_FX
+        { const uint32_t h = ed_cat_sum(); ed_b(h); ed_b(h >> 7); ed_b(h >> 14); }   /* (protocol 12: the catalogue's fingerprint) */
+#endif
         break;
     case ED_CAT_BLOCK:
         if (n < 1u || a[0] >= PX_NBLK) return;
@@ -748,6 +782,10 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         rc = 0;
         if (n >= ED_G6_LEN + 1u) {
             px_g6_t g;
+            uint32_t i;
+            for (i = 0; i < 4u; i++)                   /* (protocol 12: the long presses after the boost's byte; an editor before
+                                                        * it sends none, and they stay) */
+                g.lng[i] = n >= ED_G6_LEN + 5u ? (a[ED_G6_LEN + 1u + i] == 127u ? 0xFFu : a[ED_G6_LEN + 1u + i]) : px_g6.lng[i];
             if (!ed_g6_take(a, &g)) rc = 1;
             else {
                 px_g6 = g; px_boost = (uint8_t)(a[ED_G6_LEN] & 1u);
@@ -756,6 +794,7 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         } else if (n == 1u) px_boost = (uint8_t)(a[0] & 1u);
         else if (n) rc = 1;
         ed_b((uint32_t)rc); ed_g6_put(&px_g6); ed_b(px_boost);
+        for (uint32_t i = 0; i < 4u; i++) ed_b(px_g6.lng[i]);   /* (protocol 12) */
         break;
     case ED_PATH:                                      /* protocol 10 (ettorebox beta 56): the playing preset's parallel section,
                                                         * path B (px_midi.h px_path_*): nothing (read), or split, merge, path B's

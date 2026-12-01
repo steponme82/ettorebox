@@ -329,13 +329,18 @@ static void px_scn_load(uint32_t slot);                /* (px_store.h: the slot'
  * the Chocolate's buttons A-D and the expression pedal by their Control Change numbers, the expression pedal's own travel
  * (heel, toe: 0..127), the boost's switch (0 none, 1 FOOT L, 2 FOOT R, 3..6 A..D), flags, the web editor's starting points
  * (4 slots, 0xFF none), and each preset's boost (dB + 1, 0..13: 0 is the default, PX_BOOST_DEF) */
-typedef struct { uint8_t choc[4], exp_cc, exp_lo, exp_hi, boost_sw, flags, start[4], boost[52]; } px_g6_t;
+/* Ettorebox beta 60: lng, the Chocolate's A-D long presses, by their numbers: the Chocolate itself tells a long press from a
+ * short one (its short and long messages, CC 1-4 and CC 51-54 by default), and a long one recalls scene 1-4 in every preset. The
+ * expression pedal has no number until one is set (OFF): nothing but these is read from a controller (px_midi_io.h) */
+typedef struct { uint8_t choc[4], exp_cc, exp_lo, exp_hi, boost_sw, flags, start[4], boost[52], lng[4]; } px_g6_t;
 #define PX_G6_KEEP 0x01u                               /* flags: the boost stays as it is from one preset to the next */
-static const px_g6_t PX_G6_DEF = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu}, {0} };
-static px_g6_t px_g6 = { {1u, 2u, 3u, 4u}, 117u, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu}, {0} };
+#define PX_G6_INIT { {1u, 2u, 3u, 4u}, 0xFFu, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu}, {0}, {51u, 52u, 53u, 54u} }
+static const px_g6_t PX_G6_DEF = PX_G6_INIT;
+static px_g6_t px_g6 = PX_G6_INIT;
 static int px_g6_valid(const px_g6_t *g)
 {
-    for (uint32_t i = 0; i < 4u; i++) if ((g->choc[i] > 125u && g->choc[i] != 0xFFu) || (g->start[i] >= 52u && g->start[i] != 0xFFu)) return 0;
+    for (uint32_t i = 0; i < 4u; i++) if ((g->choc[i] > 125u && g->choc[i] != 0xFFu) || (g->start[i] >= 52u && g->start[i] != 0xFFu) ||
+                                          (g->lng[i] > 125u && g->lng[i] != 0xFFu)) return 0;
     for (uint32_t i = 0; i < 52u; i++) if (g->boost[i] > 13u) return 0;
     return (g->exp_cc <= 125u || g->exp_cc == 0xFFu) && g->exp_lo != g->exp_hi && g->exp_lo <= 127u && g->exp_hi <= 127u &&
            g->boost_sw <= 6u;   /* (a number OFF: 0xFF; a pedal may send more at the heel than at the toe) */
@@ -777,7 +782,7 @@ static void px_path_get(px_path_t *pt)                 /* (the engine's, px_audi
 static void px_path_clear(void) { memset(px_sr.path, 0xFF, sizeof px_sr.path); }   /* (as a blank record: none, the levels 0 dB) */
 /* ettorebox beta 56: each scene's switches, in place of the controls learned (px_sr.sw[scene], PX_SR_SW bytes; px_sr.flags bit
  * 4 + s: scene s has its own). Six switches, 3 bytes each: the pedal's FOOT L and FOOT R (in PLAY's SWITCHES view) and the
- * Chocolate's A-D (px_g6.choc; a tap: held 0.6 s, A-D recall scenes 1-4 in every preset, px_midi_io.h). Byte 0: the job (its
+ * Chocolate's A-D (px_g6.choc; their long presses, px_g6.lng, recall scenes 1-4 in every preset, px_midi_io.h). Byte 0: the job (its
  * high 4 bits) and its block (low 4); bytes 1 and 2: A/B's two models, SCENE's scene. Then the expression pedal (px_g6.exp_cc),
  * 4 bytes: its job and block; the setting (bits 0-2; bit 7: two jobs, the volume while the block is off); the setting at the
  * heel and at the toe (0..100). A scene without its own: no switch does anything, the expression pedal is the pedal's own
@@ -793,11 +798,13 @@ enum { PX_E_AUTO, PX_E_NONE, PX_E_SET, PX_E_N };
 static int px_sw_has(uint32_t sc) { return (px_sr.flags >> (4u + (sc & 3u)) & 1u) != 0u; }
 static int sw_is_boost(uint32_t i) { return px_g6.boost_sw && px_g6.boost_sw == i + 1u; }   /* (switch i the boost's: FOOT L 0,
                                                         * FOOT R 1, A-D 2..5; px_g6.boost_sw 1..6) */
-static int px_choc(uint32_t cc)                        /* which of the Chocolate's A-D sends cc (0..3), -1 none */
+static int px_choc_of(const uint8_t *n, uint32_t cc)   /* which of the four numbers n is cc (0..3), -1 none */
 {
-    for (uint32_t i = 0; i < 4u; i++) if (px_g6.choc[i] == cc) return (int)i;
+    for (uint32_t i = 0; i < 4u; i++) if (n[i] == cc) return (int)i;
     return -1;
 }
+#define px_choc(cc) px_choc_of(px_g6.choc, (cc))       /* which of the Chocolate's A-D sends cc as its press (0..3), -1 none */
+#define px_choc_long(cc) px_choc_of(px_g6.lng, (cc))   /* (beta 60) and as its long press */
 static uint32_t px_sw_job(uint32_t sc, uint32_t i)    /* switch i's job in scene sc (PX_J_NONE: none, or one no build writes) */
 {
     const uint8_t *const s = px_sr.sw[sc & 3u] + 3u * i;

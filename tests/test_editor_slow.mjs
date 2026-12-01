@@ -15,11 +15,15 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SIM = process.env.EDSIM || join(ROOT, "build", "edsim");
 const store = new Map();
 let keeps = true;                                    // false: a browser that keeps nothing (setItem refuses, getItem finds nothing)
-globalThis.localStorage = {
-  getItem: (k) => (keeps && store.has(k) ? store.get(k) : null),
-  setItem: (k, v) => { if (!keeps) throw new Error("QuotaExceededError"); store.set(k, String(v)); },
-  removeItem: (k) => { store.delete(k); },
-};
+// as a browser's Storage, its keys are its own properties: ettorebox beta 60's catalogue walks them (Object.keys) to drop the
+// pedal's older catalogues and the part once the read is whole (docs/pxedit.js catalog)
+globalThis.localStorage = new Proxy({}, {
+  get: (_, k) => (k === "getItem" ? (x) => (keeps && store.has(x) ? store.get(x) : null)
+    : k === "setItem" ? (x, v) => { if (!keeps) throw new Error("QuotaExceededError"); store.set(x, String(v)); }
+    : k === "removeItem" ? (x) => { store.delete(x); } : keeps ? store.get(k) : undefined),
+  ownKeys: () => (keeps ? [...store.keys()] : []),
+  getOwnPropertyDescriptor: (_, k) => (keeps && store.has(k) ? { value: store.get(k), enumerable: true, configurable: true, writable: true } : undefined),
+});
 let failed = 0;
 const ok = (c, what) => { console.log(`${what.padEnd(78)} ${c ? "ok" : "FAIL"}`); if (!c) failed++; };
 let pages = 0;

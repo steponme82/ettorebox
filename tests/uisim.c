@@ -651,8 +651,8 @@ static int switches_view(const char *d)
     return 0;
 }
 /* test build 49: scenes (px_midi.h px_sc): CAB held turns PLAY's view round; in SCENES' view the knob picks one, PUSH recalls
- * it, the footswitches step them (beta 56: the Chocolate's A-D held, px_midi_io.h); the one playing keeps what is switched;
- * SAVE writes them */
+ * it, the footswitches step them (beta 56: the Chocolate's A-D held; beta 60: their long presses, px_midi_io.h); the one playing
+ * keeps what is switched; SAVE writes them */
 static int scenes(const char *d)
 {
     learn_saved = 0;
@@ -786,6 +786,95 @@ static int scenes(const char *d)
         CHECK(px_sw_job(0, 0) == PX_J_ON && px_sw_job(2, 0) == PX_J_TAP && ui_dirty(), "scenes: each its own; a change is EDITED");
     }
     px_live = 0; memset(&px_sc, 0, sizeof px_sc); memset(px_sc_tab, 0, sizeof px_sc_tab); ui_home(); full();
+    return 0;
+}
+/* ettorebox beta 60: SCENES' view (px_live 2) has a top of its own, for playing live (ui.h draw_play_top leaves it to draw_live's
+ * sv_rows): the preset's number and name in one row, EDITED (else the amp) at its right; small, what a press of the Chocolate's
+ * A-D does in the scene playing, two by two, each in its colour (a block's while it is on, dark while off; the boost red while on),
+ * a letter dark when its number is OFF; EXP and the expression pedal's job, or NO NUMBER (EXP CC) while EXP CC is OFF; the line
+ * at y 112; the scene tiles from y 122, LONG A..LONG D under their names, nothing where that long number is OFF. Every pixel
+ * drawn: coming into the view, leaving it, coming back from a block page, the boost's background */
+static int scenes_top(const char *d)
+{
+    const uint32_t y1 = P_NUM_Y + 2u, ya = P_NUM_Y + 29u, yc = P_NUM_Y + 47u, ye = P_NUM_Y + 65u;
+    const uint32_t ul = T_Y0 + 2u + 27u, ul2 = T_Y0 + 2u + 50u + 27u;   /* (the tiles' lines under: scenes 1-2, 3-4) */
+    px_live = 0; px_sc_feet = 0; px_g6 = PX_G6_DEF; px_boost = 0;
+    memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]);
+    ui_home(); load_preset(9); cur_preset = 9; hold(0, 10); full();
+    px_sw_clear(0);                                    /* (scene 1's own switches: A the DELAY on/off, B scene 2, C TAP, D HOLD
+                                                        * the REVERB; the pedal on DELAY's third setting, two jobs) */
+    px_sr.sw[0][3u * PX_SW_A] = (uint8_t)(PX_J_ON << 4 | PX_B_DELAY);
+    px_sr.sw[0][3u * (PX_SW_A + 1u)] = (uint8_t)(PX_J_SCENE << 4); px_sr.sw[0][3u * (PX_SW_A + 1u) + 1u] = 1u;
+    px_sr.sw[0][3u * (PX_SW_A + 2u)] = (uint8_t)(PX_J_TAP << 4);
+    px_sr.sw[0][3u * (PX_SW_A + 3u)] = (uint8_t)(PX_J_HOLD << 4 | PX_B_REVERB);
+    px_sr.sw[0][PX_SW_EXP] = (uint8_t)(PX_E_SET << 4 | PX_B_DELAY); px_sr.sw[0][PX_SW_EXP + 1u] = (uint8_t)(2u | PX_E_DUAL);
+    px_sr.sw[0][PX_SW_EXP + 2u] = 20u; px_sr.sw[0][PX_SW_EXP + 3u] = 80u;
+    px_g6.exp_cc = 117u;
+    PRESET.on[PX_B_DELAY] = 1; PRESET.on[PX_B_REVERB] = 0;
+    px_live = 2; hold(0, 10); full(); shot(d, "scenes_top");
+    CHECK(ui_live() && px_sc.cur == 0u && px_sw_job(0, PX_SW_A) == PX_J_ON && ui_dirty(), "scenes top: SCENES' view, scene 1 its own switches (EDITED)");
+    CHECK(count_col(4, y1, 30, 23, UI_ACC) > 0 && count_col(34, y1, 120, 23, UI_TXT) > 0 && count_col(150, P_NUM_Y + 6u, 86, 15, UI_ACC) > 0,
+          "scenes top: row 1, the number amber, the name, EDITED amber at the right");
+    CHECK(count_col(4, ya, 13, 15, UI_ACC) > 0 && count_col(18, ya, 100, 15, BLK_COL[PX_B_DELAY]) > 0,
+          "scenes top: A, its letter amber, its job (DLY and its model) in the DELAY's colour, on");
+    CHECK(count_col(122, ya, 13, 15, UI_ACC) > 0 && count_col(136, ya, 100, 15, UI_TXT) > 0 && count_col(18, yc, 100, 15, UI_TXT) > 0,
+          "scenes top: B's SCENE 2 and C's TAP and its tempo");
+    CHECK(count_col(136, yc, 100, 15, UI_DIM) > 0 && !count_col(136, yc, 100, 15, BLK_COL[PX_B_REVERB]),
+          "scenes top: D's REV HOLD dark (the REVERB off)");
+    CHECK(count_col(4, ye, 34, 15, UI_ACC) > 0 && count_col(40, ye, 196, 15, UI_TXT) > 0, "scenes top: EXP, its job (DLY's setting + VOL)");
+    CHECK(count_col(16, P_NAME_Y + 36u, 208, 1, C_LINE) == 208, "scenes top: the line at y 112");
+    /* (x 236-239: the two-job pedal's line at the screen's edge, test build 51, red while the DELAY is on: none of the rows there) */
+    CHECK(count_col(0, P_NUM_Y, 236, y1 - P_NUM_Y, UI_BG) == (int)(236u * (y1 - P_NUM_Y)) &&
+          count_col(0, y1 + 23u, 236, ya - y1 - 23u, UI_BG) == (int)(236u * (ya - y1 - 23u)) &&
+          count_col(0, ya + 15u, 236, yc - ya - 15u, UI_BG) == (int)(236u * (yc - ya - 15u)) &&
+          count_col(0, yc + 15u, 236, ye - yc - 15u, UI_BG) == (int)(236u * (ye - yc - 15u)) &&
+          count_col(0, ye + 15u, 236, P_NAME_Y + 36u - ye - 15u, UI_BG) == (int)(236u * (P_NAME_Y + 36u - ye - 15u)) &&
+          count_col(0, P_NAME_Y + 37u, 236, T_Y0 - P_NAME_Y - 37u, UI_BG) == (int)(236u * (T_Y0 - P_NAME_Y - 37u)) &&
+          count_col(0, P_NUM_Y, 4, P_NAME_Y + 36u - P_NUM_Y, UI_BG) == (int)(4u * (P_NAME_Y + 36u - P_NUM_Y)) &&
+          count_col(236, P_NUM_Y, 4, T_Y0 - P_NUM_Y, RED) == (int)(4u * (T_Y0 - P_NUM_Y)),
+          "scenes top: the rows apart (nothing between them, at the left edge or by the line), the edge's red line beside them");
+    CHECK(count_col(8, ul, 107, 15, BLK) > 0 && count_col(125, ul2, 107, 15, UI_TXT) > 0,
+          "scenes top: the tiles say LONG A (scene 1, playing: dark on amber) .. LONG D");
+    {   /* the texts it draws: A-D's jobs in 100 px, EXP's in 196 (ft_box leaves out what does not fit) */
+        char t[40]; uint16_t c;
+        for (uint32_t i = 0; i < 4u; i++) { sv_job(PX_SW_A + i, t, &c); if (ft_width(&FT_SM, t) > 100u) { printf("scenes top: \"%s\" does not fit\n", t); return 1; } }
+        t[0] = 0; sw_exp_text(t);
+        CHECK(ft_width(&FT_SM, t) <= 196u && strstr(t, " + VOL") && ft_width(&FT_SM, "NO NUMBER (EXP CC)") <= 196u, "scenes top: EXP's texts fit");
+    }
+    ui_action(UA_SAVE); save_confirm(); hold(0, 10); ui_render(); shot(d, "scenes_top_saved");
+    CHECK(!ui_dirty() && !count_col(150, P_NUM_Y + 6u, 86, 15, UI_ACC) && count_col(150, P_NUM_Y + 6u, 86, 15, UI_DIM) > 0,
+          "scenes top: saved, EDITED gone, the amp in its place (grey)");
+    px_g6.choc[1] = 0xFFu; px_g6.lng[3] = 0xFFu; px_g6.exp_cc = 0xFFu;
+    hold(0, 10); ui_render(); shot(d, "scenes_top_offs");
+    CHECK(count_col(122, ya, 13, 15, UI_DIM) > 0 && !count_col(122, ya, 13, 15, UI_ACC), "scenes top: CHOC B OFF, its letter dark");
+    CHECK(!count_col(4, ye, 236, 15, UI_ACC) && !count_col(40, ye, 196, 15, UI_TXT) && count_col(40, ye, 196, 15, UI_DIM) > 0,
+          "scenes top: EXP CC OFF: EXP dark, NO NUMBER (EXP CC)");
+    CHECK(!count_col(125, ul2, 107, 15, UI_TXT) && count_col(8, ul, 107, 15, BLK) > 0, "scenes top: LONG D OFF: nothing under SCENE 4");
+    ui_sw_do(PX_SW_A, T); hold(0, 10); ui_render();    /* (A's press: the DELAY off) */
+    CHECK(!PRESET.on[PX_B_DELAY] && !count_col(18, ya, 100, 15, BLK_COL[PX_B_DELAY]) && count_col(18, ya, 100, 15, UI_DIM) > 0,
+          "scenes top: A's press, the DELAY off: its job dark");
+    ui_sw_do(PX_SW_A + 1u, T); hold(0, 10); ui_render(); shot(d, "scenes_top_scene_2");   /* (B's press: scene 2, new, its
+                                                        * switches those of scene 1) */
+    CHECK(px_sc.cur == 1u && count_col(136, ya, 100, 15, UI_ACC) > 0 && count_col(125, ul, 107, 15, BLK) > 0,
+          "scenes top: B's press: scene 2 plays, B's SCENE 2 amber, its tile lit");
+    px_g6.boost_sw = 3u; hold(0, 10); ui_render();     /* (A the boost's switch, off) */
+    CHECK(count_col(18, ya, 100, 15, UI_DIM) > 0 && !count_col(18, ya, 100, 15, RED), "scenes top: A the boost's switch: BOOST +6, dark while off");
+    poison(); px_boost = 1; hold(0, 10); ui_render(); shot(d, "scenes_top_boost_on");   /* (another background: all drawn again) */
+    CHECK(ui_bg_now == UI_BOOST_BG && count_col(18, ya, 100, 15, RED) > 0, "scenes top: the boost on: A's BOOST +6 red, on dark red");
+    px_boost = 0; hold(0, 10); ui_render();
+    tap(UB_AMP); hold(0, 10); ui_render();             /* (the AMP's page over the screen, then back) */
+    CHECK(ui_mode == M_BLOCK && ui_blk == PX_B_AMP, "scenes top: the AMP's page");
+    poison(); tap(UB_HOME); hold(0, 10); ui_render(); shot(d, "scenes_top_back");
+    CHECK(ui_mode == M_CHAIN && ui_live() && count_col(4, y1, 30, 23, UI_ACC) > 0 && count_col(16, P_NAME_Y + 36u, 208, 1, C_LINE) == 208,
+          "scenes top: HOME, back in SCENES' view, its top drawn again");
+    poison(); px_live = 0; hold(0, 10); ui_render(); shot(d, "scenes_top_left_for_chain");
+    CHECK(!ui_live() && count_col(6, P_NUM_Y, 84, 45, UI_ACC) > 0, "scenes top: PLAY VIEW CHAIN: the big number again");
+    poison(); px_live = 2; hold(0, 10); ui_render(); shot(d, "scenes_top_again");
+    CHECK(ui_live() && count_col(0, P_NAME_Y + 37u, 236, T_Y0 - P_NAME_Y - 37u, UI_BG) == (int)(236u * (T_Y0 - P_NAME_Y - 37u)) &&
+          count_col(4, y1, 30, 23, UI_ACC) > 0, "scenes top: SCENES' view again");
+    px_g6 = PX_G6_DEF; px_boost = 0;
+    saved_ok[9] = 0; uis_sr_ok[9] = 0; memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]); st_gen++;
+    px_live = 0; ui_home(); load_preset(9); hold(0, 10); full();
     return 0;
 }
 /* test build 41: the USB footswitch's notes on the footer (px_usbhost.h pxu_note): PLAY across the footer, a block page in the
@@ -1437,8 +1526,10 @@ int main(int argc, char **argv)
         midi_knob(1);
         if (px_vol_at || uis_place != 0) { printf("midi: VOL PEDAL must turn back to AT INPUT\n"); return 1; }
         if (ft_width(&FT_SM, "BEFORE DLY") > 92u || ft_width(&FT_SM, "VOL PEDAL") > 140u) { printf("midi: VOL PEDAL's texts must fit\n"); return 1; }
-        /* ettorebox beta 56: the controller: CHOC A-D (CC 1-4 at first), EXP CC (117), what the pedal sends at its heel and toe
-         * (0, 127). A number by the knob (OFF, 0..125), or the last message's, holding FX; the heel and the toe never the same */
+        /* ettorebox beta 56: the controller: CHOC A-D (CC 1-4 at first), EXP CC, what the pedal sends at its heel and toe
+         * (0, 127). A number by the knob (OFF, 0..125), or the last message's, holding FX; the heel and the toe never the same.
+         * Beta 60: LONG A-D after CHOC D (the numbers the Chocolate sends for its long presses, CC 51-54 at first), by the knob
+         * and holding FX as CHOC's; then EXP CC, OFF at first (no number until set) */
         midi_push();
         if (mi_row != MI_CHOCA || px_g6.choc[0] != 1u) { printf("midi: CHOC A must follow VOL PEDAL, CC 1 at first\n"); return 1; }
         midi_knob(-1); midi_knob(-1);
@@ -1449,7 +1540,37 @@ int main(int argc, char **argv)
         ui_action(UA_MIDI); midi_draw(); shot(d, "midi_choc_a_taken");
         if (px_g6.choc[0] != 20u) { printf("midi: holding FX on CHOC A must take the last message's CC 20\n"); return 1; }
         midi_push(); midi_push(); midi_push(); midi_push();
-        if (mi_row != MI_EXPCC || px_g6.exp_cc != 117u) { printf("midi: EXP CC must follow CHOC D, CC 117 at first\n"); return 1; }
+        if (mi_row != MI_LONGA || MI_LONGA != MI_CHOCD + 1u || px_g6.lng[0] != 51u || px_g6.lng[1] != 52u || px_g6.lng[2] != 53u ||
+            px_g6.lng[3] != 54u) {
+            printf("midi: LONG A must follow CHOC D, LONG A-D on CC 51-54 at first\n"); return 1;
+        }
+        midi_draw(); shot(d, "midi_long_a");
+        if (!count_col(4, 36, 232, 120, UI_TXT)) { printf("midi: the LONG rows must be drawn\n"); return 1; }
+        midi_knob(1);
+        if (px_g6.lng[0] != 52u) { printf("midi: LONG A must step up by one, CC 52\n"); return 1; }
+        for (int i = 0; i < 53; i++) midi_knob(-1);
+        if (px_g6.lng[0] != 0xFFu) { printf("midi: LONG A must step down past CC 0 to OFF\n"); return 1; }
+        midi_draw(); shot(d, "midi_long_a_off");
+        midi_knob(-1);
+        if (px_g6.lng[0] != 125u) { printf("midi: LONG A must go round OFF -> 125 (126 and 127 are the footswitches')\n"); return 1; }
+        mid_last[0] = PXM_CC; mid_last[1] = 90; mid_last[2] = 127;
+        ui_action(UA_MIDI); midi_draw(); shot(d, "midi_long_a_taken");
+        if (px_g6.lng[0] != 90u || px_g6.choc[0] != 20u) { printf("midi: holding FX on LONG A must take the last message's CC 90 (CHOC A kept)\n"); return 1; }
+        mid_last[1] = 126; ui_action(UA_MIDI);
+        if (px_g6.lng[0] != 90u) { printf("midi: holding FX on LONG A must not take CC 126 (the left footswitch's)\n"); return 1; }
+        midi_push();
+        mid_last[0] = PXM_PC; mid_last[1] = 7; ui_action(UA_MIDI);
+        if (mi_row != MI_LONGB || px_g6.lng[1] != 52u) { printf("midi: LONG B must follow LONG A, and holding FX must not take a Program Change\n"); return 1; }
+        midi_knob(-1);
+        if (px_g6.lng[1] != 51u || px_g6.lng[0] != 90u) { printf("midi: LONG B must step on its own\n"); return 1; }
+        midi_push(); midi_push();
+        if (mi_row != MI_LONGD || MI_LONGD != MI_LONGA + 3u) { printf("midi: LONG C and LONG D must follow\n"); return 1; }
+        if (ft_width(&FT_SM, "LONG A") > 140u || ft_width(&FT_SM, "LONG D") > 140u) { printf("midi: the LONG rows' names must fit\n"); return 1; }
+        midi_push();
+        if (mi_row != MI_EXPCC || MI_EXPCC != MI_LONGD + 1u || px_g6.exp_cc != 0xFFu) { printf("midi: EXP CC must follow LONG D, OFF at first\n"); return 1; }
+        midi_draw(); shot(d, "midi_exp_cc_off");
+        mid_last[0] = PXM_CC; mid_last[1] = 117; mid_last[2] = 64; ui_action(UA_MIDI);
+        if (px_g6.exp_cc != 117u) { printf("midi: holding FX on EXP CC must take the pedal's CC 117\n"); return 1; }
         midi_push();
         mid_last[1] = 117; mid_last[2] = 9; ui_action(UA_MIDI);
         if (mi_row != MI_EXPLO || px_g6.exp_lo != 9u) { printf("midi: EXP HEEL must take the pedal's value holding FX\n"); return 1; }
@@ -1689,6 +1810,14 @@ int main(int argc, char **argv)
         if (midi_saved != s0 + 1 || px_out_mode == b0) { printf("midi: OUTPUT changed alone must be saved on leaving\n"); return 1; }
         px_out_mode = 0;
     }
+    {   /* ettorebox beta 60: a LONG row alone changed: saved on leaving (the globals' record) */
+        const int s0 = midi_saved;
+        px_g6 = PX_G6_DEF;
+        midi_open(); while (mi_row != MI_LONGC) midi_push();
+        midi_knob(1); midi_close();
+        if (midi_saved != s0 + 1 || px_g6.lng[2] != 54u) { printf("midi: LONG C changed alone must be saved on leaving\n"); return 1; }
+        px_g6 = PX_G6_DEF;
+    }
     {   /* ettorebox beta 53: an EQ row alone changed: saved on leaving; back as it was: not saved */
         const int s0 = midi_saved;
         midi_open(); while (mi_row != MI_EQF) midi_push();
@@ -1727,7 +1856,8 @@ int main(int argc, char **argv)
     midi_knob(-1); if (mid_cfg.chan != 16) { printf("midi: omni - 1 must wrap to 16\n"); return 1; }
 #if PX_OWN_FX
     return quick_wins(d) || overhaul(d) || pad_gestures(d) || usb_notes(d) || switches_view(d) || scenes(d) || two_jobs(d) ||
-           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d) || boost(d) || scene_sounds(d) || helix_grid(d);
+           gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d) || boost(d) || scene_sounds(d) || helix_grid(d) ||
+           scenes_top(d);
 #else
     return quick_wins(d) || overhaul(d);
 #endif
