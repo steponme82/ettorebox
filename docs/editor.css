@@ -321,6 +321,11 @@ body[data-view="sound"] #view-sound, body[data-view="models"] #view-models, body
 @media (hover: hover) and (pointer: fine) { .type button:hover:not(:disabled) { background: var(--raised); } }
 .type button:active:not(:disabled) { background: var(--raised); }
 .params { display: grid; gap: 2px; }
+/* ettorebox beta 59: the model drawn (edpedal.js): above the settings, dimmed while the block is off */
+.bart { display: flex; justify-content: center; }
+.bart svg { inline-size: min(100%, 300px); block-size: auto; transition: opacity 0.15s, filter 0.15s; }
+.block.off .bart svg { opacity: 0.55; filter: saturate(0.55); }
+.bart:empty { display: none; }
 .prm { display: grid; grid-template-columns: minmax(7ch, 12ch) 30px minmax(0, 1fr) 30px minmax(6ch, 9ch); align-items: center; gap: 8px; min-block-size: 44px; }
 .prm.one { grid-template-columns: minmax(7ch, 12ch) minmax(0, 1fr); }
 .prm label { font-weight: 700; font-size: 0.875rem; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -612,7 +617,7 @@ a.tone-u[href] { text-decoration: underline; }
 .sc-grid table { border-collapse: collapse; font-size: 0.8125rem; }
 .sc-grid th, .sc-grid td { padding: 4px 12px; text-align: center; border-block-end: 1px solid var(--line-soft); }
 .sc-grid thead small { display: block; font-weight: 500; color: var(--dim); }
-.sc-grid .sc-name { display: block; margin: 4px auto 0; inline-size: 6ch; min-block-size: 30px; padding-inline: 4px; text-align: center; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.sc-grid .sc-name { display: block; margin: 4px auto 0; inline-size: 11ch; max-inline-size: 100%; min-block-size: 30px; padding-inline: 4px; text-align: center; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
 .sc-grid tbody th { text-align: start; border-inline-start: 3px solid var(--c); }
 .sc-grid input { inline-size: 20px; block-size: 20px; accent-color: var(--acc); }
 .sc-grid .sc-tone { min-block-size: 30px; padding-inline: 6px; font-size: 0.75rem; }   /* (test build 53: a scene's tone) */

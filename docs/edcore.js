@@ -65,7 +65,7 @@ export const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many
 export const blk = (b) => app.cat.blocks[b];
 export const typeOf = (preset, b) => blk(b).types[preset.type[b]] || blk(b).types[0];
 // the types a block has in this firmware, by index: ettorebox beta 57 names its hidden ones "" (the AMP: NAM alone)
-export const shownTypes = (b) => blk(b).types.map((t, i) => (t && t.name ? i : -1)).filter((i) => i >= 0);
+export const shownTypes = (b) => blk(b).types.map((t, i) => (t && t.name && !t.hidden ? i : -1)).filter((i) => i >= 0);
 export const blockIndex = (label) => app.cat.blocks.findIndex((x) => x.label === label);
 
 // a setting that picks one of a few named things (a model, an interval, a pattern) is a choice, not a slider:

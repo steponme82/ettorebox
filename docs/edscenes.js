@@ -3,7 +3,8 @@
 // "Scenes"). Four sets of blocks on and off a preset; recalling one switches the blocks to it, as CC 65 to 68 and the
 // footswitches do on the pedal. The scene playing is the blocks as they are now: switching a block changes it, as on the
 // pedal. Another scene's blocks are set here directly. SAVE keeps them with the sound; recalling one is no change. Since test
-// build 50 a scene has a name of up to 3 characters, typed here only: the pedal shows it in place of SCENE n. Since test build
+// build 50 a scene has a name of up to 3 characters (8 from ettorebox beta 59, protocol 11), typed here only: the pedal shows it
+// in place of SCENE n. Since test build
 // 53 (protocol 8) a guitar tone of its own, over the preset's (the GT page's GTR TONE, else the SETTINGS page's). Since ettorebox
 // beta 56 (protocol 10) a scene is a whole sound, each block's model and settings too, and it has its own switches: what the
 // pedal's FOOT L and FOOT R (in PLAY's SWITCHES view), the Chocolate's A to D and the expression pedal do while it plays.
@@ -78,6 +79,7 @@ export function switchWords(n, i) {
   if (s.job === 4) return { short: "TAP", long: "Tap tempo" };
   if (s.job === 5) return { short: "NEXT", long: "Next preset" };
   if (s.job === 6) return { short: "PREV", long: "Previous preset" };
+  if (s.job === 7 && B) return { short: `${B.label} HOLD`, long: `${B.name} while held`, b: s.block };   // (protocol 11)
   return NONE;
 }
 const valText = (P, v) => (P && P.texts && P.texts[v]) || String(v);
@@ -128,19 +130,22 @@ function drawSwitch() {
 }
 function swRows(body, n, i) {
   const order = app.st.preset.order, t = tableOf(n), s = (t && t.sw[i]) || { job: 0, block: 0, a: 0, b: 0 };
-  const key = s.job === 1 ? `on:${s.block}` : s.job === 2 ? `ab:${s.block}` : s.job === 3 ? `scene:${s.a}` : s.job === 4 ? "tap" : s.job === 5 ? "next" : s.job === 6 ? "prev" : "none";
+  const key = s.job === 1 ? `on:${s.block}` : s.job === 2 ? `ab:${s.block}` : s.job === 3 ? `scene:${s.a}` : s.job === 4 ? "tap" : s.job === 5 ? "next" : s.job === 6 ? "prev" :
+    s.job === 7 ? `hold:${s.block}` : "none";
   const pick = h("select", { "aria-label": `${SW_LABEL[i]} in ${title(n)}`, onchange: () => {
     const [k, a] = pick.value.split(":"), b = +a;
     putSwitches(n, (x) => {
       if (k === "on") x.sw[i] = { job: 1, block: b, a: 0, b: 0 };
       else if (k === "ab") { const v = shownTypes(b), ta = Math.max(0, blk(b).types.indexOf(typeIn(n, b))), at = Math.max(0, v.indexOf(ta)); x.sw[i] = { job: 2, block: b, a: ta, b: v[(at + 1) % v.length] }; }
       else if (k === "scene") x.sw[i] = { job: 3, block: 0, a: b, b: 0 };
+      else if (k === "hold") x.sw[i] = { job: 7, block: b, a: 0, b: 0 };
       else x.sw[i] = { job: { tap: 4, next: 5, prev: 6 }[k] || 0, block: 0, a: 0, b: 0 };
     });
   } },
     h("option", { value: "none", text: "Nothing" }),
     h("optgroup", { label: "A block on / off" }, order.map((b) => h("option", { value: `on:${b}`, text: `${blk(b).name} on / off` }))),
     h("optgroup", { label: "A block's two models in turn" }, order.filter((b) => shownTypes(b).length > 1).map((b) => h("option", { value: `ab:${b}`, text: `${blk(b).name}: two models` }))),
+    app.ed.info.proto >= 11 && h("optgroup", { label: "A block while held (on if it is off)" }, order.map((b) => h("option", { value: `hold:${b}`, text: `${blk(b).name} while held` }))),
     h("optgroup", { label: "A scene" }, Array.from({ length: N }, (_, k) => h("option", { value: `scene:${k}`, text: title(k) }))),
     h("optgroup", { label: "Tempo and presets" }, h("option", { value: "tap", text: "Tap tempo" }), h("option", { value: "next", text: "Next preset" }), h("option", { value: "prev", text: "Previous preset" })));
   pick.value = key;
@@ -213,12 +218,13 @@ function draw() {
         text: open ? "Close" : "Edit scenes", onclick: () => { open = !open; render(); } })),
     open && grid(order));
 }
-// (test build 50) a scene's name: up to 3 characters, in capitals as the pedal draws them; empty, the pedal shows SCENE n
+// (test build 50) a scene's name: up to 3 characters (beta 59: 8, Editor.sceneNameMax), in capitals as the pedal draws them;
+// empty, the pedal shows SCENE n
 function nameField(n) {
-  const f = h("input", { class: "sc-name", value: sc.names[n], maxLength: 3, spellcheck: false, autocomplete: "off", autocapitalize: "characters",
-    "aria-label": `Name of scene ${n + 1}, 3 characters at most`, placeholder: "–",
-    oninput: () => { const t = cleanSceneName(f.value); if (t !== f.value.trim()) f.value = t; },
-    onchange: () => { const t = cleanSceneName(f.value); f.value = t; if (t !== sc.names[n]) change(() => app.ed.sceneName(n, t)); },
+  const f = h("input", { class: "sc-name", value: sc.names[n], maxLength: app.ed.sceneNameMax, spellcheck: false, autocomplete: "off", autocapitalize: "characters",
+    "aria-label": `Name of scene ${n + 1}, ${app.ed.sceneNameMax} characters at most`, placeholder: "–",
+    oninput: () => { const t = cleanSceneName(f.value, app.ed.sceneNameMax); if (t !== f.value.trim()) f.value = t; },
+    onchange: () => { const t = cleanSceneName(f.value, app.ed.sceneNameMax); f.value = t; if (t !== sc.names[n]) change(() => app.ed.sceneName(n, t)); },
     onkeydown: (e) => { if (e.key === "Enter") f.blur(); } });
   return f;
 }
@@ -269,7 +275,7 @@ function grid(order) {
           Array.from({ length: N }, (_, n) => { const w = i === "exp" ? expWords(n) : switchWords(n, i);
             return h("td", {}, h("button", { type: "button", class: `sc-sw${w === NONE || w.job === "none" ? " none" : ""}${w.boost ? " boost" : ""}`, text: w.short, title: w.long,
               "aria-label": `${i === "exp" ? "Expression pedal" : SW_LABEL[i]} in ${title(n)}: ${w.long}. Change it`, onclick: () => openSwitch(n, i) })); })))))),
-    h("p", { class: "dim small", text: `The scene playing is the blocks as they are: switch one and the scene keeps it. Another scene's blocks are set here, and setting one stores it.${has10() ? " Each scene keeps its whole sound, every block's model and settings: change them while it plays, or Take it gives a scene the sound playing. The model is shown where it is not the one playing." : ""}${sc.names ? " A name of up to 3 characters shows on the pedal in place of SCENE n." : ""}${sc.tones ? " TONE: the scene's own guitar tone; Preset follows the preset's (its GT page, else SETTINGS)." : ""}${sc.steps ? " INPUT: the scene's level over the patch's, for a quieter pickup (a piezo)." : ""}${has10() ? " Switches: what each does while the scene plays (FOOT L and FOOT R in the pedal's SWITCHES view; the Chocolate's A to D held 0.6 s recall scenes 1 to 4)." : ""} Save the preset to keep its scenes; recalling a scene is not a change.` }),
+    h("p", { class: "dim small", text: `The scene playing is the blocks as they are: switch one and the scene keeps it. Another scene's blocks are set here, and setting one stores it.${has10() ? " Each scene keeps its whole sound, every block's model and settings: change them while it plays, or Take it gives a scene the sound playing. The model is shown where it is not the one playing." : ""}${sc.names ? ` A name of up to ${app.ed.sceneNameMax} characters shows on the pedal in place of SCENE n.` : ""}${sc.tones ? " TONE: the scene's own guitar tone; Preset follows the preset's (its GT page, else SETTINGS)." : ""}${sc.steps ? " INPUT: the scene's level over the patch's, for a quieter pickup (a piezo)." : ""}${has10() ? " Switches: what each does while the scene plays (FOOT L and FOOT R in the pedal's SWITCHES view; the Chocolate's A to D held 0.6 s recall scenes 1 to 4)." : ""} Save the preset to keep its scenes; recalling a scene is not a change.` }),
     h("div", { class: "sc-forget" }, Array.from({ length: N }, (_, n) => n).filter((n) => stored(n) && n !== sc.cur).map((n) =>
       h("button", { type: "button", class: "btn small", text: `Forget scene ${n + 1}`, title: "Not stored any more: recalled, it takes the blocks as they are",
         onclick: () => change(() => app.ed.sceneForget(n)) }))));
