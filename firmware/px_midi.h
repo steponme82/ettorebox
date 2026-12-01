@@ -938,6 +938,9 @@ static int px_midi_cc_apply(px_preset_t *p, uint32_t cc, uint32_t val, uint32_t 
 #if !PX_AMP_FIT
         if (t.blk == PX_B_AMP) v = PX_AMP_NAM;         /* (beta 57: NAM alone) */
 #endif
+#if PX_OWN_FX
+        if (!px_type_listed(t.blk, (int)v)) return 0;  /* (beta 59: a model left out of the lists: not by a controller either) */
+#endif
         if (p->type[t.blk] == v) return 0;
         p->type[t.blk] = (uint8_t)v;
         return 1;

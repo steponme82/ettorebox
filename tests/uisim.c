@@ -494,6 +494,27 @@ static int pad_gestures(const char *d)
         CHECK(ui_nitems() == 7 && !strcmp(px_type_name(PX_B_SYN, PX_SYN_RHODES), "RHODES"), "RHODES: its page has MODEL, ON and five settings");
         PRESET.type[PX_B_SYN] = t0;
     }
+    {   /* ettorebox beta 59: ACOUSTIC's page (GUITAR a list, "GUITAR 1/9" and the body's full name; PIEZO; BASS and TREBLE in dB)
+         * and PITCH's 12-STRING; SYN's model row turned all the way round never stops on a model left out of the lists */
+        const uint8_t t0 = PRESET.type[PX_B_SYN], t1 = PRESET.type[PX_B_PITCH];
+        PRESET.type[PX_B_SYN] = PX_SYN_ACOU; { static const uint8_t K[5] = {5, 25, 70, 50, 50}; memcpy(PRESET.p[PX_B_SYN], K, 5); }
+        ui_blk = PX_B_SYN; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_syn_acoustic");
+        CHECK(ui_nitems() == 7 && ui_list_n(PX_B_SYN, PX_SYN_ACOU, 0) == PX_AC_GUITARS && !strcmp(px_type_name(PX_B_SYN, PX_SYN_ACOU), "ACOUSTIC"),
+              "ACOUSTIC: its page has MODEL, ON and five settings, GUITAR a list of nine bodies");
+        PRESET.type[PX_B_PITCH] = PX_PIT_12STR; { static const uint8_t K[5] = {70, 0, 50, 0, 0}; memcpy(PRESET.p[PX_B_PITCH], K, 5); }
+        ui_blk = PX_B_PITCH; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_pitch_12string");
+        CHECK(ui_nitems() == 5 && !strcmp(px_type_name(PX_B_PITCH, PX_PIT_12STR), "12-STRING"), "PITCH's 12-STRING: MODEL, ON and three settings");
+        int left = 0, seen = 0;
+        ui_blk = PX_B_SYN; ui_mode = M_EDIT; ui_item = 0;
+        for (int i = 0; i < 2 * PX_SYN_COUNT; i++) {
+            ui_turn(1, 0);
+            if (!px_type_listed(PX_B_SYN, PRESET.type[PX_B_SYN])) left++;
+            if (PRESET.type[PX_B_SYN] == PX_SYN_ACOU) seen++;
+        }
+        CHECK(!left && seen == 2, "SYN's model row: ACOUSTIC twice in two turns round, never PWM SYNTH, TAPE FLUTE, SYN's 12-STRING or OLD ACOUSTIC");
+        ui_mode = M_BLOCK;
+        PRESET.type[PX_B_SYN] = t0; PRESET.type[PX_B_PITCH] = t1;
+    }
     load_preset(9); PRESET.on[PX_B_PITCH] = 1; PRESET.type[PX_B_PITCH] = PX_PIT_LOWOCT;
     { static const uint8_t K[5] = {40, 70, 100, 33, 50}; memcpy(PRESET.p[PX_B_PITCH], K, 5); }
     ui_blk = PX_B_PITCH; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_pitch_low_octave");

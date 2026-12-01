@@ -242,7 +242,8 @@ export class Editor {
             const texts = []; for (let v = 0; v <= 100; v++) texts.push(q.s());
             params[k].texts = texts;
           }
-          blocks[b].types[t] = { name, params };
+          // ettorebox beta 59: "~NAME" is a model the pedal still plays where a preset has it, but no longer offers (hidden)
+          blocks[b].types[t] = name[0] === "~" ? { name: name.slice(1), params, hidden: true } : { name, params };
           progress(++done / total);
           keep(false);
         }

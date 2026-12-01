@@ -24,8 +24,8 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 // at most.
 const BLE = !!process.env.EDSIM_BLE;
 const FX = !!process.env.EDSIM_FX;           // the Bluetooth audio image's (tests/edsim.c -DPX_OWN_FX=1): protocol 5, test build 39
-const NOFIT = !!process.env.EDSIM_NOFIT;     // ettorebox beta 57's (-DPX_AMP_FIT=0): no fitted amp, INFO "FX12"; beta 58 "FX13"
-const FXV = NOFIT ? "v39 FX13" : "v39 FX11";
+const NOFIT = !!process.env.EDSIM_NOFIT;     // ettorebox beta 57's (-DPX_AMP_FIT=0): no fitted amp, INFO "FX12"; beta 58 "FX13"; 59 "FX14"
+const FXV = NOFIT ? "v39 FX14" : "v39 FX11";
 const SIM = process.env.EDSIM || join(ROOT, "build", BLE ? "edsim_bt" : "edsim");
 const TMP = mkdtempSync(join(tmpdir(), "opedit-"));
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };

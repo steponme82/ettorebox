@@ -423,11 +423,12 @@ static const char *const PN_HARM[] = {"INTERVAL", "MIX"};
 static const char *const PN_DET[] = {"CENTS", "MIX"};
 #if PX_OWN_FX
 static const char *const PN_LOWOCT[] = {"RANGE", "OCT -1", "DRY", "GROWL", "COMP"};
+static const char *const PN_P12[] = {"OCTAVE", "DETUNE", "TONE"};   /* (ettorebox beta 59: 12-STRING, as SYN's) */
 #endif
 static const tdef T_PITCH[PX_PIT_COUNT] = {
     {"OCTAVER", 5, PN_OCT}, {"POLY OCTAVE", 3, PN_POLY}, {"WHAMMY", PX_WHAM_NP, PN_WHAM}, {"HARMONIZER", 2, PN_HARM},
 #if PX_OWN_FX
-    {"DETUNE", 2, PN_DET}, {"LOW OCTAVE", 5, PN_LOWOCT}};
+    {"DETUNE", 2, PN_DET}, {"LOW OCTAVE", 5, PN_LOWOCT}, {"12-STRING", 3, PN_P12}};
 #else
     {"DETUNE", 2, PN_DET}};
 #endif
@@ -468,13 +469,16 @@ static const char *const PN_BAR[] = {"TUNE", "TONE", "MIX"};
 static const char *const PN_PAD[] = {"ATTACK", "RELEASE", "TONE", "MOTION", "MIX"};
 static const char *const PN_FLU[] = {"ATTACK", "BREATH", "WOW", "TONE", "DRY"};   /* test build 44: TAPE FLUTE */
 static const char *const PN_RHO[] = {"DECAY", "BARK", "BELL", "TREMOLO", "DRY"};   /* ettorebox beta 58: RHODES */
+static const char *const PN_ACU[] = {"GUITAR", "PIEZO", "MIX", "BASS", "TREBLE"};   /* ettorebox beta 59: ACOUSTIC */
+static const char *const AC_SHORT[PX_AC_GUITARS] = {"DREAD", "GIBSON", "TAYLOR", "OM", "JUMBO", "PARLOR", "NYLON", "FLAMENC",
+                                                     "RESO"};   /* (its GUITAR in 7 letters; px_ac_name: in full) */
 #endif
 static const tdef T_SYN[PX_SYN_COUNT] = {
     {"ORGAN", 5, PN_ORG}, {"CHURCH ORGAN", 5, PN_CHU}, {"STRINGS", 5, PN_STR}, {"CHOIR", 5, PN_CHO},
     {"MONO SYNTH", 5, PN_MONO}, {"PWM SYNTH", 5, PN_PWM}, {"BASS SYNTH", 5, PN_BSY}, {"12-STRING", 3, PN_12S},
 #if PX_OWN_FX
-    {"ACOUSTIC", 4, PN_ACO}, {"SITAR", 4, PN_SIT}, {"BARITONE", 3, PN_BAR}, {"PAD", 5, PN_PAD}, {"TAPE FLUTE", 5, PN_FLU},
-    {"RHODES", 5, PN_RHO}};
+    {"OLD ACOUSTIC", 4, PN_ACO}, {"SITAR", 4, PN_SIT}, {"BARITONE", 3, PN_BAR}, {"PAD", 5, PN_PAD}, {"TAPE FLUTE", 5, PN_FLU},
+    {"RHODES", 5, PN_RHO}, {"ACOUSTIC", 5, PN_ACU}};
 #else
     {"ACOUSTIC", 4, PN_ACO}, {"SITAR", 4, PN_SIT}, {"BARITONE", 3, PN_BAR}};
 #endif
@@ -684,6 +688,18 @@ const char *px_type_name(int b, int t)
     const tdef *d = tdef_of(b, t);
     return d ? d->name : "?";
 }
+#if PX_OWN_FX
+/* ettorebox beta 59: the models a block's lists offer (the pedal's MODEL row and PUSH held with the knob, the switches' two
+ * models, the editor's catalogue). A model left out still plays, by its name, where a preset or a scene has it: SYN's
+ * 12-STRING (moved to PITCH, where it can play beside a SYN model), PWM SYNTH and TAPE FLUTE (left out on the player's word),
+ * OLD ACOUSTIC (a magnetic pickup's: ACOUSTIC is now the bodies for a piezo); beta 57's fitted amps, which have no name here,
+ * are left out too */
+int px_type_listed(int b, int t)
+{
+    if (t < 0 || t >= px_ntypes(b) || !px_type_name(b, t)[0]) return 0;
+    return !(b == PX_B_SYN && (t == PX_SYN_12STR || t == PX_SYN_PWM || t == PX_SYN_FLUTE || t == PX_SYN_ACOUSTIC));
+}
+#endif
 int px_nparams(int b, int t)
 {
     if (t < 0 || t >= px_ntypes(b)) t = 0;
@@ -913,6 +929,16 @@ int px_type_v34(int blk, int old)
 /* v38: USER IR's LOW CUT 20..400 Hz and HIGH CUT 20 kHz (0: off) .. 2 kHz, logarithmic */
 static float ir_lo_hz(int v) { return 20.0f * powf(20.0f, (float)v * 0.01f); }
 static float ir_hi_hz(int v) { return 20000.0f * powf(0.1f, (float)v * 0.01f); }
+#if PX_OWN_FX
+static void tw_cents(char *buf, float x)               /* 12-STRING's DETUNE: 0.0 to 3.0 cents (test build 47) */
+{
+    const int c10 = (int)(x * 30.0f + 0.5f);
+    int i = 0;
+    put_int(buf, c10 / 10, 0);
+    while (buf[i]) i++;
+    buf[i] = '.'; buf[i + 1] = (char)('0' + c10 % 10); buf[i + 2] = 0;
+}
+#endif
 PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
 {
     if (v < 0) v = 0;
@@ -988,6 +1014,7 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
 #if PX_OWN_FX
         if (t == PX_PIT_LOWOCT && k == 0) { lo_note(buf, v); return 1; }
         if (t == PX_PIT_LOWOCT && k <= 4) { lo_text(buf, k, v); return 1; }
+        if (t == PX_PIT_12STR && k == 1) { tw_cents(buf, x); return 1; }
 #endif
         break;
     case PX_B_SFX:
@@ -1021,14 +1048,11 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
         if ((t == PX_SYN_STRINGS || t == PX_SYN_CHOIR) && k == 1) { put_int(buf, (int)(syn_rel_ms(x) + 0.5f), 0); return 1; }
         if (t == PX_SYN_MONO && k == 1) { put_int(buf, syn_oct(v), 1); return 1; }
 #if PX_OWN_FX
-        if (t == PX_SYN_12STR && k == 1) {             /* (test build 47: 0.0 to 3.0 cents) */
-            const int c10 = (int)(x * 30.0f + 0.5f);
-            int i = 0;
-            put_int(buf, c10 / 10, 0);
-            while (buf[i]) i++;
-            buf[i] = '.'; buf[i + 1] = (char)('0' + c10 % 10); buf[i + 2] = 0;
-            return 1;
-        }
+        if (t == PX_SYN_12STR && k == 1) { tw_cents(buf, x); return 1; }   /* (test build 47: 0.0 to 3.0 cents) */
+        if (t == PX_SYN_ACOU && k == 0) { put_str(buf, AC_SHORT[px_ac_guitar(v)]); return 1; }   /* (beta 59: the pedal's list
+                                                        * and the editor show the full name, px_ac_name) */
+        if (t == PX_SYN_ACOU && k == 1) { put_str(buf, v < 50 ? "STEEL" : "NYLON"); return 1; }
+        if (t == PX_SYN_ACOU && k >= 3) { float db = (x - 0.5f) * 24.0f; put_int(buf, (int)(db + (db >= 0 ? 0.5f : -0.5f)), 1); return 1; }
 #else
         if (t == PX_SYN_12STR && k == 1) { put_int(buf, (int)(x * 15.0f + 0.5f), 0); return 1; }
 #endif
@@ -1320,6 +1344,22 @@ static void rc_dyn(px_engine *e)
     }
 }
 
+#if PX_OWN_FX
+/* ettorebox beta 59: 12-STRING's octave strings (PITCH's, and SYN's for the presets that have it there). The player found
+ * they moved too much. The octave was the whole guitar an octave up, and each of its partials lies on one of the guitar's own
+ * even ones (2 f on the note's 2nd, 4 f on its 4th...), so every splice of the shifter, and DETUNE's few cents, made the two
+ * beat. Now the octave keeps its top only, as a twelve-string's thin octave strings do: a 4th-order high-pass from 300 Hz
+ * (TONE 0) to 1.5 kHz (100), 670 Hz at noon; four taps a quarter of the window apart instead of two (tw_voice); OCTAVE's
+ * level 0.65 at the top (0.85 before). With the knobs as the player had them (70, 50, 50), the sound against the guitar (50 ms
+ * windows) now moves 3.6, 4.4 and 2.4 dB a second on TONE3000's Progression, Stroke and Mayer DIs (it moved 8.6, 10.1 and
+ * 9.2), 1.8 on the bundled chords (9.4). At noon it adds 0.7 dB (px_trim.h) */
+static void tw_set(float sr, const uint8_t *q, float *inc, float *W, float *lvl, px_bq *h0, px_bq *h1)
+{
+    const float r = expf((12.0f + f01(q[1]) * 0.03f) * 0.05776227f), hz = 300.0f * powf(5.0f, f01(q[2]));
+    *W = 1000.0f; *inc = (1.0f - r) / 1000.0f; *lvl = f01(q[0]) * 0.65f;
+    bq_highpass(h0, sr, hz, 0.70710678f); bq_highpass(h1, sr, hz, 0.70710678f);
+}
+#endif
 static void rc_pitch(px_engine *e)
 {
     const px_preset_t *p = &e->cur;
@@ -1386,6 +1426,10 @@ static void rc_pitch(px_engine *e)
             e->lo_glk = onepole_k(sr, 1.0f / (2.0f * PI_F * 2000.0f));
         }
     } break;
+    case PX_PIT_12STR:                                 /* ettorebox beta 59: 12-STRING, moved here from SYN (tw_set; OCTAVER's
+                                                        * last two filters are its high-pass: one PITCH model at a time) */
+        tw_set(sr, q, &e->ps_inc[0], &e->ps_W[0], &e->ps_lvl[0], &e->oct_bp, &e->oct_uphp);
+        break;
 #endif
     default: {                                         /* doubler: +c and -c cents */
         float c = 3.0f + f01(q[0]) * 27.0f, m = f01(q[1]);
@@ -1961,7 +2005,6 @@ static void cab_make(float sr, const px_preset_t *p, cab_set *o)
     }
     o->g = (en > 1e-12f) ? 1.0f / sqrtf(en * 2.0f) : 1.0f;
 }
-#if !PX_OWN_FX   /* (ettorebox beta 56: no IR in the Bluetooth image: its 17 KB and its RAM code freed, px_dsp.h) */
 /* ---- v38: USER IR, uniform partitioned convolution ----
  * The IR's PX_IR_LEN taps in IR_P partitions of IR_B (= the engine's 64-frame block). Each partition's spectrum is kept
  * (real FFT of 128: the partition, then 64 zeros); every block the last two blocks of input are transformed (overlap-
@@ -1971,15 +2014,28 @@ static void cab_make(float sr, const px_preset_t *p, cab_set *o)
  * One IR at a time: its memory is here (like the NAM network's), 17 KB. */
 #define IR_B 64
 #define IR_F 128
+#if !PX_OWN_FX   /* (ettorebox beta 56: no IR in the Bluetooth image: its 17 KB and its RAM code freed, px_dsp.h. Beta 59: its FFT
+                  * stays, for SYN's ACOUSTIC: ac_run) */
 #define IR_P (PX_IR_LEN / IR_B)
 typedef char ir_scratch_check[PX_IR_LEN <= (IR_P / 2) * IR_F ? 1 : -1];   /* the IR and ir_load_h's scratch both fit in ir_X */
 static float ir_H[IR_P][IR_F] PX_BT_POOL(ir_H);                         /* the partitions' spectra (packed: [0] DC, [1] Nyquist, re/im) */
 static float ir_X[IR_P][IR_F] PX_LO(ir_X);                       /* the last IR_P input blocks' spectra (a ring, newest at ir_pos) */
 static float ir_in[IR_F], ir_Y[IR_F];                  /* the last two input blocks; the sum of the products */
 static int ir_pos, ir_ok;
+#endif
+#if PX_OWN_FX   /* (ettorebox beta 59: ACOUSTIC's alone, the tables lie in its own memory, px_ac2_t: ac_load points at them and fills
+                 * them each time, as another SYN model wrote over them; 588 bytes of the main RAM kept) */
+static float *px_ft_w, *px_ft_c, *px_ft_s;
+static uint8_t *px_ft_r;
+#define fft_w px_ft_w
+#define rft_c px_ft_c
+#define rft_s px_ft_s
+#define fft_rev px_ft_r
+#else
 static float fft_w[64];                                /* e^(2 pi i m / 64), m = 0..31: cos, sin */
 static float rft_c[33], rft_s[33];                     /* cos, sin of 2 pi k / 128, k = 0..32 */
 static uint8_t fft_rev[64];
+#endif
 static int fft_ready;
 static void fft_init(void)
 {
@@ -2043,6 +2099,7 @@ static void irfft128(float *x)
     x[0] = x0 + x64; x[1] = x0 - x64;
     fft64(x, 1.0f);                                    /* z = 64 x IFFT(Z): x[2n] = Re, x[2n+1] = Im */
 }
+#if !PX_OWN_FX
 /* the spectra of an IR (PX_IR_LEN taps), its level set as the modelled cabinets' (energy 1/2) */
 static void ir_load_h(const float *h, float *b)       /* b: IR_F floats of scratch */
 {
@@ -2095,6 +2152,128 @@ PX_HOT __attribute__((noinline)) static void ir_run(float *xb)
     irfft128(Y);
     for (int i = 0; i < IR_B; i++) xb[i] = Y[IR_B + i];
     ir_pos = ir_pos + 1 < IR_P ? ir_pos + 1 : 0;
+}
+#endif
+#if PX_OWN_FX
+/* ---- ettorebox beta 59: ACOUSTIC (SYN), the body of an acoustic guitar for a piezo ----
+ * A piezo hears the strings at the bridge; a microphone in front of an acoustic hears its body too: the air inside, the top,
+ * the wood. ACOUSTIC adds to the piezo what the chosen body adds, by an image (tools/mkacoustic.py: the averages of real
+ * guitars' piezo-to-microphone images by family, a grain of our own, 512 taps) convolved as v38's USER IR was, over the SYN
+ * block's own buffers (px_ac_t, px_ac2_t: no new RAM). GUITAR picks the body; PIEZO the strings of the guitar played (STEEL:
+ * the image adds the body; NYLON: a nylon piezo is dark, it adds the air too, as a real nylon's image does); MIX from the
+ * piezo alone (0) to the body alone (100); BASS and TREBLE +-12 dB at 120 Hz and 4 kHz. After the image: the stage's low cut
+ * at 90 Hz; NYLON and FLAMENCO from a steel piezo hold the top of the pick down (nylon plucks soft); FLAMENCO's notes die
+ * sooner; RESO's cone rings in five metal modes. Each image is as loud as the dry guitar: MIX moves without a jump */
+#include "px_acoustic.h"
+typedef char ac_fit[(PX_AC_P * IR_B == PX_AC_TAPS && PX_AC_N == PX_AC_GUITARS &&
+                     sizeof(px_ac_t) <= sizeof(float) * PX_PS_N && sizeof(px_ac2_t) <= sizeof(float) * PX_SYN_CB) ? 1 : -1];
+enum { AC_NYLON = 6, AC_FLAMENCO = 7, AC_RESO = 8 };
+#define AC_RING 19.0f                                  /* RESO's ring (its modes' peaks: 19 x RA): as in the demo the player heard,
+                                                        * where the ring's RMS was a quarter of the body's (a narrow sound: +26 dB) */
+/* each body's level after its extras (NYLON's soft pick, FLAMENCO's short notes, RESO's ring), dB: at MIX 100 as loud as the
+ * piezo alone at MIX 0 (BS.1770, the mean over a piezo take, the bundled loops and TONE3000's DIs) */
+static const float AC_TRIM_DB[2][PX_AC_N] = {{0.0f, -0.2f, 0.1f, -0.3f, -0.6f, 0.3f, 0.0f, 0.9f, -1.6f},
+                                             {0.0f, -0.2f, 0.0f, -0.4f, -0.6f, 0.3f, -0.1f, 0.9f, -2.2f}};   /* (each within
+                                                         * 0.9 dB untrimmed, RESO's ring 2 dB; 0.7 to 2.2 dB apart from source
+                                                         * to source) */
+static float ac_trim(int s, int i) { return powf(10.0f, AC_TRIM_DB[s][i] * 0.05f); }
+int px_ac_guitar(int v) { const int i = v * PX_AC_N / 101; return i < 0 ? 0 : (i >= PX_AC_N ? PX_AC_N - 1 : i); }
+int px_ac_knob(int i)                                  /* the middle of guitar i's values */
+{
+    int lo = -1, hi = 0;
+    for (int v = 0; v <= 100; v++) if (px_ac_guitar(v) == i) { if (lo < 0) lo = v; hi = v; }
+    return lo < 0 ? 0 : (lo + hi) / 2;
+}
+const char *px_ac_name(int i) { return PX_AC_NAME[i < 0 ? 0 : (i >= PX_AC_N ? PX_AC_N - 1 : i)]; }
+static void ac_load(px_engine *e, int s, int i)        /* image (s: the piezo, i: the guitar): its spectra; the blocks empty */
+{
+    px_ac_t *const A = &e->syn_ac;
+    px_ac2_t *const B = &e->syn_ac2;
+    const int16_t *const h = PX_AC_IR[s][i];
+    const float g = PX_AC_SC[s][i] * (1.0f / 128.0f);  /* (irfft128 gives 128 times: the factor in the spectra, as ir_load_h's) */
+    px_ft_w = B->tw; px_ft_c = B->tc; px_ft_s = B->ts; px_ft_r = B->rev;
+    fft_init();                                        /* (the tables, in this memory: every time) */
+    for (int q = 0; q < PX_AC_P; q++) {
+        float *const b = A->H[q];
+        for (int k = 0; k < IR_B; k++) { b[k] = (float)h[q * IR_B + k] * g; b[IR_B + k] = 0.0f; }
+        rfft128(b);
+    }
+    memset(A->X, 0, sizeof A->X); memset(B->in, 0, sizeof B->in);
+    B->pos = 0; B->cur = s * 16 + i;
+    B->e1 = B->ref = B->ms = B->pk = B->rx1 = B->rx2 = 0.0f;
+    for (int j = 0; j < 5; j++) B->ry[j][0] = B->ry[j][1] = 0.0f;
+}
+/* one block of 64, in place (other sizes: dry). The convolution is ir_run's (overlap-save, no latency) on the SYN buffers */
+PX_HOT __attribute__((noinline)) static void ac_run(px_engine *e, float *xb, int n, float strim)
+{
+    px_ac_t *const A = &e->syn_ac;
+    px_ac2_t *const B = &e->syn_ac2;
+    if (n != IR_B) { for (int k = 0; k < n; k++) xb[k] *= strim; return; }
+    const int pos = B->pos, n1 = pos + 1, n2 = PX_AC_P - n1;
+    float *const Y = B->Y;
+    for (int i = 0; i < IR_B; i++) { B->in[i] = B->in[IR_B + i]; B->in[IR_B + i] = xb[i]; }
+    for (int i = 0; i < IR_F; i++) A->X[pos][i] = B->in[i];
+    rfft128(A->X[pos]);
+    for (int k = 0; k < IR_F; k += 2) {
+        const float *a = &A->X[pos][k], *h = &A->H[0][k];
+        float yr = 0.0f, yi = 0.0f;
+        if (k == 0) {                                  /* DC and Nyquist: real */
+            for (int q = 0; q < PX_AC_P; q++) {
+                const float *c = &A->X[q <= pos ? pos - q : PX_AC_P - 1 - (q - n1)][0];
+                yr += c[0] * h[0]; yi += c[1] * h[1];
+                h += IR_F;
+            }
+            Y[0] = yr; Y[1] = yi;
+            continue;
+        }
+        for (int q = 0; q < n1; q++) {
+            const float ar = a[0], ai = a[1], hr = h[0], hi = h[1];
+            yr += ar * hr; yr -= ai * hi; yi += ar * hi; yi += ai * hr;
+            a -= IR_F; h += IR_F;
+        }
+        a = &A->X[PX_AC_P - 1][k];
+        for (int q = 0; q < n2; q++) {
+            const float ar = a[0], ai = a[1], hr = h[0], hi = h[1];
+            yr += ar * hr; yr -= ai * hi; yi += ar * hi; yi += ai * hr;
+            a -= IR_F; h += IR_F;
+        }
+        Y[k] = yr; Y[k + 1] = yi;
+    }
+    irfft128(Y);
+    B->pos = n1 < PX_AC_P ? n1 : 0;
+    for (int k = 0; k < IR_B; k++) {
+        float w = bq_run(&e->syn_f[0], Y[IR_B + k]);  /* the body, the stage's low cut */
+        if (B->soft) {                                 /* nylon from a steel piezo: the pick's top held down, the rest as it is */
+            const float t = bq_run(&e->syn_f[3], w), a = px_abs(t);
+            B->e1 += (a - B->e1) * (a > B->e1 ? B->ka : B->kr);
+            B->ref += (B->e1 - B->ref) * B->kref + 1e-20f;
+            if (B->e1 > 2.0f * B->ref) {               /* (its level over twice its mean, brought back as its 0.625th power) */
+                const float s = sqrtf(2.0f * B->ref / B->e1);
+                w += (s * sqrtf(sqrtf(s)) - 1.0f) * t;
+            }
+        }
+        if (B->shorter) {                              /* FLAMENCO: what rings on after the pick fades sooner */
+            B->ms += (w * w - B->ms) * B->kms + 1e-20f;
+            const float m = sqrtf(B->ms);
+            B->pk = m > B->pk ? m : B->pk + (m - B->pk) * B->kpr;
+            const float r = m / (B->pk + 1e-9f), q = sqrtf(sqrtf(r)), g = q * sqrtf(q);   /* (r^0.375) */
+            w *= g < 0.3f ? 0.3f : g;
+        }
+        if (B->reso) {                                 /* RESO: the cone's ring, five metal modes the picks excite */
+            const float t = bq_run(&e->syn_f[3], w), d = t - B->rx2;   /* ((1 - z^-2): nothing at DC or Nyquist) */
+            float r = 0.0f;
+            B->rx2 = B->rx1; B->rx1 = t;
+            for (int j = 0; j < 5; j++) {
+                const float y = d + B->rc[j][0] * B->ry[j][0] - B->rc[j][1] * B->ry[j][1] + 1e-20f;
+                B->ry[j][1] = B->ry[j][0]; B->ry[j][0] = y;
+                r += y * B->rg[j];
+            }
+            w += r;
+        }
+        const float x = xb[k];
+        const float y = bq_run(&e->syn_f[2], bq_run(&e->syn_f[1], x * B->gd + w * B->gw));   /* MIX, BASS, TREBLE */
+        xb[k] = y * strim;
+    }
 }
 #endif
 /* the slots: the firmware's (firmware/px_irs.h), or none */
@@ -2673,9 +2852,9 @@ static void rc_syn(px_engine *e)
         /* test build 47: it moved a lot alone. Its octave is in tune (half a cent); the motion was DETUNE's 15 cents (the octave
          * beating against the note's own 2nd harmonic, 3 times a second at E4) and the unison copy's sweep. DETUNE is 0 to 3
          * cents (0: still; at 3 the beat takes a second at E4, three at the low E) and the unison copy is gone: on held notes
-         * its level swings 0.4 dB on average at DETUNE 0 (2.1 dB at the old noon) */
-        syn_voice(e, 0, 12.0f + b * 0.03f, 1000.0f, a * 0.85f);
-        e->syn_hpk = opk(sr, 150.0f + c * c * 1500.0f);
+         * its level swings 0.4 dB on average at DETUNE 0 (2.1 dB at the old noon). Ettorebox beta 59: PITCH's 12-STRING, the
+         * same (tw_set: the top of the octave only, four taps), kept for the presets that have it here (px_type_listed) */
+        tw_set(sr, q, &e->syn_inc[0], &e->syn_W[0], &e->syn_lvl[0], &e->syn_f[0], &e->syn_f[1]);
         e->syn_dry = 1.0f; e->syn_out = 0.0f;
 #else
         float cents = b * 15.0f;
@@ -2695,6 +2874,35 @@ static void rc_syn(px_engine *e)
         bq_highshelf(&e->syn_f[5], sr, 5000.0f, -2.0f + c * 12.0f);
         e->syn_nf = 6; e->syn_dry = 0.0f; e->syn_out = 0.67f; e->syn_sym = d * 0.35f;
     } break;
+#if PX_OWN_FX
+    case PX_SYN_ACOU: {                                /* ettorebox beta 59: ACOUSTIC, the bodies for a piezo (ac_run) */
+        px_ac2_t *const B = &e->syn_ac2;
+        const int i = px_ac_guitar(q[0]), s = q[1] >= 50u;
+        if (fresh || B->cur != s * 16 + i) ac_load(e, s, i);   /* (another body is a full change: px_engine_change) */
+        /* MIX: the piezo and the body are the same guitar with different phases. A straight mix fell 1.3 to 1.7 dB between the
+         * two (3.6 at worst), one at constant power (cos / sin) rose 1.2 to 2.0 (4.0): the -4.5 dB law between them (the square
+         * root of the two's product) stays within 0.5 dB of either end from MIX 30 to 70 on average (BS.1770, seven sources:
+         * a piezo take, TONE3000's DIs, the bundled loops; a dreadnought, a jumbo, NYLON), 2.8 at worst */
+        { const float u = c * 0.5f * PI_F; B->gd = sqrtf((1.0f - c) * cosf(u)); B->gw = sqrtf(c * sinf(u)) * ac_trim(s, i); }
+        B->soft = (uint8_t)(!s && (i == AC_NYLON || i == AC_FLAMENCO));
+        B->shorter = (uint8_t)(i == AC_FLAMENCO); B->reso = (uint8_t)(i == AC_RESO);
+        bq_highpass(&e->syn_f[0], sr, 90.0f, 0.70710678f);
+        bq_lowshelf(&e->syn_f[1], sr, 120.0f, (d - 0.5f) * 24.0f);
+        bq_highshelf(&e->syn_f[2], sr, 4000.0f, (f - 0.5f) * 24.0f);
+        bq_highpass(&e->syn_f[3], sr, B->reso ? 900.0f : 2000.0f, 0.70710678f);
+        B->ka = onepole_k(sr, 0.001f); B->kr = onepole_k(sr, 0.08f); B->kref = onepole_k(sr, 0.5f);
+        B->kms = onepole_k(sr, 0.005f); B->kpr = onepole_k(sr, 0.25f);
+        {
+            static const float RF[5] = {1180.0f, 1720.0f, 2410.0f, 3150.0f, 4630.0f}, RT[5] = {0.12f, 0.09f, 0.08f, 0.06f, 0.05f},
+                               RA[5] = {1.0f, 0.8f, 0.7f, 0.6f, 0.4f};
+            for (int j = 0; j < 5; j++) {              /* (the cone's modes: their frequency, how long they ring, how loud) */
+                const float r = expf(-1.0f / (RT[j] * sr));
+                B->rc[j][0] = 2.0f * r * cosf(2.0f * PI_F * RF[j] / sr); B->rc[j][1] = r * r;
+                B->rg[j] = AC_RING * RA[j] * (1.0f - r);
+            }
+        }
+    } break;
+#endif
 #if PX_OWN_FX
     case PX_SYN_SITAR: {
         /* test build 44: an Indian sitar, rebuilt (the one before was a fuzz at 2.8 kHz beside six combs an octave low).
@@ -3073,6 +3281,11 @@ int px_engine_change(const px_engine *e, const px_preset_t *p)
         }
         if (memcmp(c->p[b], p->p[b], PX_NPAR)) {
             if (b == PX_B_AMP && nam && nam_model_of(c) != nam_model_of(p)) return PX_CH_FULL;   /* another network */
+#if PX_OWN_FX
+            if (b == PX_B_SYN && c->type[b] == PX_SYN_ACOU &&
+                (px_ac_guitar(c->p[b][0]) != px_ac_guitar(p->p[b][0]) || (c->p[b][1] >= 50u) != (p->p[b][1] >= 50u)))
+                return PX_CH_FULL;                     /* (beta 59: ACOUSTIC's another body, another image) */
+#endif
 #if !PX_OWN_FX
             if (b == PX_B_CAB && c->type[b] == PX_CAB_IR && px_ir_slot(c->p[b][0]) != px_ir_slot(p->p[b][0]))
                 return PX_CH_FULL;                     /* another IR (read from the flash) */
@@ -3749,6 +3962,32 @@ static __attribute__((noinline)) float ox_voice(const float *buf, int w, float *
     float pb = (float)w - (db + off[1]); if (pb < 0.0f) pb += (float)PX_PS_N;
     const float s = lfo_sin(a * 0.5f), g = s * s;
     return rd_frac(buf, PX_PS_N - 1, pa) * g + rd_frac(buf, PX_PS_N - 1, pb) * (1.0f - g);
+}
+/* ettorebox beta 59: 12-STRING's shifter (tw_set). Four taps a quarter of the window apart, each sin^2 / 2 (they sum to 1),
+ * each restarting silent and in phase with the loudest of the others: a chord's notes cannot all be in phase at a splice,
+ * and with four taps a splice that misses one is a quarter of the sound, not half. Its searches share BARITONE's row of
+ * scores (first): both run in the chain, on the same core. off: four floats */
+static __attribute__((noinline)) float tw_voice(const float *buf, int w, float *ph, float *off, float inc, float W)
+{
+    const float a0 = *ph, a = wrap1(a0 + inc);
+    *ph = a;
+    float t[4], g[4];
+    int best = 0;
+    for (int i = 0; i < 4; i++) {
+        float u = a + 0.25f * (float)i; if (u >= 1.0f) u -= 1.0f;
+        const float s = lfo_sin(u * 0.5f);
+        t[i] = u; g[i] = s * s * 0.5f;
+        if (g[i] > g[best]) best = i;
+    }
+    float y = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        float u0 = a0 + 0.25f * (float)i; if (u0 >= 1.0f) u0 -= 1.0f;
+        if (inc < 0.0f ? t[i] > u0 : t[i] < u0)       /* (this tap went round: it starts again, silent) */
+            off[i] = ox_align(buf, w, 3.0f + t[best] * W + off[best], 3.0f + t[i] * W, 1);
+        float r = (float)w - (3.0f + t[i] * W + off[i]); if (r < 0.0f) r += (float)PX_PS_N;
+        y += rd_frac(buf, PX_PS_N - 1, r) * g[i];
+    }
+    return y;
 }
 #endif
 #if PX_OWN_FX
@@ -4608,6 +4847,7 @@ PX_INL static inline float syn_run(px_engine *e, int t, float x)
 #endif
 #if PX_OWN_FX
     case PX_SYN_STRINGS: return syn_strings(e, x);     /* (test build 44) */
+    case PX_SYN_ACOU: return x;                        /* (beta 59: ACOUSTIC runs on whole blocks, ac_run) */
     case PX_SYN_FLUTE: return syn_flute(e, x);
     case PX_SYN_RHODES: return syn_rhodes(e, x);       /* (ettorebox beta 58) */
     case PX_SYN_CHOIR: {
@@ -4712,10 +4952,17 @@ PX_INL static inline float syn_run(px_engine *e, int t, float x)
     }
     case PX_SYN_12STR: {
         e->syn_buf[e->syn_w] = x;
+#if PX_OWN_FX                                          /* (ettorebox beta 59: PITCH's 12-STRING, the same; tw_set) */
+        float o = tw_voice(e->syn_buf, e->syn_w, &e->syn_ph[0], &e->syn_off[0][0], e->syn_inc[0], e->syn_W[0]);
+        if (++e->syn_w >= PX_PS_N) e->syn_w = 0;
+        o = bq_run(&e->syn_f[1], bq_run(&e->syn_f[0], o));
+        y = x + o * e->syn_lvl[0];
+#else
         float o = syn_shift(e, 0);
         if (++e->syn_w >= PX_PS_N) e->syn_w = 0;
         e->syn_hp += e->syn_hpk * (o - e->syn_hp);     /* octave strings are thin: high-pass */
         y = x * e->syn_dry + (o - e->syn_hp) * e->syn_lvl[0];
+#endif
 #if !PX_OWN_FX                                         /* (test build 47: no unison copy in the Bluetooth image) */
         if (e->syn_out > 0.0f) {                       /* the unison pairs, slightly out of tune */
             e->syn_cb[e->syn_cw] = x;
@@ -5723,8 +5970,8 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
             syn_organ_run(e, syn_t == PX_SYN_ORGAN, xb, n, strim);
             goto faded;
         }
-#if PX_OWN_FX   /* (LOW OCTAVE runs sample by sample, below) */
-        if (sblk == PX_B_PITCH && p->on[PX_B_PITCH] && pit_t != PX_PIT_OCTAVER && pit_t != PX_PIT_LOWOCT) {
+#if PX_OWN_FX   /* (LOW OCTAVE and 12-STRING run sample by sample, below) */
+        if (sblk == PX_B_PITCH && p->on[PX_B_PITCH] && pit_t != PX_PIT_OCTAVER && pit_t != PX_PIT_LOWOCT && pit_t != PX_PIT_12STR) {
 #else
         if (sblk == PX_B_PITCH && p->on[PX_B_PITCH] && pit_t != PX_PIT_OCTAVER) {
 #endif
@@ -5740,6 +5987,8 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
         }
 #endif
 #if PX_OWN_FX
+        if (sblk == PX_B_SYN && p->on[PX_B_SYN] && syn_t == PX_SYN_ACOU) { ac_run(e, xb, n, strim); goto faded; }   /* (beta
+                                                        * 59: ACOUSTIC's image works on whole blocks) */
         if (sblk == PX_B_MOD && sd_on && p->on[PX_B_MOD] && px_mod_st(mod_t)) {   /* test build 42: STEREO, MOD's side */
             sdx_on = 1;
             if (px_sdm_dirty) {
@@ -5804,6 +6053,12 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                     u = bq_run(&e->oct_uphp, u);
                     x = x * e->oct_dry + s1 * e->oct_s1 + s2 * e->oct_s2 + u * e->oct_up;
 #if PX_OWN_FX
+                } else if (pit_t == PX_PIT_12STR) {        /* ettorebox beta 59: 12-STRING (tw_set, tw_voice) */
+                    e->ps_buf[e->ps_w] = x;
+                    float o = tw_voice(e->ps_buf, e->ps_w, &e->ps_ph[0], &e->ps_off[0][0], e->ps_inc[0], e->ps_W[0]);
+                    if (++e->ps_w >= PX_PS_N) e->ps_w = 0;
+                    o = bq_run(&e->oct_uphp, bq_run(&e->oct_bp, o));
+                    x += o * e->ps_lvl[0];
                 } else if (pit_t == PX_PIT_LOWOCT) {
                     float a = bq_run(&e->lo_aa[1], bq_run(&e->lo_aa[0], x));
                     if (++e->lo_k >= PX_LO_DEC) {          /* every 8th sample: the low band at its own rate */

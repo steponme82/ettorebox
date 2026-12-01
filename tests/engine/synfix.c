@@ -23,6 +23,11 @@
  *  9. 12-STRING steady: on held notes, its level against the guitar's (50 ms windows) swings under 1 dB at DETUNE 0, and
  *     at DETUNE 50 it moves under 4 dB a second on average (it was 10, the octave beating against the note's 2nd harmonic at
  *     7.5 cents with the unison copy's sweep); the octave in tune (2 cents) at DETUNE 0, 3 cents sharp at 100; DETUNE's text.
+ * Ettorebox beta 59 (12-STRING in PITCH, its octave's top only, four taps: engine/px_dsp.c tw_set, tw_voice):
+ * 10. on a strummed E major (six notes, their harmonics), the sound against the guitar moves under 2.5 dB a second at
+ *     DETUNE 50 (beta 58's: about 7); PITCH's 12-STRING sounds as SYN's (the same samples, but for their two trims, 0.01 dB
+ *     apart); its DETUNE text; the lists: PITCH's 12-STRING and RHODES offered, SYN's 12-STRING, PWM SYNTH and TAPE FLUTE not
+ *     (they still play: their names kept).
  *   cc -O2 -DPX_OWN_FX=1 -Iengine tests/engine/synfix.c engine/px_dsp.c firmware/px_math.c -lm -o build/synfix && build/synfix */
 #include <math.h>
 #include <stdio.h>
@@ -348,6 +353,42 @@ int main(void)
         snprintf(what, sizeof what, "12-STRING: DETUNE 0 swings %.2f dB at most (%.1f dB/s), DETUNE 50 moves %.1f dB/s; octave %+.1f / %+.1f cents; '%s'",
                  pp0, sp0, sp50, c0, c100, t);
         ok(pp0 < 1.0 && sp50 < 4.0 && fabs(c0) < 2.0 && fabs(c100 - 3.0) < 1.0 && !strcmp(t, "1.5"), what);
+    }
+    /* 10. beta 59: 12-STRING in PITCH, steady on a chord; as SYN's; the lists */
+    {
+        static const double F[6] = {82.41, 123.47, 164.81, 207.65, 246.94, 329.63};
+        static float sy[NS];
+        unsigned r = 12345;
+        const int n = 4 * SR;
+        memset(in, 0, sizeof in);
+        for (int s = 0; s < 6; s++) for (int h = 1; h <= 14; h++) {
+            r = r * 1664525u + 1013904223u;
+            const double ph = (r >> 8) / 16777216.0 * 2 * M_PI, f = F[s] * h * sqrt(1 + 0.00004 * h * h);
+            if (f > 9000) continue;
+            const double a = 0.05 / pow(h, 1.2), dk = 0.5 + 0.18 * h; const int t0 = s * (int)(0.007 * SR);
+            for (int k = t0; k < n; k++) { const double t = (double)(k - t0) / SR; in[k] += (float)(a * exp(-t * dk) * sin(2 * M_PI * f * t + ph)); }
+        }
+        const uint8_t k[5] = {70, 50, 50, 0, 0};
+        px_preset_t p; base(&p, PX_B_PITCH, PX_PIT_12STR, k);
+        run(&p, n);
+        double pp, sp; wobble(out, in, SR / 2, n - SR / 4, &pp, &sp);
+        memcpy(sy, out, sizeof(float) * (size_t)n);
+        base(&p, PX_B_SYN, PX_SYN_12STR, k);
+        run(&p, n);
+        double e = 0, d = 0, ep = 0;
+        for (int j = 0; j < n; j++) { e += (double)out[j] * out[j]; ep += (double)sy[j] * sy[j]; }
+        const double g = sqrt(ep / e);                 /* (the two trims apart) */
+        for (int j = 0; j < n; j++) { const double v = sy[j] - g * out[j]; d += v * v; }
+        char t[12];
+        px_param_text(PX_B_PITCH, PX_PIT_12STR, 1, 50, t);
+        const int lists = px_type_listed(PX_B_PITCH, PX_PIT_12STR) && px_type_listed(PX_B_SYN, PX_SYN_RHODES) &&
+                          px_type_listed(PX_B_SYN, PX_SYN_MONO) && px_type_listed(PX_B_SYN, PX_SYN_SITAR) &&
+                          !px_type_listed(PX_B_SYN, PX_SYN_12STR) && !px_type_listed(PX_B_SYN, PX_SYN_PWM) &&
+                          !px_type_listed(PX_B_SYN, PX_SYN_FLUTE) && !strcmp(px_type_name(PX_B_SYN, PX_SYN_12STR), "12-STRING") &&
+                          !strcmp(px_type_name(PX_B_PITCH, PX_PIT_12STR), "12-STRING");
+        snprintf(what, sizeof what, "12-STRING in PITCH: a strummed E major moves %.1f dB/s (%.2f dB swing); as SYN's (%.1f dB apart, the rest %.0f dB under); '%s'; lists %s",
+                 sp, pp, 20 * log10(g), 10 * log10(d / ep + 1e-30), t, lists ? "right" : "WRONG");
+        ok(sp < 2.5 && fabs(20 * log10(g)) < 0.05 && d / ep < 1e-6 && !strcmp(t, "1.5") && lists, what);
     }
     printf(failed ? "syn fixes test FAILED\n" : "syn fixes test passed\n");
     return failed ? 1 : 0;

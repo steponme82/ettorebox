@@ -203,6 +203,8 @@ static __attribute__((noinline)) int ed_param_text(uint32_t b, uint32_t t, uint3
         b_num(s, (uint32_t)(db < 0 ? -db : db)); b_str(s, " DB");
         return 1;
     }
+    if (b == PX_B_SYN && t == PX_SYN_ACOU && k == 0u) { s[0] = 0; b_str(s, px_ac_name(px_ac_guitar((int)v))); return 1; }   /* (beta
+                                                        * 59: ACOUSTIC's bodies by their full names, as on the pedal) */
     return px_param_text((int)b, (int)t, (int)k, (int)v, s);
 }
 #define ED_PARAM_TEXT(b, t, k, v, s) ed_param_text(b, t, k, v, s)
@@ -337,8 +339,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                  * mode bit 6, px_midi.h PXM_PL_DUAL; MAP's last byte bit 4, VOL PEDAL); "v42 FX8" since test build 53 (the GT
                  * page's GTR TONE + PICKUP and INPUT, engine/px_dsp.c PN_GATE) */
 #if !PX_AMP_FIT
-        ed_b(ED_PROTO); ed_str(OP_VERSION " FX13", 15);   /* (ettorebox beta 57: "FX12", the catalogue without the fitted amps;
-                                                        * beta 58: "FX13", SYN's RHODES) */
+        ed_b(ED_PROTO); ed_str(OP_VERSION " FX14", 15);   /* (ettorebox beta 57: "FX12", the catalogue without the fitted amps;
+                                                        * beta 58: "FX13", SYN's RHODES; beta 59: "FX14", PITCH's 12-STRING,
+                                                        * "~" before a model left out of the lists) */
 #else
         ed_b(ED_PROTO); ed_str(OP_VERSION " FX11", 15);
 #endif
@@ -362,7 +365,13 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         for (k = 0; k < (uint32_t)np; k++)
             for (i = 0; i <= 100u && !(mask >> k & 1u); i++)
                 if (ED_PARAM_TEXT(a[0], a[1], (int)k, (int)i, t)) mask |= 1u << k;
+#if PX_OWN_FX   /* (ettorebox beta 59: a model left out of the lists that still plays where a preset has it: "~" and its name) */
+        { char nm[33]; const char *s = px_type_name(a[0], a[1]);
+          if (s[0] && !px_type_listed(a[0], a[1])) { nm[0] = '~'; for (i = 0; i < 31u && s[i]; i++) nm[i + 1u] = s[i]; nm[i + 1u] = 0; s = nm; }
+          ed_b(a[0]); ed_b(a[1]); ed_str(s, 31); ed_b((uint32_t)np); ed_b(mask); }
+#else
         ed_b(a[0]); ed_b(a[1]); ed_str(px_type_name(a[0], a[1]), 31); ed_b((uint32_t)np); ed_b(mask);
+#endif
         for (k = 0; k < (uint32_t)np; k++) ed_str(px_param_name(a[0], a[1], (int)k), 15);
         break;
     }
@@ -396,8 +405,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
             v = PRESET.on[b];
         } else if (a[1] == 2u) {
             uint32_t nt = (uint32_t)px_ntypes((int)b);
-#if !PX_AMP_FIT
-            if (v < nt && !px_type_name((int)b, (int)v)[0]) v = PRESET.type[b];   /* (beta 57: a hidden fitted amp: refused) */
+#if PX_OWN_FX
+            if (v < nt && !px_type_listed((int)b, (int)v)) v = PRESET.type[b];   /* (beta 57: a hidden fitted amp: refused; beta 59:
+                                                        * and a model left out of the lists) */
 #endif
             PRESET.type[b] = (uint8_t)(v < nt ? v : nt - 1u);
             v = PRESET.type[b];

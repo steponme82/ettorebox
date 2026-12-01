@@ -47,7 +47,8 @@ enum { PX_B_GATE, PX_B_COMP, PX_B_PITCH, PX_B_SFX, PX_B_DRIVE, PX_B_AMP, PX_B_CA
 
 enum { PX_CMP_SQUASH, PX_CMP_STUDIO, PX_CMP_OPTO, PX_CMP_SWELL, PX_CMP_COUNT };
 #if PX_OWN_FX
-enum { PX_PIT_OCTAVER, PX_PIT_POLYOCT, PX_PIT_WHAMMY, PX_PIT_HARMONY, PX_PIT_DETUNE, PX_PIT_LOWOCT, PX_PIT_COUNT };
+enum { PX_PIT_OCTAVER, PX_PIT_POLYOCT, PX_PIT_WHAMMY, PX_PIT_HARMONY, PX_PIT_DETUNE, PX_PIT_LOWOCT, PX_PIT_12STR,
+       PX_PIT_COUNT };                 /* (ettorebox beta 59: 12-STRING, moved here from SYN) */
 #else
 enum { PX_PIT_OCTAVER, PX_PIT_POLYOCT, PX_PIT_WHAMMY, PX_PIT_HARMONY, PX_PIT_DETUNE, PX_PIT_COUNT };
 #endif
@@ -87,8 +88,9 @@ enum { PX_CAB_112JN, PX_CAB_212BLUE, PX_CAB_412GB, PX_CAB_412T75, PX_CAB_412V30,
 #define PX_IR_LEN 1024
 #if PX_OWN_FX
 enum { PX_SYN_ORGAN, PX_SYN_CHURCH, PX_SYN_STRINGS, PX_SYN_CHOIR, PX_SYN_MONO, PX_SYN_PWM, PX_SYN_BASS,
-       PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_PAD, PX_SYN_FLUTE, PX_SYN_RHODES, PX_SYN_COUNT };   /* (test
-                                                         * build 44: FLUTE; ettorebox beta 58: RHODES) */
+       PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_PAD, PX_SYN_FLUTE, PX_SYN_RHODES, PX_SYN_ACOU,
+       PX_SYN_COUNT };   /* (test build 44: FLUTE; ettorebox beta 58: RHODES; beta 59: ACOU, the acoustic bodies, named
+                          * ACOUSTIC: the one before it, from a magnetic pickup, is OLD ACOUSTIC, left out of the lists) */
 #else
 enum { PX_SYN_ORGAN, PX_SYN_CHURCH, PX_SYN_STRINGS, PX_SYN_CHOIR, PX_SYN_MONO, PX_SYN_PWM, PX_SYN_BASS,
        PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_COUNT };
@@ -118,6 +120,13 @@ const char *px_block_label(int blk);
 const char *px_block_name(int blk);
 int         px_ntypes(int blk);
 const char *px_type_name(int blk, int type);
+#if PX_OWN_FX
+int         px_type_listed(int blk, int type);  /* (ettorebox beta 59: 1 = the block's lists offer it; a hidden one still plays) */
+#define PX_AC_GUITARS 9                         /* (beta 59: SYN ACOUSTIC's GUITAR, a list on the pedal: its place from the */
+int         px_ac_guitar(int v);                /*  setting, a place's setting, its full name; the setting's text is 7 letters) */
+int         px_ac_knob(int i);
+const char *px_ac_name(int i);
+#endif
 int         px_nparams(int blk, int type);
 const char *px_param_name(int blk, int type, int k);
 /* text for a knob value when a bare 0..100 says little ("+5TH", "440" ms...); returns 0 = show the number */
@@ -196,6 +205,21 @@ typedef struct {
     float inc, ph, pt, tinc, att, d1, d2, k2, i1, i2, tamp, rel, va, vb, vc, g;
     int8_t m, on, live;
 } px_rh_voice_t;
+/* ettorebox beta 59: ACOUSTIC (SYN), the body of an acoustic guitar for a piezo (engine/px_dsp.c ac_run): a 512-tap image
+ * (engine/px_acoustic.h) by uniform partitioned convolution, as v38's USER IR. Its spectra lie over the shifter buffer
+ * (syn_buf, exactly), its blocks and the rest over the ensemble buffer (syn_cb): one SYN model at a time */
+#define PX_AC_P 8                                      /* 512 taps: 8 partitions of 64 */
+typedef struct { float H[PX_AC_P][128], X[PX_AC_P][128]; } px_ac_t;   /* the image's spectra; the last 8 input blocks' */
+typedef struct {
+    float in[128], Y[128];                             /* the last two input blocks; the sum of the products */
+    float gd, gw, e1, ref, ka, kr, kref, ms, pk, kms, kpr;   /* MIX (the piezo's gain, the body's); NYLON's soft pick (the top's
+                                                         level, its mean); FLAMENCO's notes */
+    float rx1, rx2, ry[5][2], rc[5][2], rg[5];         /* RESO's cone: its five modes (state, 2 r cos w and r^2, gain) */
+    int pos, cur;                                      /* the ring's newest block; the image loaded (piezo x 16 + guitar) */
+    uint8_t soft, shorter, reso, spare;
+    float tw[64], tc[33], ts[33];                      /* the FFT's tables (px_dsp.c fft_init: here, not in the main RAM) */
+    uint8_t rev[64];
+} px_ac2_t;
 #endif
 
 #define PX_PS_N 2048                   /* pitch shifter buffer (46 ms) */
@@ -271,9 +295,11 @@ typedef struct {
     uint8_t ord[PX_NBLK];
     /* synth / instrument block (v29) */
 #if PX_OWN_FX
-    union { float syn_buf[PX_PS_N]; int16_t syn_pad[2 * PX_PS_N]; px_rh_t syn_rh; };   /* shifter source (organ, strings...); RHODES */
+    union { float syn_buf[PX_PS_N]; int16_t syn_pad[2 * PX_PS_N]; px_rh_t syn_rh; px_ac_t syn_ac; };   /* shifter source (organ,
+                                                         * strings...); RHODES; ACOUSTIC's spectra (beta 59) */
     int syn_w;                                        /* sitar: string combs; PAD: two of its three slices */
-    union { float syn_cb[PX_SYN_CB]; int16_t syn_pad2[2 * PX_SYN_CB]; px_rh_voice_t syn_rhv[PX_RH_NV]; };   /* PAD: its third slice; RHODES */
+    union { float syn_cb[PX_SYN_CB]; int16_t syn_pad2[2 * PX_SYN_CB]; px_rh_voice_t syn_rhv[PX_RH_NV]; px_ac2_t syn_ac2; };   /* PAD:
+                                                         * its third slice; RHODES; ACOUSTIC's blocks */
     int syn_cw;
 #else
     float syn_buf[PX_PS_N]; int syn_w;                 /* shifter source (organ, strings...); sitar: string combs */

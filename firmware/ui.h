@@ -31,8 +31,10 @@ enum { M_CHAIN, M_BLOCK, M_EDIT, M_TUNER, M_SAVE, M_MOVE, M_MIDI, M_LIST, M_DIAG
 #if PX_OWN_FX   /* test build 53: the pages' drawing compiled for size, not speed (the flash was 500 bytes short): they draw a few
                  * times a second at most, and the sound's code is elsewhere (the RAM). The release: as it was */
 #define UI_SMALL __attribute__((minsize, noinline))
+#define UI_LISTED(b, t) px_type_listed((b), (t))   /* (ettorebox beta 59: the models a block's lists offer) */
 #else
 #define UI_SMALL
+#define UI_LISTED(b, t) (px_type_name((b), (t))[0] != 0)
 #endif   /* (M_LEARN: test build 46;
                                                                                 * M_GUIDE: 48) */
 static uint32_t st_gen;                 /* bumped on each save: the "EDITED" reference reloads */
@@ -135,12 +137,24 @@ static const char *ui_block_name(int b) { return b == PX_B_SYN ? "SYNTH" : px_bl
 static int ui_list_n(int b, int t, int k)              /* the list's length, 0: not a list */
 {
     if (k != 0) return 0;
-#if PX_OWN_FX   /* (ettorebox beta 56: no IR any more: the NAM models' list only) */
+#if PX_OWN_FX   /* (ettorebox beta 56: no IR any more: the NAM models' list only. Beta 59: and SYN ACOUSTIC's GUITAR, its bodies by
+                 * their full names: "GUITAR 1/9", DREADNOUGHT) */
+    if (b == PX_B_SYN) return t == PX_SYN_ACOU ? PX_AC_GUITARS : 0;
     return b == PX_B_AMP && t == PX_AMP_NAM ? PX_NAM_N : 0;
 }
-static int ui_list_of(int b, int v) { (void)b; return px_nam_model(v); }
-static int ui_list_val(int b, int i) { (void)b; return px_nam_knob(i); }
-static int ui_list_name(int b, int i, char *nm12) { (void)b; return px_nam_name(i, nm12); }
+static int ui_list_of(int b, int v) { return b == PX_B_SYN ? px_ac_guitar(v) : px_nam_model(v); }
+static int ui_list_val(int b, int i) { return b == PX_B_SYN ? px_ac_knob(i) : px_nam_knob(i); }
+static int ui_list_name(int b, int i, char *nm12)
+{
+    if (b == PX_B_SYN) {
+        const char *s = px_ac_name(i);
+        int k = 0;
+        for (; s[k] && k < 11; k++) nm12[k] = s[k];
+        nm12[k] = 0;
+        return 1;
+    }
+    return px_nam_name(i, nm12);
+}
 #else
     return b == PX_B_AMP && t == PX_AMP_NAM ? PX_NAM_N : b == PX_B_CAB && t == PX_CAB_IR ? PX_IR_N : 0;
 }
@@ -1680,8 +1694,9 @@ static void ui_knob(int dd, int fast)
         if (ui_item == 0u) {
             int nt = px_ntypes((int)ui_blk);
             PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + dd) % nt);
-#if !PX_AMP_FIT
-            while (!px_type_name((int)ui_blk, PRESET.type[ui_blk])[0])   /* (beta 57: the fitted amps, hidden, passed by) */
+#if !PX_AMP_FIT || PX_OWN_FX
+            while (!UI_LISTED((int)ui_blk, PRESET.type[ui_blk]))   /* (beta 57: the fitted amps, hidden, passed by; beta 59: and
+                                                        * the models left out of the lists, px_type_listed) */
                 PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + (dd > 0 ? 1 : -1)) % nt);
 #endif
 #if PX_OWN_FX
@@ -2210,7 +2225,11 @@ static void swj_set(uint8_t *s, uint32_t x)            /* the list's place x as 
     else if (x <= 12u) s[0] = (uint8_t)(PX_J_ON << 4 | (x - 1u));
     else if (x <= 24u) {
         const uint32_t b = x - 13u, n = (uint32_t)px_ntypes((int)b), t = PRESET.type[b] % n;
-        s[0] = (uint8_t)(PX_J_AB << 4 | b); s[1] = (uint8_t)t; s[2] = (uint8_t)((t + 1u) % n);
+        uint32_t u = (t + 1u) % n;
+#if PX_OWN_FX
+        for (uint32_t i = 0; i < n && !UI_LISTED((int)b, (int)u); i++) u = (u + 1u) % n;   /* (beta 59: a listed one) */
+#endif
+        s[0] = (uint8_t)(PX_J_AB << 4 | b); s[1] = (uint8_t)t; s[2] = (uint8_t)u;
     } else if (x <= 28u) { s[0] = (uint8_t)(PX_J_SCENE << 4); s[1] = (uint8_t)(x - 25u); }
     else s[0] = (uint8_t)((x == 29u ? PX_J_TAP : x == 30u ? PX_J_NEXT : PX_J_PREV) << 4);
 }
@@ -2332,6 +2351,10 @@ static void swe_knob(int dd)
         else {                                         /* (a model of the two: the block's in turn) */
             const uint32_t b = w[0] & 15u, n = (uint32_t)px_ntypes((int)b);
             w[swe.part] = (uint8_t)((w[swe.part] + (dd > 0 ? 1u : n - 1u)) % n);
+#if PX_OWN_FX
+            for (uint32_t i = 0; i < n && !UI_LISTED((int)b, w[swe.part]); i++)   /* (beta 59: the models left out, passed by) */
+                w[swe.part] = (uint8_t)((w[swe.part] + (dd > 0 ? 1u : n - 1u)) % n);
+#endif
         }
         return;
     }
@@ -3070,8 +3093,9 @@ static void ui_turn(int dd, int fast)  /* the PARA knob, one detent (fast: turne
                                                         * SAVE at the release) */
         const int nt = px_ntypes((int)ui_blk);
         if (nt > 1) PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + (dd > 0 ? 1 : -1)) % nt);
-#if !PX_AMP_FIT
-        while (!px_type_name((int)ui_blk, PRESET.type[ui_blk])[0])   /* (beta 57: the fitted amps, hidden, passed by) */
+#if !PX_AMP_FIT || PX_OWN_FX
+        while (!UI_LISTED((int)ui_blk, PRESET.type[ui_blk]))   /* (beta 57: the fitted amps, hidden, passed by; beta 59: and the
+                                                        * models left out of the lists) */
             PRESET.type[ui_blk] = (uint8_t)((PRESET.type[ui_blk] + nt + (dd > 0 ? 1 : -1)) % nt);
 #endif
         ug.fired[UB_PUSH] = 1;
