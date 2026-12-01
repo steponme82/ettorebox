@@ -104,6 +104,7 @@ static struct {
 #if PX_OWN_FX
     uint8_t val[PX_NPAR + 1];          /* (test build 53: the GT page's six rows) */
     uint8_t lw;                        /* (beta 59: PLAY's corner, its width: a scene's name of up to 8 letters) */
+    int8_t hmk;                        /* (beta 59: SMART HARM's SCALE row, the key heard on AUTO; -2 not AUTO) */
 #else
     uint8_t val[PX_NPAR];
 #endif
@@ -1441,6 +1442,10 @@ static void draw_bar(int k)            /* value + bar: the only thing that moves
         return;
     }
     if (!px_param_text((int)ui_blk, t, k, (int)v, b)) num3(b, v);   /* "+5TH", "440 MS"... */
+#if PX_OWN_FX
+    if (ui_blk == PX_B_PITCH && t == PX_PIT_SHARM && k == 1 && px_hm_auto(PRESET.p[PX_B_PITCH][0])) px_hm_key_text(b);   /* (beta
+                                                        * 59: SMART HARM on AUTO: SCALE says the key it heard, "A MIN") */
+#endif
 #if !PX_OWN_FX
     else if (ui_blk == PX_B_CAB && t == PX_CAB_IR && k >= 1) ui_hz_text(b, k == 2 && v == 0u);
 #endif
@@ -1503,6 +1508,10 @@ static void draw_edit(int force)
     if (np > 0 && ui_loading_row(0) != uc.row_ld) draw_row(0);
 #if PX_OWN_FX
     for (int k = 0; k < ui_nrows(); k++) if (uc.val[k] != ui_row_v(k)) draw_bar(k);   /* (test build 53: the GT page's six) */
+    if (ui_blk == PX_B_PITCH && type == PX_PIT_SHARM) {   /* (beta 59: SMART HARM's key heard, on AUTO) */
+        const int hk = px_hm_auto(PRESET.p[PX_B_PITCH][0]) ? px_hm_key() : -2;
+        if (hk != uc.hmk) { uc.hmk = (int8_t)hk; draw_bar(1); }
+    }
 #else
     for (int k = 0; k < np; k++) if (uc.val[k] != PRESET.p[ui_blk][k]) draw_bar(k);
 #endif

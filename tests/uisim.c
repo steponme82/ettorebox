@@ -522,6 +522,15 @@ static int pad_gestures(const char *d)
                   "MOD's 80S RACK: MODEL, ON and five settings, COMP 0 OFF");
             PRESET.type[PX_B_MOD] = t2;
         }
+        {   /* and PITCH's SMART HARM: KEY AUTO, SCALE the key heard ("-": none yet), the voices +3RD and +5TH */
+            const uint8_t t3 = PRESET.type[PX_B_PITCH];
+            PRESET.type[PX_B_PITCH] = PX_PIT_SHARM; { static const uint8_t K[5] = {3, 25, 53, 76, 60}; memcpy(PRESET.p[PX_B_PITCH], K, 5); }
+            ui_blk = PX_B_PITCH; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_pitch_smart_harm");
+            CHECK(ui_nitems() == 7 && !strcmp(px_type_name(PX_B_PITCH, PX_PIT_SHARM), "SMART HARM") && px_hm_key() < 0,
+                  "PITCH's SMART HARM: MODEL, ON and five settings, nothing heard yet");
+            PRESET.p[PX_B_PITCH][0] = 80; hold(0, 10); full(); shot(d, "edit_pitch_smart_harm_a");   /* (KEY A, SCALE MAJOR) */
+            PRESET.type[PX_B_PITCH] = t3;
+        }
         ui_mode = M_BLOCK;
         PRESET.type[PX_B_SYN] = t0; PRESET.type[PX_B_PITCH] = t1;
     }

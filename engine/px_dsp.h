@@ -48,7 +48,7 @@ enum { PX_B_GATE, PX_B_COMP, PX_B_PITCH, PX_B_SFX, PX_B_DRIVE, PX_B_AMP, PX_B_CA
 enum { PX_CMP_SQUASH, PX_CMP_STUDIO, PX_CMP_OPTO, PX_CMP_SWELL, PX_CMP_COUNT };
 #if PX_OWN_FX
 enum { PX_PIT_OCTAVER, PX_PIT_POLYOCT, PX_PIT_WHAMMY, PX_PIT_HARMONY, PX_PIT_DETUNE, PX_PIT_LOWOCT, PX_PIT_12STR,
-       PX_PIT_COUNT };                 /* (ettorebox beta 59: 12-STRING, moved here from SYN) */
+       PX_PIT_SHARM, PX_PIT_COUNT };   /* (ettorebox beta 59: 12-STRING, moved here from SYN; SMART HARM) */
 #else
 enum { PX_PIT_OCTAVER, PX_PIT_POLYOCT, PX_PIT_WHAMMY, PX_PIT_HARMONY, PX_PIT_DETUNE, PX_PIT_COUNT };
 #endif
@@ -131,6 +131,9 @@ int         px_type_listed(int blk, int type);  /* (ettorebox beta 59: 1 = the b
 int         px_ac_guitar(int v);                /*  setting, a place's setting, its full name; the setting's text is 7 letters) */
 int         px_ac_knob(int i);
 const char *px_ac_name(int i);
+int         px_hm_key(void);                    /* (beta 59: SMART HARM's key heard on AUTO, -1 none yet, else 0..11 C..B, */
+void        px_hm_key_text(char *buf);          /*  + 12 a minor one; as "A MIN", "C# MAJ", "-"; 1 if KEY's setting v is */
+int         px_hm_auto(int v);                  /*  AUTO) */
 #endif
 int         px_nparams(int blk, int type);
 const char *px_param_name(int blk, int type, int k);

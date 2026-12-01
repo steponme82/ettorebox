@@ -424,11 +424,12 @@ static const char *const PN_DET[] = {"CENTS", "MIX"};
 #if PX_OWN_FX
 static const char *const PN_LOWOCT[] = {"RANGE", "OCT -1", "DRY", "GROWL", "COMP"};
 static const char *const PN_P12[] = {"OCTAVE", "DETUNE", "TONE"};   /* (ettorebox beta 59: 12-STRING, as SYN's) */
+static const char *const PN_SHARM[] = {"KEY", "SCALE", "VOICE 1", "VOICE 2", "MIX"};   /* (beta 59: SMART HARM) */
 #endif
 static const tdef T_PITCH[PX_PIT_COUNT] = {
     {"OCTAVER", 5, PN_OCT}, {"POLY OCTAVE", 3, PN_POLY}, {"WHAMMY", PX_WHAM_NP, PN_WHAM}, {"HARMONIZER", 2, PN_HARM},
 #if PX_OWN_FX
-    {"DETUNE", 2, PN_DET}, {"LOW OCTAVE", 5, PN_LOWOCT}, {"12-STRING", 3, PN_P12}};
+    {"DETUNE", 2, PN_DET}, {"LOW OCTAVE", 5, PN_LOWOCT}, {"12-STRING", 3, PN_P12}, {"SMART HARM", 5, PN_SHARM}};
 #else
     {"DETUNE", 2, PN_DET}};
 #endif
@@ -740,6 +741,18 @@ static const char *const HARM_TXT[10] = {"-OCT", "-5TH", "-4TH", "-3RD", "-m3", 
 static const char *const HEAD_TXT[7] = {"1", "2", "3", "1+2", "2+3", "1+3", "ALL"};
 static int harm_idx(int v) { int i = v * 10 / 101; return i < 0 ? 0 : (i > 9 ? 9 : i); }
 #if PX_OWN_FX
+/* ettorebox beta 59: SMART HARM's settings: KEY (AUTO, C .. B), SCALE (MAJOR, MINOR), each voice a step of the scale */
+static const char *const HM_NOTE[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const HM_V_TXT[11] = {"OFF", "-OCT", "-6TH", "-5TH", "-4TH", "-3RD", "+3RD", "+4TH", "+5TH", "+6TH", "+OCT"};
+static const int8_t HM_V_ST[11] = {0, -7, -5, -4, -3, -2, 2, 3, 4, 5, 7};   /* (steps of the scale, 7 an octave; 0 OFF) */
+static int hm_kidx(int v) { const int i = v * 13 / 101; return i < 0 ? 0 : i > 12 ? 12 : i; }   /* 0 AUTO, 1..12 C..B */
+static int hm_vidx(int v, int off)                     /* VOICE 1: 1..10 (-OCT .. +OCT); VOICE 2: 0 OFF, 1..10 */
+{
+    const int n = off ? 11 : 10, i = v * n / 101;
+    return (i < 0 ? 0 : i >= n ? n - 1 : i) + !off;
+}
+#endif
+#if PX_OWN_FX
 static float wah_heel(float x) { return 280.0f * powf(2.0f, x * 0.8f); }   /* test build 45: WAH's RANGE, the heel's 280..490 Hz */
 #endif
 #if PX_OWN_FX
@@ -1022,6 +1035,9 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
         if (t == PX_PIT_LOWOCT && k == 0) { lo_note(buf, v); return 1; }
         if (t == PX_PIT_LOWOCT && k <= 4) { lo_text(buf, k, v); return 1; }
         if (t == PX_PIT_12STR && k == 1) { tw_cents(buf, x); return 1; }
+        if (t == PX_PIT_SHARM && k == 0) { const int i = hm_kidx(v); put_str(buf, i ? HM_NOTE[i - 1] : "AUTO"); return 1; }
+        if (t == PX_PIT_SHARM && k == 1) { put_str(buf, v < 50 ? "MAJOR" : "MINOR"); return 1; }
+        if (t == PX_PIT_SHARM && (k == 2 || k == 3)) { put_str(buf, HM_V_TXT[hm_vidx(v, k == 3)]); return 1; }
 #endif
         break;
     case PX_B_SFX:
@@ -1369,6 +1385,37 @@ static void tw_set(float sr, const uint8_t *q, float *inc, float *W, float *lvl,
     *W = 1000.0f; *inc = (1.0f - r) / 1000.0f; *lvl = f01(q[0]) * 0.65f;
     bq_highpass(h0, sr, hz, 0.70710678f); bq_highpass(h1, sr, hz, 0.70710678f);
 }
+/* ---- ettorebox beta 59: SMART HARM (PITCH), a harmony that keeps to the key: one or two of the shifter's voices
+ * (ps_voice_al, as HARMONIZER's), each a step of the scale from the note heard: in A minor a third over A is C, over B D, over
+ * C E. A note out of the scale takes the step of the one above it (G# in A minor as A: B over it, the E chord's). The shifter
+ * moves whatever it gets, so a bend and vibrato carry the voices along; the interval changes when a new note is heard (hm_est,
+ * after mono_est below). State: px_hm and its rings, statics (the PITCH block runs on one core at a time; the SYN's tracker has
+ * its own) */
+static const uint8_t HM_SC[2][7] = {{0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10}};   /* major, natural minor */
+static struct {
+    px_bq f[3]; float lp, lpk;                         /* the tracker's input (MONO's, mt_filters): the fundamentals, tilted */
+    float g, gt, gku, gkd;                             /* the voices' gain, its aim, up (8 ms) and down (15 ms) */
+    float inc[2], ik;                                  /* the voices' steps aimed at (ps_inc glides there in 20 ms) */
+    float h[12];                                       /* AUTO: the semitones heard (C = 0), falling to a third in 8 s */
+    int n, cand;                                       /* the note (semitones from A 440; -1000 none), one heard once */
+    int8_t key, kfix, mfix, st[2];                     /* AUTO's key (-1 none yet; root + 12 minor), KEY fixed (-1 AUTO), SCALE,
+                                                        * the voices' steps (0 OFF) */
+    int8_t kcand; uint8_t k, dw, un, cn, est, kc, spare;   /* (AUTO: the key that beat the one in use, how many times in a row) */
+} px_hm = {.n = -1000, .cand = -1000, .key = -1, .kfix = -1, .kcand = -1};
+static int hm_sc(int m, int i) { const int o = i >= 0 ? i / 7 : -((6 - i) / 7); return HM_SC[m][i - 7 * o] + 12 * o; }
+static void hm_aim(const px_engine *e)                 /* the voices' steps for the note, in the key in use */
+{
+    const int key = px_hm.kfix >= 0 ? px_hm.kfix + 12 * px_hm.mfix : px_hm.key >= 0 ? px_hm.key : 0;   /* (AUTO before it has
+                                                        * heard enough: no voice, hm_est) */
+    const int m = key / 12, rel = (((px_hm.n % 12) + 21) % 12 - key % 12 + 12) % 12;   /* (A is 9 from C) */
+    int d = 7;                                         /* (its step; out of the scale: the one above; past the 7th the root above) */
+    for (int i = 6; i >= 0; i--) if (HM_SC[m][i] >= rel) d = i;
+    for (int v = 0; v < 2; v++) {
+        if (!px_hm.st[v]) continue;
+        const int semi = hm_sc(m, d + px_hm.st[v]) - hm_sc(m, d);
+        px_hm.inc[v] = (1.0f - expf((float)semi * 0.05776227f)) / e->ps_W[v];   /* (2^(semi/12)) */
+    }
+}
 #endif
 static void rc_pitch(px_engine *e)
 {
@@ -1440,6 +1487,20 @@ static void rc_pitch(px_engine *e)
                                                         * last two filters are its high-pass: one PITCH model at a time) */
         tw_set(sr, q, &e->ps_inc[0], &e->ps_W[0], &e->ps_lvl[0], &e->oct_bp, &e->oct_uphp);
         break;
+    case PX_PIT_SHARM: {                               /* ettorebox beta 59: SMART HARM (px_hm above, hm_est below) */
+        px_hm.st[0] = HM_V_ST[hm_vidx(q[2], 0)]; px_hm.st[1] = HM_V_ST[hm_vidx(q[3], 1)];
+        px_hm.kfix = (int8_t)(hm_kidx(q[0]) - 1); px_hm.mfix = (int8_t)(q[1] >= 50);
+        e->ps_nv = px_hm.st[1] ? 2 : 1; e->ps_dry = 1.0f;
+        for (int v = 0; v < 2; v++) {                  /* (HARMONIZER's windows: up 1100, down 1400) */
+            e->ps_W[v] = px_hm.st[v] < 0 ? 1400.0f : 1100.0f;
+            e->ps_lvl[v] = f01(q[4]) * (px_hm.st[1] ? 0.8f : 1.0f);
+        }
+        bq_lowpass(&px_hm.f[0], sr, 1400.0f, 0.54f); bq_lowpass(&px_hm.f[1], sr, 1400.0f, 1.31f);
+        bq_highpass(&px_hm.f[2], sr, 60.0f, 0.7f);
+        px_hm.lpk = 2.0f * PI_F * 300.0f / sr;
+        px_hm.gku = onepole_k(sr, 0.008f); px_hm.gkd = onepole_k(sr, 0.015f); px_hm.ik = onepole_k(sr, 0.02f);
+        if (px_hm.n != -1000) hm_aim(e);
+    } break;
 #endif
     default: {                                         /* doubler: +c and -c cents */
         float c = 3.0f + f01(q[0]) * 27.0f, m = f01(q[1]);
@@ -4402,6 +4463,142 @@ static __attribute__((noinline)) void mono_est(px_engine *e)   /* once a block (
     }
     px_mt_cf = f; px_mt_cn = 1;
 }
+#if PX_OWN_FX
+/* ---- ettorebox beta 59: SMART HARM's tracker (rc_pitch's case tells the rest). MONO SYNTH's YIN (mono_yin) on its own rings:
+ * the decimated one here (16 bits, the input filtered as MONO's), at the full rate the shifter's own ps_buf (the guitar as it
+ * comes: the refinement near the period needs no tilt). Every 128 samples: a note is taken when two clear estimates in a row
+ * (YIN's dip under 0.25) agree on its semitone (5.8 ms apart); one within 0.7 semitones of the note playing (vibrato, a bend's
+ * start) keeps the interval. No clear note three estimates in a row (a chord, a pick's first ms, silence): the voices fade out
+ * in 15 ms, and come back in 8 ms only as a new note does, on two clear estimates in a row. KEY AUTO: each clear estimate counts for its semitone; every 64 estimates (186 ms) the 24 keys'
+ * Krumhansl-Kessler profiles are laid over the counts (Pearson): the first key once 0.3 s of notes was heard (until then no
+ * voice), another when it beats the one in use by 0.05 three times in a row (a major key and its relative minor give the same
+ * notes). In the flash: an estimate costs as MONO's, about 9,000 multiply-adds */
+#define HM_DR 256
+static int16_t px_hm_dr[HM_DR];                        /* (the decimated ring: 512 bytes) */
+static float px_hm_d[MT_T8 + 2], px_hm_df[24];         /* (YIN's scratch) */
+static float hm_yin(const px_engine *e, int w, float *clear)   /* mono_yin over SMART HARM's rings; w: ps_buf's next sample */
+{
+    const float *const fr = e->ps_buf;
+    const int dw = px_hm.dw;
+    float *const d = px_hm_d, cum = 0.0f;
+    d[0] = 1.0f;
+    for (int t = 1; t <= MT_T8 + 1; t++) {
+        float s = 0.0f;
+        for (int j = 0; j < MT_W8; j++) {
+            const float a = (float)px_hm_dr[(dw - 1 - j) & (HM_DR - 1)], b = (float)px_hm_dr[(dw - 1 - j - t) & (HM_DR - 1)];
+            s += (a - b) * (a - b);
+        }
+        cum += s;
+        d[t] = cum > 1e-6f ? s * (float)t / cum : 1.0f;
+    }
+    int tau = 4, tm = 4;
+    for (int t = 5; t <= MT_T8; t++) if (d[t] < d[tm]) tm = t;
+    if (d[tm] > 0.45f) return 0.0f;
+    while (d[tau] >= d[tm] + 0.15f) tau++;
+    while (tau < MT_T8 && d[tau + 1] < d[tau]) tau++;
+    *clear = d[tau];
+    float a = d[tau - 1], b = d[tau], c = d[tau + 1], den = a - 2.0f * b + c;
+    const float t8 = (float)tau + (den > 1e-9f ? 0.5f * (a - c) / den : 0.0f);
+    const int tf = (int)(t8 * 8.0f + 0.5f), lo = tf - 10 < 24 ? 24 : tf - 10, hi = tf + 10;
+    int bi = -1;
+    for (int t = lo - 1, i = 0; t <= hi + 1; t++, i++) {
+        float s = 0.0f;
+        for (int j = 0; j < MT_WF; j += 2) {
+            const float u = fr[(w - 1 - j) & (PX_PS_N - 1)], v = fr[(w - 1 - j - t) & (PX_PS_N - 1)];
+            s += (u - v) * (u - v);
+        }
+        px_hm_df[i] = s;
+        if (t >= lo && t <= hi && (bi < 0 || s < px_hm_df[bi])) bi = i;
+    }
+    if (bi <= 1 || bi >= hi - lo + 1) return e->sr / (t8 * 8.0f);
+    a = px_hm_df[bi - 1]; b = px_hm_df[bi]; c = px_hm_df[bi + 1]; den = a - 2.0f * b + c;
+    return e->sr / ((float)(lo - 1 + bi) + (den > 1e-12f ? 0.5f * (a - c) / den : 0.0f));
+}
+static const float HM_KK[2][12] = {{6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f},
+                                   {6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f}};
+static void hm_key(void)                               /* AUTO, every 64 estimates: the key whose profile fits what was heard */
+{
+    float mean = 0.0f, var = 0.0f, best = -2.0f, cur = -2.0f;
+    int bk = -1;
+    for (int i = 0; i < 12; i++) mean += px_hm.h[i] * (1.0f / 12.0f);
+    for (int i = 0; i < 12; i++) var += (px_hm.h[i] - mean) * (px_hm.h[i] - mean);
+    for (int i = 0; i < 12; i++) px_hm.h[i] *= 0.977f; /* (186 ms of 8 s) */
+    if (mean * 12.0f < 100.0f || var <= 0.0f) return;  /* (under 0.3 s of clear notes) */
+    for (int m = 0; m < 2; m++) {
+        float pm = 0.0f, pv = 0.0f;
+        for (int i = 0; i < 12; i++) pm += HM_KK[m][i] * (1.0f / 12.0f);
+        for (int i = 0; i < 12; i++) pv += (HM_KK[m][i] - pm) * (HM_KK[m][i] - pm);
+        const float nrm = 1.0f / sqrtf(var * pv);
+        for (int r = 0; r < 12; r++) {
+            float c = 0.0f;
+            for (int i = 0; i < 12; i++) c += (px_hm.h[(i + r) % 12] - mean) * (HM_KK[m][i] - pm);
+            c *= nrm;
+            if (c > best) { best = c; bk = r + 12 * m; }
+            if (r + 12 * m == px_hm.key) cur = c;
+        }
+    }
+    if (bk < 0 || bk == px_hm.key) { px_hm.kc = 0; return; }
+    if (px_hm.key < 0) { px_hm.key = (int8_t)bk; px_hm.kc = 0; return; }   /* (the first: at once) */
+    if (best > cur + 0.05f && bk == px_hm.kcand) { if (++px_hm.kc >= 3u) { px_hm.key = (int8_t)bk; px_hm.kc = 0; } }   /* (another:
+                                                        * the best by 0.05 three times in a row, 0.56 s) */
+    else { px_hm.kcand = (int8_t)bk; px_hm.kc = best > cur + 0.05f; }
+}
+static __attribute__((noinline)) void hm_est(px_engine *e)   /* every 128 samples: the note, its interval, the key */
+{
+    float clear = 1.0f;
+    const float f = hm_yin(e, e->ps_w + 1, &clear);
+    if (++px_hm.est >= 64u) {
+        const int k0 = px_hm.key;
+        px_hm.est = 0; hm_key();
+        if (px_hm.kfix < 0 && px_hm.key != k0 && px_hm.n != -1000) {   /* (another key, or the first: the note's steps again) */
+            hm_aim(e);
+            if (k0 < 0 && px_hm.un < 3u) px_hm.gt = 1.0f;
+        }
+    }
+    if (f < 60.0f || f > 1500.0f || clear > 0.3f) {    /* no clear note */
+        px_hm.cn = 0;
+        if (++px_hm.un >= 3u) { px_hm.un = 3; px_hm.gt = 0.0f; }
+        return;
+    }
+    px_hm.un = 0;
+    const float st = 17.312340f * logf(f * (1.0f / 440.0f));   /* (12 / ln 2) */
+    const int n = st >= 0.0f ? (int)(st + 0.5f) : -(int)(0.5f - st);   /* (the pedal's libm has no floorf) */
+    if (px_hm.kfix < 0) px_hm.h[((n % 12) + 21) % 12] += 1.0f;
+    if (px_hm.gt > 0.0f && px_hm.n != -1000 && st > (float)px_hm.n - 0.7f && st < (float)px_hm.n + 0.7f) { px_hm.cn = 0; return; }   /* (the
+                                                        * note playing goes on: vibrato, a bend's start) */
+    if (clear > 0.25f) { px_hm.cn = 0; return; }       /* (a new note, or the voices back after a fade: clearer ones only; a
+                                                        * chord's strings now and then make one under 0.3) */
+    if (px_hm.cn && n == px_hm.cand) {                 /* (two in a row; on AUTO only once it has a key) */
+        px_hm.n = n; px_hm.cn = 0; hm_aim(e);
+        px_hm.gt = px_hm.kfix >= 0 || px_hm.key >= 0 ? 1.0f : 0.0f;
+        return;
+    }
+    px_hm.cand = n; px_hm.cn = 1;
+}
+PX_AINL static inline void hm_feed(px_engine *e, float x)   /* the tracker's input, its decimated ring, an estimate every 128 */
+{
+    const float tq = bq_run(&px_hm.f[1], bq_run(&px_hm.f[0], bq_run(&px_hm.f[2], x)));
+    px_hm.lp += px_hm.lpk * (tq - px_hm.lp);
+    if (++px_hm.k < 8u) return;
+    px_hm.k = 0;
+    float v = px_hm.lp * 65536.0f;
+    v = v > 32767.0f ? 32767.0f : v < -32767.0f ? -32767.0f : v;
+    px_hm_dr[px_hm.dw] = (int16_t)v;
+    px_hm.dw = (uint8_t)(px_hm.dw + 1u);               /* (HM_DR is 256: it wraps by itself) */
+    if (!(px_hm.dw & 15u)) hm_est(e);
+}
+int px_hm_key(void) { return px_hm.key; }
+int px_hm_auto(int v) { return hm_kidx(v) == 0; }
+void px_hm_key_text(char *buf)
+{
+    const int k = px_hm.key;
+    int i = 0;
+    if (k < 0) { buf[0] = '-'; buf[1] = 0; return; }
+    for (const char *s = HM_NOTE[k % 12]; *s; s++) buf[i++] = *s;
+    for (const char *s = k >= 12 ? " MIN" : " MAJ"; *s; s++) buf[i++] = *s;
+    buf[i] = 0;
+}
+#endif
 /* ---- SYN PAD: the chord caught on the footswitch, held as overlapping grains ---- */
 #define PX_PAD_L 2048                                  /* a slice: 372 ms at sr / 8, 16 bits */
 #define PX_PAD_G 882                                   /* a grain: 160 ms */
@@ -6056,7 +6253,8 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
             goto faded;
         }
 #if PX_OWN_FX   /* (LOW OCTAVE and 12-STRING run sample by sample, below) */
-        if (sblk == PX_B_PITCH && p->on[PX_B_PITCH] && pit_t != PX_PIT_OCTAVER && pit_t != PX_PIT_LOWOCT && pit_t != PX_PIT_12STR) {
+        if (sblk == PX_B_PITCH && p->on[PX_B_PITCH] && pit_t != PX_PIT_OCTAVER && pit_t != PX_PIT_LOWOCT && pit_t != PX_PIT_12STR &&
+            pit_t != PX_PIT_SHARM) {
 #else
         if (sblk == PX_B_PITCH && p->on[PX_B_PITCH] && pit_t != PX_PIT_OCTAVER) {
 #endif
@@ -6144,6 +6342,17 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                     if (++e->ps_w >= PX_PS_N) e->ps_w = 0;
                     o = bq_run(&e->oct_uphp, bq_run(&e->oct_bp, o));
                     x += o * e->ps_lvl[0];
+                } else if (pit_t == PX_PIT_SHARM) {        /* ettorebox beta 59: SMART HARM (hm_feed, hm_est) */
+                    e->ps_buf[e->ps_w] = x;
+                    hm_feed(e, x);
+                    px_hm.g += (px_hm.gt - px_hm.g) * (px_hm.gt > px_hm.g ? px_hm.gku : px_hm.gkd);
+                    float y = x;
+                    for (int v = 0; v < e->ps_nv; v++) {
+                        e->ps_inc[v] += (px_hm.inc[v] - e->ps_inc[v]) * px_hm.ik;
+                        y += ps_voice_al(e->ps_buf, e->ps_w, &e->ps_ph[v], e->ps_off[v], e->ps_inc[v], e->ps_W[v]) * e->ps_lvl[v] * px_hm.g;
+                    }
+                    if (++e->ps_w >= PX_PS_N) e->ps_w = 0;
+                    x = y;
                 } else if (pit_t == PX_PIT_LOWOCT) {
                     float a = bq_run(&e->lo_aa[1], bq_run(&e->lo_aa[0], x));
                     if (++e->lo_k >= PX_LO_DEC) {          /* every 8th sample: the low band at its own rate */
