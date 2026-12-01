@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * ettorebox beta 59: FEEDBACKER (SYN), a tone that grows on a held note (engine/px_dsp.c syn_run's PX_SYN_FDBK; -DPX_OWN_FX=1).
- * The tone alone is the output less the guitar (which goes through as it comes):
+ * ettorebox beta 59: FEEDBACKER (SYN), a tone that grows on a held note (engine/px_dsp.c fb_run; -DPX_OWN_FX=1). The tone alone
+ * is the output less the same with the SYN off (the guitar goes through as it comes):
  *  1. a held A3, DELAY 1.0 s, RISE 0.5 s: nothing before DELAY, the tone at its full level by DELAY + RISE (+ the tracker's ms);
  *  2. HARMONIC 12TH: the tone at three times the note (660 Hz) within 5 cents;
  *  3. a bend of a whole step once the tone sounds: the tone goes along (B3's 12th, within 10 cents);
- *  4. the note stopped dead: the tone 60 dB down within 200 ms;
+ *  4. the string damped: the tone falls, no cut (100 ms on within 12 dB of full), 60 dB down within 1 s;
  *  5. notes picked every 0.5 s with DELAY 1.0 s: no tone at all;
- *  6. the guitar alone where no tone is (the dry sound as it came in), the texts;
- *  7. the bundled loops through it: finite, under full scale.
+ *  6. the texts (FIFTH 0 OFF, five settings);
+ *  7. the bundled loops through it: finite, under full scale;
+ *  8. the tracker losing the note in a noise while the string still sounds: the tone goes on, its pitch and level held;
+ *  9. the tracker slipping an octave (the note an octave up, no pick): the tone keeps its pitch;
+ * 10. FIFTH 100: a fifth over the tone once it is full, within 6 dB of it.
  *   cc -O2 -DPX_OWN_FX=1 -Iengine tests/engine/fdbk.c engine/px_dsp.c firmware/px_math.c -lm -o build/fdbk && build/fdbk */
 #include <math.h>
 #include <stdint.h>
@@ -22,6 +25,7 @@ static px_engine e;
 static float in[NS], out[NS], tone[NS], dry[NS];
 static int failed;
 static void ok(int c, const char *what) { printf("%-112s %s\n", what, c ? "ok" : "FAIL"); if (!c) failed++; }
+static int fifth;                                       /* (FIFTH's setting for the next base) */
 static void base(px_preset_t *p, int delay, int rise, int harm, int level)
 {
     px_preset_factory(p, 0);
@@ -30,6 +34,7 @@ static void base(px_preset_t *p, int delay, int rise, int harm, int level)
     px_order_default(p->order);
     p->on[PX_B_SYN] = 1; p->type[PX_B_SYN] = PX_SYN_FDBK;
     p->p[PX_B_SYN][0] = (uint8_t)delay; p->p[PX_B_SYN][1] = (uint8_t)rise; p->p[PX_B_SYN][2] = (uint8_t)harm; p->p[PX_B_SYN][3] = (uint8_t)level;
+    p->p[PX_B_SYN][4] = (uint8_t)fifth;
 }
 static void run1(const px_preset_t *p, float *y, int n)
 {
@@ -102,15 +107,17 @@ int main(void)
         snprintf(what, sizeof what, "a bend to B3 once the tone sounds: the tone at %.1f Hz, %+.1f cents from B3's 12th", f, c);
         ok(fabs(c) < 10.0, what);
     }
-    /* 4. the note stopped dead */
+    /* 4. the string damped */
     memset(in, 0, sizeof in);
     pluck(at, (int)(2.5 * SR), 220.0, 220.0, 0, 1, 6.0);
     base(&p, d1, r1, 0, 100); run(&p, 4 * SR);
     {
         const int end = at + (int)(2.5 * SR);
-        const double full = rms(tone, end - (int)(0.3 * SR), end - (int)(0.05 * SR)), after = rms(tone, end + (int)(0.2 * SR), end + (int)(0.3 * SR));
-        snprintf(what, sizeof what, "the note stopped dead: the tone %.1f dB down 200 ms on", 20 * log10(after / (full + 1e-20) + 1e-20));
-        ok(full > 0.05 && after < full * 0.001, what);
+        const double full = rms(tone, end - (int)(0.3 * SR), end - (int)(0.05 * SR)), soon = rms(tone, end + (int)(0.08 * SR), end + (int)(0.12 * SR));
+        const double after = rms(tone, end + (int)(1.0 * SR), end + (int)(1.1 * SR));
+        snprintf(what, sizeof what, "the string damped: the tone %.1f dB down 100 ms on (no cut), %.1f dB a second on",
+                 20 * log10(soon / (full + 1e-20) + 1e-20), 20 * log10(after / (full + 1e-20) + 1e-20));
+        ok(full > 0.05 && soon > full * 0.25 && after < full * 0.001, what);
     }
     /* 5. notes every 0.5 s */
     memset(in, 0, sizeof in);
@@ -123,14 +130,15 @@ int main(void)
     }
     /* 6. texts */
     {
-        char a[8], b[8], c[8], dd[8], f[8], g[8];
+        char a[8], b[8], c[8], dd[8], f[8], g[8], fo[8];
         px_param_text(PX_B_SYN, PX_SYN_FDBK, 0, d1, a); px_param_text(PX_B_SYN, PX_SYN_FDBK, 1, r1, b);
         px_param_text(PX_B_SYN, PX_SYN_FDBK, 0, 100, g);
         px_param_text(PX_B_SYN, PX_SYN_FDBK, 2, 0, c); px_param_text(PX_B_SYN, PX_SYN_FDBK, 2, 75, dd); px_param_text(PX_B_SYN, PX_SYN_FDBK, 2, 100, f);
-        snprintf(what, sizeof what, "texts: DELAY %s (and %s), RISE %s, HARMONIC %s %s %s; %s, %d settings", a, g, b, c, dd, f,
+        px_param_text(PX_B_SYN, PX_SYN_FDBK, 4, 0, fo);
+        snprintf(what, sizeof what, "texts: DELAY %s (and %s), RISE %s, HARMONIC %s %s %s, FIFTH 0 %s; %s, %d settings", a, g, b, c, dd, f, fo,
                  px_type_name(PX_B_SYN, PX_SYN_FDBK), px_nparams(PX_B_SYN, PX_SYN_FDBK));
         ok(!strcmp(a, "1.0 S") && !strcmp(g, "3.0 S") && !strcmp(b, "0.5 S") && !strcmp(c, "NOTE") && !strcmp(dd, "12TH") && !strcmp(f, "2 OCT") &&
-           !strcmp(px_type_name(PX_B_SYN, PX_SYN_FDBK), "FEEDBACKER") && px_nparams(PX_B_SYN, PX_SYN_FDBK) == 4 &&
+           !strcmp(fo, "OFF") && !strcmp(px_type_name(PX_B_SYN, PX_SYN_FDBK), "FEEDBACKER") && px_nparams(PX_B_SYN, PX_SYN_FDBK) == 5 &&
            px_type_listed(PX_B_SYN, PX_SYN_FDBK), what);
     }
     /* 7. the loops */
@@ -155,6 +163,43 @@ int main(void)
         }
         snprintf(what, sizeof what, "the bundled loops (%d) through it, DELAY 0.3 s, RISE 0.2 s, OCTAVE, LEVEL 100: finite, under full scale", nl);
         ok(nl == 3 && fin, what);
+    }
+    /* 8. the tracker loses the note in a noise, the string still sounding: the tone goes on */
+    {
+        memset(in, 0, sizeof in);
+        pluck(at, 4 * SR, 220.0, 220.0, 0, 1, 8.0);
+        uint32_t r = 7;
+        for (int k = at + 2 * SR; k < at + 4 * SR; k++) {   /* (a noise rising over 0.3 s to the note's level, then held) */
+            r = r * 1664525u + 1013904223u;
+            const double g = k < at + 2 * SR + (int)(0.3 * SR) ? (double)(k - at - 2 * SR) / (0.3 * SR) : 1.0;
+            in[k] += (float)(0.12 * g * ((double)(r >> 8) / 8388608.0 - 1.0));
+        }
+        base(&p, d1, r1, 40, 100); run(&p, at + 4 * SR);
+        const double before = amp_at(tone, 440.0, at + (int)(1.6 * SR), at + (int)(1.95 * SR)), noisy = amp_at(tone, 440.0, at + (int)(2.8 * SR), at + (int)(3.6 * SR));
+        snprintf(what, sizeof what, "the tracker losing the note in a noise, the string still sounding: the tone %.1f dB of what it was, at 440 Hz",
+                 20 * log10(noisy / (before + 1e-20) + 1e-20));
+        ok(before > 0.05 && noisy > 0.7 * before, what);
+    }
+    /* 9. the tracker slipping an octave: the note an octave up, no pick */
+    {
+        memset(in, 0, sizeof in);
+        pluck(at, 4 * SR, 220.0, 440.0, (int)(2.2 * SR), (int)(2.2 * SR) + 1, 8.0);
+        base(&p, d1, r1, 40, 100); run(&p, at + 4 * SR);
+        const double f = peak_f(tone, at + (int)(2.6 * SR), at + (int)(3.1 * SR), 400.0, 480.0);
+        const double a4 = amp_at(tone, 440.0, at + (int)(2.6 * SR), at + (int)(3.1 * SR)), a8 = amp_at(tone, 880.0, at + (int)(2.6 * SR), at + (int)(3.1 * SR));
+        snprintf(what, sizeof what, "the tracker slipping an octave (the note an octave up, no pick): the tone at %.1f Hz, %.0f dB over 880", f, 20 * log10(a4 / (a8 + 1e-12)));
+        ok(fabs(1200.0 * log2(f / 440.0)) < 10.0 && a4 > 4.0 * a8, what);
+    }
+    /* 10. FIFTH */
+    {
+        memset(in, 0, sizeof in);
+        pluck(at, 4 * SR, 220.0, 220.0, 0, 1, 8.0);
+        fifth = 100; base(&p, d1, r1, 40, 100); run(&p, at + 4 * SR); fifth = 0;
+        const double t4 = amp_at(tone, 440.0, at + (int)(2.0 * SR), at + (int)(2.5 * SR)), t6 = amp_at(tone, 660.0, at + (int)(2.0 * SR), at + (int)(2.5 * SR));
+        char t[8] = "";
+        if (!px_param_text(PX_B_SYN, PX_SYN_FDBK, 4, 100, t)) snprintf(t, sizeof t, "100");
+        snprintf(what, sizeof what, "FIFTH 100 ('%s'): a fifth over the tone (660 Hz over 440), %.1f dB under it once full", t, 20 * log10(t4 / (t6 + 1e-12)));
+        ok(t6 > 0.5 * t4 && t6 < 1.2 * t4 && t4 > 0.05, what);
     }
     printf(failed ? "feedbacker test FAILED\n" : "feedbacker test passed\n");
     return failed ? 1 : 0;

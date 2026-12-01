@@ -413,14 +413,25 @@ RAM code. `tests/engine/sharm.c`.
 
 ## FEEDBACKER (ettorebox beta 59)
 
-Feedback on cue: DELAY, RISE, HARMONIC (NOTE, OCTAVE, 12TH, 2 OCT), LEVEL. A note held for DELAY (within 70 cents of where it
-has been for the last 0.1 s: vibrato passes, another note does not) starts a tone at the note or one of its harmonics, rising
-from -40 dB to LEVEL over RISE, dB by dB as feedback does: a sine with a little of its octave. From then on it follows the
-note (MONO SYNTH's tracker, 15 ms of glide). The note let go (MONO's key gate, or its level 26 dB under its slow one: a string
-damped) or another one picked: the tone falls 60 dB in 120 ms and DELAY starts again. The guitar goes through untouched; the
-SYN is before the amp, which makes the tone its own feedback. Its state is MONO's and the sitar's fields: no new RAM; its
-sample is in `syn_run` (the RAM code, 544 bytes of it). With a switch's HOLD job (MANUAL.md 6.3) it plays only while held.
-`tests/engine/fdbk.c`.
+Feedback on cue: DELAY, RISE, HARMONIC (NOTE, OCTAVE, 12TH, 2 OCT), LEVEL, FIFTH. A note held for DELAY (within 70 cents of
+where it has been for the last 0.1 s: vibrato passes, another note does not) starts a tone at the note or one of its
+harmonics, rising from -40 dB to LEVEL over RISE, dB by dB as feedback does: a sine with a little of its octave. FIFTH adds a
+fifth over the tone, its level the tone's squared, so it blooms in at the end of the rise (with OCTAVE: the octave and the
+12th, the way an amp's feedback often blooms).
+
+**Following the note.** From then on the tone takes the note MONO SYNTH's tracker hears while it is the note: a bend, vibrato,
+within 5 semitones, with 15 ms of glide. An octave, a fifth, a 12th or two octaves from where the tone has been for the last
+0.1 s is the tracker's slip, and the tone goes back there, past the steps the tracker heard on its way into the slip (the
+first version followed those, and jumped). Another note heard for 0.25 s with no pick (a hammer-on, a slide) ends the tone.
+
+**Ending.** The tracker losing the note while the string still sounds (too little signal, a noise) is the tail: the pitch and
+the level held for as long as the string sounds; let go (MONO's key gate), the tone falls 60 dB in 1.5 s; a string damped
+(its level 32 dB under its slow one) in 0.6 s; another note picked in 120 ms, and DELAY starts again. (The first version fell
+in 120 ms whenever the tracker lost the note.)
+
+The guitar goes through untouched; the SYN is before the amp, which makes the tone its own feedback. Its state is MONO's
+and the sitar's fields: no new RAM. Its sample, `fb_run`, runs from the flash (it costs little, and the RAM code window is
+short); its frame is 16 bytes. With a switch's HOLD job (MANUAL.md 6.3) it plays only while held. `tests/engine/fdbk.c`.
 
 ## 80S RACK (ettorebox beta 59)
 

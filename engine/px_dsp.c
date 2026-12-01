@@ -471,7 +471,7 @@ static const char *const PN_PAD[] = {"ATTACK", "RELEASE", "TONE", "MOTION", "MIX
 static const char *const PN_FLU[] = {"ATTACK", "BREATH", "WOW", "TONE", "DRY"};   /* test build 44: TAPE FLUTE */
 static const char *const PN_RHO[] = {"DECAY", "BARK", "BELL", "TREMOLO", "DRY"};   /* ettorebox beta 58: RHODES */
 static const char *const PN_ACU[] = {"GUITAR", "PIEZO", "MIX", "BASS", "TREBLE"};   /* ettorebox beta 59: ACOUSTIC */
-static const char *const PN_FDBK[] = {"DELAY", "RISE", "HARMONIC", "LEVEL"};         /* ettorebox beta 59: FEEDBACKER */
+static const char *const PN_FDBK[] = {"DELAY", "RISE", "HARMONIC", "LEVEL", "FIFTH"};   /* ettorebox beta 59: FEEDBACKER */
 static const char *const FB_H_TXT[4] = {"NOTE", "OCTAVE", "12TH", "2 OCT"};
 static int fb_h(int v) { const int i = v * 4 / 101; return i < 0 ? 0 : i > 3 ? 3 : i; }
 static float fb_delay(float x) { return 0.2f * powf(15.0f, x); }   /* 0.2 .. 3 s (0.77 at noon) */
@@ -492,7 +492,7 @@ static const tdef T_SYN[PX_SYN_COUNT] = {
     {"MONO SYNTH", 5, PN_MONO}, {"PWM SYNTH", 5, PN_PWM}, {"BASS SYNTH", 5, PN_BSY}, {"12-STRING", 3, PN_12S},
 #if PX_OWN_FX
     {"OLD ACOUSTIC", 4, PN_ACO}, {"SITAR", 4, PN_SIT}, {"BARITONE", 3, PN_BAR}, {"PAD", 5, PN_PAD}, {"TAPE FLUTE", 5, PN_FLU},
-    {"RHODES", 5, PN_RHO}, {"ACOUSTIC", 5, PN_ACU}, {"FEEDBACKER", 4, PN_FDBK}};
+    {"RHODES", 5, PN_RHO}, {"ACOUSTIC", 5, PN_ACU}, {"FEEDBACKER", 5, PN_FDBK}};
 #else
     {"ACOUSTIC", 4, PN_ACO}, {"SITAR", 4, PN_SIT}, {"BARITONE", 3, PN_BAR}};
 #endif
@@ -1094,6 +1094,7 @@ PX_SMALL int px_param_text(int b, int t, int k, int v, char *buf)
         if (t == PX_SYN_ACOU && k >= 3) { float db = (x - 0.5f) * 24.0f; put_int(buf, (int)(db + (db >= 0 ? 0.5f : -0.5f)), 1); return 1; }
         if (t == PX_SYN_FDBK && k <= 1) { fb_sec(buf, k ? fb_rise(x) : fb_delay(x)); return 1; }   /* (beta 59: FEEDBACKER) */
         if (t == PX_SYN_FDBK && k == 2) { put_str(buf, FB_H_TXT[fb_h(v)]); return 1; }
+        if (t == PX_SYN_FDBK && k == 4 && v <= 0) { put_str(buf, "OFF"); return 1; }
 #else
         if (t == PX_SYN_12STR && k == 1) { put_int(buf, (int)(x * 15.0f + 0.5f), 0); return 1; }
 #endif
@@ -3021,23 +3022,36 @@ static void rc_syn(px_engine *e)
             }
         }
     } break;
-    case PX_SYN_FDBK: {                                /* ettorebox beta 59: FEEDBACKER (syn_run). MONO SYNTH's tracker (mt_feed,
+    case PX_SYN_FDBK: {                                /* ettorebox beta 59: FEEDBACKER (fb_run). MONO SYNTH's tracker (mt_feed,
                                                         * mono_est) and its key gate; in MONO's and the sitar's fields: syn_cl[0]
-                                                        * the state (0 none, 1 the note waiting, 2 the tone), syn_cl[1] the samples
-                                                        * the note held, syn_cl[2] DELAY's, syn_p2 where the note has been lately,
-                                                        * syn_amp the tone's level, syn_fdk its rise a sample (RISE: -40 dB to full),
-                                                        * syn_ff its fall (-60 dB in 120 ms), syn_mul HARMONIC, syn_out LEVEL */
+                                                        * the state (0 none, 1 the note waiting, 2 the tone, 3 its tail), syn_cl[1]
+                                                        * the samples the note held, syn_cl[2] DELAY's, syn_cl[3] how the tone falls
+                                                        * (0 the tail, 1 another note, 2 a string damped), syn_cl[4] the samples
+                                                        * another note has been heard, syn_cl[5] how many end the tone; syn_p2 where
+                                                        * the note has been lately (syn_kr: 0.1 s), syn_t1 the tone's note, syn_t2
+                                                        * where it has been for 0.1 s (a slip goes back there); syn_amp
+                                                        * its level, syn_fdk its rise a sample (RISE: -40 dB to full); its falls,
+                                                        * -60 dB: syn_ff the tail's 1.5 s, syn_res a damped string's 0.6 s, syn_ea2
+                                                        * another note's 120 ms; syn_mul HARMONIC, syn_out LEVEL, syn_d8 FIFTH, its
+                                                        * phase syn_ph[0] */
         static const float H[4] = {1.0f, 2.0f, 3.0f, 4.0f};
         mt_filters(e, sr);
-        if (fresh) { e->syn_cl[0] = e->syn_cl[1] = 0; e->syn_amp = 0.0f; e->syn_oph = 0.0f; }
+        if (fresh) {
+            for (int i = 0; i < 5; i++) e->syn_cl[i] = 0;
+            e->syn_amp = 0.0f; e->syn_oph = 0.0f; e->syn_ph[0] = 0.0f; e->syn_t1 = e->syn_t2 = 0.0f;
+        }
         e->syn_cl[2] = (int)(fb_delay(a) * sr);
+        e->syn_cl[5] = (int)(0.25f * sr);
         e->syn_fdk = expf(4.6051702f / (fb_rise(b) * sr));
-        e->syn_ff = expf(-6.9077553f / (0.12f * sr));
+        e->syn_ff = expf(-6.9077553f / (1.5f * sr));
+        e->syn_res = expf(-6.9077553f / (0.6f * sr));
+        e->syn_ea2 = expf(-6.9077553f / (0.12f * sr));
         e->syn_glk = onepole_k(sr, 0.015f);
         e->syn_er = onepole_k(sr, 0.01f); e->syn_sr2 = onepole_k(sr, 0.5f);   /* (the level's fall: 10 ms; its slow one, 0.5 s) */
         e->syn_kr = onepole_k(sr, 0.1f);               /* (where the note has been lately: 0.1 s) */
         e->syn_mul = H[fb_h(q[2])];
         e->syn_out = 0.2f * d;
+        e->syn_d8 = 0.8f * f;                          /* (FIFTH) */
     } break;
 #endif
 #if PX_OWN_FX
@@ -5127,6 +5141,87 @@ static __attribute__((noinline)) float syn_rhodes(px_engine *e, float x)   /* a 
     return y * e->syn_out + x * e->syn_dry + e->dn;
 }
 #endif
+#if PX_OWN_FX
+/* ---- ettorebox beta 59: FEEDBACKER, the feedback of an amp turned up, on cue (rc_syn's case tells the fields). In the flash:
+ * the RAM code window is short, and it costs little.
+ * - A note held for DELAY (within 70 cents of where it has been for the last 0.1 s: vibrato passes, another note does not):
+ *   a tone at the note or a harmonic of it (HARMONIC) grows from -40 dB to LEVEL over RISE, dB by dB as feedback does, a sine
+ *   with a little of its octave; FIFTH adds a fifth over it, blooming in as the tone grows (its level as the tone's squared).
+ * - From then on the tone takes the note the tracker hears while it is the note (a bend, vibrato: within 5 semitones of the
+ *   tone's), with 15 ms of glide. An octave, a fifth, a 12th or two octaves from where the tone has been for 0.1 s is the
+ *   tracker's slip: the tone goes back there (past the steps the tracker heard on the way into the slip). Another note
+ *   heard for 0.25 s (no pick: a hammer-on, a slide) ends the tone in 120 ms.
+ * - The tracker losing the note (too little signal, a noise) while the string still sounds: the tail, the pitch held, the
+ *   level held as long as the string sounds; let go (the key gate) it falls 60 dB in 1.5 s; a string damped (its level 32 dB
+ *   under its slow one) in 0.6 s; another note picked in 120 ms, and DELAY starts again.
+ * The guitar goes through as it comes; the SYN is before the amp, which makes the tone its own feedback */
+static int fb_slip(float r)                            /* the tracker's slips: an octave, a fifth, a 12th, two octaves, +-4 % */
+{
+    static const float S[8] = {2.0f, 0.5f, 1.5f, 0.6666667f, 3.0f, 0.3333333f, 4.0f, 0.25f};
+    for (int i = 0; i < 8; i++) if (r > S[i] * 0.96f && r < S[i] * 1.04f) return 1;
+    return 0;
+}
+static __attribute__((noinline)) float fb_run(px_engine *e, float x)
+{
+    const float a = px_abs(x);
+    e->syn_env += (a - e->syn_env) * (a > e->syn_env ? e->syn_ea : e->syn_er);
+    e->syn_slow += (e->syn_env - e->syn_slow) * e->syn_glk;
+    e->syn_p1 += (e->syn_env - e->syn_p1) * e->syn_sr2;
+    const int gate = e->syn_key ? (e->syn_env > e->syn_thr * 0.5f) : (e->syn_env > e->syn_thr * 1.5f);
+    const int pick = (gate && !e->syn_key) || e->syn_env > 1.6f * e->syn_slow + e->syn_thr;
+    const int damp = e->syn_env < 0.025f * e->syn_p1;
+    if (gate && !e->syn_key) e->syn_snap = 1;          /* (after a silence: the tracker's first clear estimate at once) */
+    mt_feed(e, x);
+    e->syn_key = gate;
+    int st = e->syn_cl[0];
+    if (pick) {                                        /* another note picked: what sounds goes in 120 ms, DELAY starts again */
+        if (st >= 2) e->syn_cl[3] = 1;
+        st = 0; e->syn_cl[1] = 0; e->syn_p2 = e->syn_f0t;
+    }
+    if (st <= 1) {
+        if (!gate || damp) { st = 0; e->syn_cl[1] = 0; e->syn_p2 = e->syn_f0t; }
+        else if (!e->syn_snap && e->syn_f0t > 0.0f) {
+            const float r = e->syn_p2 > 0.0f ? e->syn_f0t / e->syn_p2 : 0.0f;
+            if (r > 0.96039f && r < 1.04127f) {
+                e->syn_p2 += (e->syn_f0t - e->syn_p2) * e->syn_kr;
+                st = 1;
+                if (++e->syn_cl[1] >= e->syn_cl[2]) {
+                    st = 2; e->syn_t1 = e->syn_t2 = e->syn_f0 = e->syn_f0t; e->syn_cl[3] = 0; e->syn_cl[4] = 0;
+                    if (e->syn_amp <= 0.0f) e->syn_ph[0] = e->syn_oph;
+                }
+            } else { e->syn_p2 = e->syn_f0t; e->syn_cl[1] = 0; }
+        }
+    } else {                                           /* the tone, or its tail */
+        if (damp && e->syn_cl[3] == 0) e->syn_cl[3] = 2;
+        const int heard = gate && !damp && !e->syn_snap && e->syn_f0t > 0.0f;
+        if (heard) {
+            const float r = e->syn_f0t / (e->syn_t1 > 0.0f ? e->syn_t1 : e->syn_f0t);
+            if (fb_slip(e->syn_f0t / (e->syn_t2 > 0.0f ? e->syn_t2 : e->syn_f0t))) {   /* (the tracker's slip, against where the
+                                                        * tone has been for 0.1 s: back there, past what it heard on the way) */
+                e->syn_t1 = e->syn_t2; e->syn_cl[4] = 0;
+            } else if (r > 0.74915f && r < 1.33484f) { /* (the note: within 5 semitones) */
+                e->syn_t1 = e->syn_f0t; e->syn_t2 += (e->syn_f0t - e->syn_t2) * e->syn_kr; e->syn_cl[4] = 0;
+                if (e->syn_cl[3] != 2) { st = 2; e->syn_cl[3] = 0; }
+            } else if (++e->syn_cl[4] > e->syn_cl[5]) { /* (another note, no pick) */
+                st = 0; e->syn_cl[3] = 1; e->syn_cl[1] = 0; e->syn_p2 = e->syn_f0t;
+            }
+        } else if (st == 2) st = 3;                    /* (let go, damped, or lost: the tail, the pitch held) */
+    }
+    e->syn_cl[0] = st;
+    if (st == 2) { e->syn_amp = e->syn_amp < 0.01f ? 0.01f : e->syn_amp * e->syn_fdk; if (e->syn_amp > 1.0f) e->syn_amp = 1.0f; }
+    else if (e->syn_cl[3] == 1) e->syn_amp *= e->syn_ea2;
+    else if (e->syn_cl[3] == 2) e->syn_amp *= e->syn_res;
+    else if (!(st == 3 && gate)) e->syn_amp *= e->syn_ff;   /* (the tail holds while the string sounds) */
+    if (e->syn_amp < 1e-5f) { e->syn_amp = 0.0f; return x; }
+    e->syn_f0 += (e->syn_t1 - e->syn_f0) * e->syn_glk;
+    float dt = e->syn_f0 * e->syn_mul / e->sr;
+    if (dt > 0.3f) dt = 0.3f;
+    e->syn_oph = wrap1(e->syn_oph + dt);
+    float o = lfo_sin(e->syn_oph) + 0.12f * lfo_sin(wrap1(e->syn_oph * 2.0f));
+    if (e->syn_d8 > 0.0f) { e->syn_ph[0] = wrap1(e->syn_ph[0] + 1.5f * dt); o += e->syn_d8 * e->syn_amp * lfo_sin(e->syn_ph[0]); }
+    return x + o * e->syn_amp * e->syn_out;
+}
+#endif
 PX_INL static inline float syn_run(px_engine *e, int t, float x)
 {
     float y = 0.0f;
@@ -5163,42 +5258,7 @@ PX_INL static inline float syn_run(px_engine *e, int t, float x)
 #if PX_OWN_FX
     case PX_SYN_STRINGS: return syn_strings(e, x);     /* (test build 44) */
     case PX_SYN_ACOU: return x;                        /* (beta 59: ACOUSTIC runs on whole blocks, ac_run) */
-    case PX_SYN_FDBK: {
-        /* ettorebox beta 59: FEEDBACKER, the feedback of an amp turned up, on cue. A note held for DELAY (within 70 cents of
-         * where it has been for the last 0.1 s: vibrato passes, another note does not):
-         * a tone at the note or a harmonic of it (HARMONIC) grows from -40 dB to LEVEL over RISE, dB by dB as feedback does,
-         * a sine with a little of its octave. It follows the note from then on, a bend, vibrato (the tracker, 15 ms of glide);
-         * the note let go (the key gate, or its level 26 dB under its slow one: a string stopped) or another one picked (an
-         * attack): it falls 60 dB in 120 ms, and DELAY starts again. The guitar goes through as it comes; the SYN is before the
-         * amp, which makes the tone its own feedback */
-        const float a = px_abs(x);
-        e->syn_env += (a - e->syn_env) * (a > e->syn_env ? e->syn_ea : e->syn_er);
-        e->syn_slow += (e->syn_env - e->syn_slow) * e->syn_glk;
-        e->syn_p1 += (e->syn_env - e->syn_p1) * e->syn_sr2;
-        const int on = (e->syn_key ? (e->syn_env > e->syn_thr * 0.5f) : (e->syn_env > e->syn_thr * 1.5f)) && e->syn_env > 0.05f * e->syn_p1;
-        const int pick = (on && !e->syn_key) || e->syn_env > 1.6f * e->syn_slow + e->syn_thr;
-        if (on && !e->syn_key) e->syn_snap = 1;          /* (after a silence: the tracker's first clear estimate at once) */
-        mt_feed(e, x);
-        e->syn_key = on;
-        if (!on || pick) { e->syn_cl[0] = 0; e->syn_cl[1] = 0; e->syn_p2 = e->syn_f0t; }
-        else if (e->syn_cl[0] < 2 && !e->syn_snap && e->syn_f0t > 0.0f) {
-            const float r = e->syn_p2 > 0.0f ? e->syn_f0t / e->syn_p2 : 0.0f;
-            if (r > 0.96039f && r < 1.04127f) {
-                e->syn_p2 += (e->syn_f0t - e->syn_p2) * e->syn_kr;
-                e->syn_cl[0] = 1; if (++e->syn_cl[1] >= e->syn_cl[2]) { e->syn_cl[0] = 2; e->syn_f0 = e->syn_f0t; }
-            }
-            else { e->syn_p2 = e->syn_f0t; e->syn_cl[1] = 0; }
-        }
-        if (e->syn_cl[0] == 2) { e->syn_amp = e->syn_amp < 0.01f ? 0.01f : e->syn_amp * e->syn_fdk; if (e->syn_amp > 1.0f) e->syn_amp = 1.0f; }
-        else e->syn_amp *= e->syn_ff;
-        if (e->syn_amp < 1e-5f) { e->syn_amp = 0.0f; return x; }
-        e->syn_f0 += (e->syn_f0t - e->syn_f0) * e->syn_glk;
-        float dt = e->syn_f0 * e->syn_mul / e->sr;
-        if (dt > 0.45f) dt = 0.45f;
-        e->syn_oph = wrap1(e->syn_oph + dt);
-        const float o = lfo_sin(e->syn_oph) + 0.12f * lfo_sin(wrap1(e->syn_oph * 2.0f));
-        return x + o * e->syn_amp * e->syn_out;
-    }
+    case PX_SYN_FDBK: return fb_run(e, x);             /* (ettorebox beta 59: FEEDBACKER, in the flash) */
     case PX_SYN_FLUTE: return syn_flute(e, x);
     case PX_SYN_RHODES: return syn_rhodes(e, x);       /* (ettorebox beta 58) */
     case PX_SYN_CHOIR: {

@@ -304,9 +304,12 @@ is D, over C it is E: the third is major or minor as the key wants.
 ### FEEDBACKER: feedback on cue
 
 Beta 59's SYN model. Hold a note: after **DELAY** (0.2 to 3 s) a tone grows over **RISE** (0.1 to 3 s), on the note
-(**HARMONIC** NOTE), its octave, its 12th (an octave and a fifth) or two octaves up; **LEVEL** sets how loud.
+(**HARMONIC** NOTE), its octave, its 12th (an octave and a fifth) or two octaves up; **LEVEL** sets how loud, **FIFTH** adds a
+fifth over the tone, blooming in as it grows (0: OFF).
 
-- It follows bends and vibrato. It stops when you let the note go, damp the string or pick another note.
+- It follows bends and vibrato; the tracker's slips (an octave or a fifth away) do not move it.
+- It holds while the string sounds, even when the pedal no longer hears the note clearly; let go, it falls over 1.5 s; a
+  damped string, 0.6 s. Another note picked ends it at once, and DELAY starts again.
 - The SYN is before the amp: a driven NAM profile makes the tone its feedback.
 - Put the SYN on a switch's **HOLD** job ([6.3](#63-each-scenes-switches)) to have it only while you hold the switch.
 - It hears one note: on a chord it follows the one it hears best, often the root.
@@ -836,10 +839,10 @@ For the curious, and for anyone who wants to help. Each topic links the document
   through simulated power cuts, the installer and the editor against simulated pedals. [BUILDING.md](BUILDING.md).
 - **The simulator:** `make sim` runs the pedal's own screen, editor and preset code on your computer, with a front panel
   you can click, and the sound through bundled guitar loops. [SIMULATOR.md](SIMULATOR.md).
-- **The room left** in beta 59: 39,400 bytes of the app's 644,928 in the flash (beta 58: 74,952; ACOUSTIC's 18 bodies took
-  most of the difference), 2,048 bytes of main RAM (SMART HARM's ears took about 1 KB) and 472 of the RAM code window, where
-  the audio code runs (beta 58: 4,840). The low RAM below the main RAM: 540 bytes of 24,576 free (path B's queue is there).
-  The RAM code window is the tight one now: every new feature has to pay for itself.
+- **The room left** in beta 59: 38,384 bytes of the app's 644,928 in the flash (beta 58: 74,952; ACOUSTIC's 18 bodies took
+  most of the difference), 2,048 bytes of main RAM (SMART HARM's ears took about 1 KB) and 1,272 of the RAM code window, where
+  the audio code runs (beta 58: 4,840; FEEDBACKER runs from the flash to leave it that). The low RAM below the main RAM: 540
+  bytes of 24,576 free (path B's queue is there). Every new feature has to pay for itself.
 
 ## 13. What it leaves out
 

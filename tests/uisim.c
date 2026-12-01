@@ -524,9 +524,9 @@ static int pad_gestures(const char *d)
         }
         {   /* and SYN's FEEDBACKER: DELAY and RISE in seconds, HARMONIC by name */
             const uint8_t t4 = PRESET.type[PX_B_SYN];
-            PRESET.type[PX_B_SYN] = PX_SYN_FDBK; { static const uint8_t K[5] = {60, 40, 75, 70, 0}; memcpy(PRESET.p[PX_B_SYN], K, 5); }
+            PRESET.type[PX_B_SYN] = PX_SYN_FDBK; { static const uint8_t K[5] = {60, 40, 75, 70, 50}; memcpy(PRESET.p[PX_B_SYN], K, 5); }
             ui_blk = PX_B_SYN; ui_mode = M_BLOCK; ui_item = 0; full(); shot(d, "edit_syn_feedbacker");
-            CHECK(ui_nitems() == 6 && !strcmp(px_type_name(PX_B_SYN, PX_SYN_FDBK), "FEEDBACKER"), "SYN's FEEDBACKER: MODEL, ON and four settings");
+            CHECK(ui_nitems() == 7 && !strcmp(px_type_name(PX_B_SYN, PX_SYN_FDBK), "FEEDBACKER"), "SYN's FEEDBACKER: MODEL, ON and five settings");
             PRESET.type[PX_B_SYN] = t4;
         }
         {   /* and PITCH's SMART HARM: KEY AUTO, SCALE the key heard ("-": none yet), the voices +3RD and +5TH */
