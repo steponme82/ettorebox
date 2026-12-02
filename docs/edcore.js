@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // OpenPocket web editor: what its sections share. The state of the session (the pedal, its catalogue, its current
 // sound, its 52 slots), events between the sections, the messages, the questions, and the one long operation at a time.
+import { trace } from "./eddiary.js";
 
 export const $ = (id) => document.getElementById(id);
 export const pad2 = (n) => String(n).padStart(2, "0");
@@ -27,9 +28,12 @@ export const app = {
 };
 
 // ---- events between the sections: conn, state ({ push }), slots, bank, ping, assets, view ----
+// (ettorebox, 2026-12-02) each handler keeps the file and line it was registered from: while a connection is made and first
+// drawn, the diary (eddiary.js) names each one before it runs, so a page that stops inside one says which
 const subs = new Map();
-export function on(ev, fn) { if (!subs.has(ev)) subs.set(ev, []); subs.get(ev).push(fn); }
-export function emit(ev, arg) { for (const fn of subs.get(ev) || []) fn(arg); }
+const origin = () => (String(new Error().stack || "").match(/[\w-]+\.js:\d+/g) || []).find((x) => !x.startsWith("edcore.js")) || "?";
+export function on(ev, fn) { if (!subs.has(ev)) subs.set(ev, []); subs.get(ev).push([fn, origin()]); }
+export function emit(ev, arg) { for (const [fn, at] of subs.get(ev) || []) { trace(`${ev} → ${at}`); fn(arg); } }
 
 // ---- elements ----
 export function h(tag, attrs, ...kids) {

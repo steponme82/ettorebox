@@ -101,6 +101,7 @@ export class Editor {
     this.onLost = null;           // () => {}: the pedal stopped answering
     this.onMidi = null;           // (bytes) => {}: a musical message the pedal sent (docs/MIDI.md), not SysEx
     this.onMidiIn = null;         // ({ type: "cc" | "pc", n1, n2, count }) => {}: protocol 5, what a controller sent the pedal
+    this.tap = null;              // ("in" | "out", bytes) => {}: every message both ways (the editor's diary, eddiary.js)
     this.link = null;
     this.queue = Promise.resolve();
     this.waiting = null;          // { cmd, resolve, reject, timer }
@@ -111,6 +112,7 @@ export class Editor {
   // ---- transport ----
   _onMessage(data) {
     const d = data instanceof Uint8Array ? data : Uint8Array.from(data);
+    if (this.tap) { try { this.tap("in", d); } catch (_) { } }
     if (d.length && d[0] !== 0xF0) { if (this.onMidi) { try { this.onMidi(d); } catch (_) { } } return; }
     if (d.length < 6 || d[0] !== 0xF0 || d[1] !== H[0] || d[2] !== H[1] || d[3] !== H[2] || d[d.length - 1] !== 0xF7) return;
     const cmd = d[4], args = d.slice(5, d.length - 1);
@@ -127,7 +129,9 @@ export class Editor {
   }
   _send(cmd, args) {
     if (!this.link) throw fail("closed", "not connected");
-    this.link.output.send([0xF0, ...H, cmd, ...args.map((x) => x & 0x7F), 0xF7]);
+    const m = [0xF0, ...H, cmd, ...args.map((x) => x & 0x7F), 0xF7];
+    if (this.tap) { try { this.tap("out", m); } catch (_) { } }
+    this.link.output.send(m);
   }
   _once(cmd, args, timeout) {
     return new Promise((resolve, reject) => {
@@ -160,7 +164,9 @@ export class Editor {
     const outs = [...this.access.outputs.values()];
     for (const input of this.access.inputs.values()) {
       if (input.state === "disconnected" || !PORT_RE.test(input.name || "")) continue;
-      const output = outs.find((o) => o.name === input.name) || (outs.length === 1 ? outs[0] : null);
+      // (ettorebox, 2026-12-02: a phone may list a pedal it met before beside the one there now, both by the same name)
+      const output = outs.find((o) => o.name === input.name && o.state !== "disconnected") || outs.find((o) => o.name === input.name) ||
+        (outs.length === 1 ? outs[0] : null);
       if (!output) continue;
       try { await input.open(); await output.open(); } catch (_) { continue; }
       this.link = { input, output };

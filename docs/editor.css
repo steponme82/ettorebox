@@ -223,6 +223,12 @@ body[data-view="sound"] #view-sound, body[data-view="models"] #view-models, body
 .gate-bar { inline-size: min(360px, 100%); block-size: 8px; border-radius: 4px; background: var(--raised); overflow: clip; }
 .gate-bar i { display: block; block-size: 100%; background: var(--acc); }
 @media (prefers-reduced-motion: no-preference) { .gate-bar i { transition: inline-size 0.2s linear; } }
+/* (ettorebox, 2026-12-02) the page stopped on the way the last time: its last steps (eddiary.js), readable on a phone */
+.diary { display: grid; gap: 8px; inline-size: 100%; padding: 12px; border: 1px solid var(--warn); border-radius: var(--r-card); background: var(--surface); }
+.diary h2 { font-size: 1rem; font-weight: 800; color: var(--warn); }
+.diary-steps { margin: 0; max-block-size: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.75rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
+.diary-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.diary-acts .btn { min-block-size: 40px; }
 
 /* ---- the sound: header ---- */
 .phead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-block-end: 18px; }

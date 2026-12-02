@@ -9,6 +9,7 @@ import { selectPreset, stepPreset, refreshState } from "./edpresets.js";
 import { decode, ccParam, ccOn, ccToggle, ccType, ccTarget, resolve, action, learn, cleanMappings, sameTgt, NPAR,
   pedalDst, pedalTarget, pedalLearn, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, SCENES, presetEntry,
   PL_DUAL, plKind, dualOk, dualDefault, MAP_HOLD, isHold, holdDst, switchJobs, pressMode } from "./pxmidi.js";
+import { note as diaryNote, traced } from "./eddiary.js";
 
 const KEY = "openpocket-midi-v1";
 let cfg = { mappings: [], pc: true };
@@ -85,14 +86,22 @@ function pedalMeaning(m) {
 }
 
 // ---- the other devices ----
+// (ettorebox, 2026-12-02) over a slow link (Bluetooth: a phone) they are opened only once the MIDI section is shown, not as the
+// editor is first drawn: MIDIWeb on an iPhone stopped at that moment (its own "MIDIWeb In" among them since its 2.5). Each one
+// opened goes into the diary (eddiary.js) first
 const isPedal = (input) => app.ed && app.ed.link && input === app.ed.link.input;
+let listening = false;
+const listenNow = () => !app.slow || app.view === "midi";
 function listen() {
   heard.clear();
+  listening = false;
   // only once the pedal is known: while it is being looked for, its own port must keep the handler the search gave it
   if (!app.access || app.conn !== "ready") return;
+  listening = true;
   for (const input of app.access.inputs.values()) {
     if (isPedal(input) || input.state === "disconnected") continue;
     heard.set(input.id || input.name, input.name || "MIDI device");
+    diaryNote(`opening another MIDI device: ${input.name || "unnamed"}`);
     input.onmidimessage = (ev) => fromController(input, ev.data);
     if (input.open) Promise.resolve(input.open()).catch(() => { });
   }
@@ -129,7 +138,15 @@ function fromController(input, data) {
   }
 }
 // ---- what a controller sent the pedal (protocol 5: MIDI_IN, pushed while watched) ----
+// (ettorebox, 2026-12-02) the first one after a quiet second goes into the diary, and again once shown (eddiary.js)
+let inNoted = 0;
 function fromPedalIn(x) {
+  const mark = !traced() && Date.now() - inNoted > 1000;
+  if (mark) { inNoted = Date.now(); diaryNote(`the pedal pushed a controller's message: ${x.type === "pc" ? `PC ${x.n1}` : `CC ${x.n1} = ${x.n2}`}`); }
+  showPedalIn(x);
+  if (mark) diaryNote("the controller's message shown");
+}
+function showPedalIn(x) {
   if (app.conn !== "ready") return;
   const m = x.type === "pc" ? { type: "pc", program: x.n1 } : { type: "cc", cc: x.n1, value: x.n2 };
   emit("midiin", m);                                   // (the phone's LIVE page: the button just pressed, the pedal moved)
@@ -805,16 +822,19 @@ export function initMidi() {
   on("conn", () => {
     learning = null; catching = null;
     g6Failed = false;
-    if (app.conn === "ready") { listen(); app.ed.onMidi = fromPedal; app.ed.onMidiIn = fromPedalIn; loadUa(); loadPmap(); loadGlobals(); } else { ua = null; pmap = null; plist = null; g6 = null; }
+    if (app.conn === "ready") {
+      if (listenNow()) listen(); else { heard.clear(); listening = false; }
+      app.ed.onMidi = fromPedal; app.ed.onMidiIn = fromPedalIn; loadUa(); loadPmap(); loadGlobals();
+    } else { ua = null; pmap = null; plist = null; g6 = null; }
     renderAll();
   });
-  on("ports", () => { listen(); if (app.view === "midi") { renderConn(); renderMap(); } });
+  on("ports", () => { if (listening || listenNow()) listen(); if (app.view === "midi") { renderConn(); renderMap(); } });
   // (protocol 6: another preset, or a change made on the pedal, which may have learned there: its own controls read again)
   on("state", (o) => {
     if (!app.st) return;
     if (plist && (plist.slot !== app.st.slot || (o && o.push && app.view === "midi"))) loadPlist().then(() => { if (app.view === "midi") renderMap(); });
     else if (app.view === "midi") renderMap();
   });
-  on("view", () => { if (app.view === "midi") renderAll(); else { learning = null; learnt = ""; } });
+  on("view", () => { if (app.view === "midi") { if (!listening) listen(); renderAll(); } else { learning = null; learnt = ""; } });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && (learning || catching)) { learning = null; if (catching) { clearTimeout(catching.timer); catching = null; learnt = ""; } renderMap(); } });
 }
