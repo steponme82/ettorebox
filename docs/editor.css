@@ -989,3 +989,8 @@ body[data-demo="1"] .conn .dot { background: var(--acc); }
 .lv-b .lv-name { display: block; padding-inline: 2px; text-align: center; font-size: 0.625rem; font-weight: 800; letter-spacing: 0.01em; line-height: 1.2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lv-b.on .lv-name { color: var(--ink); }
+/* path B at the end of LIVE on a phone (edlive.js moves it there; edphone.js back under the chain on a wide screen): a section
+   like LIVE's others, its controls big enough for a finger, instead of a band under every page */
+.ph-live .pathb { margin-block: 6px 2px; padding-block-start: 10px; border-block-start: 1px solid var(--line-soft); }
+.ph-live .pathb .pb-l { font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.ph-live .pathb select, .ph-live .pathb .btn { min-block-size: 40px; }

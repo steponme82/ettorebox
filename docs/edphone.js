@@ -436,6 +436,7 @@ export function initPhone() {
   initLive();
   const apply = () => {
     document.body.classList.toggle("phone", PHONE.matches);
+    if (!PHONE.matches && $("pathb") && $("hint") && $("pathb").parentElement !== $("hint").parentElement) $("hint").after($("pathb"));   // (from LIVE)
     if (current !== LIVE) current = app.focus;                    // (the block in focus, whatever was swiped before; LIVE stays)
     if (PHONE.matches) { render({ force: true }); if (app.conn === "ready") hintOnce(); }
     else if (app.st && app.conn === "ready") emit("state", {});     // (the wide section drawn again, with what changed here)
