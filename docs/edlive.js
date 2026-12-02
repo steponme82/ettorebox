@@ -144,6 +144,10 @@ export function livePage(paints, goTo) {
   const pedalEl = h("div", { class: "lv-feet two", role: "group", "aria-label": "The pedal's footswitches" });
   const el = h("section", { class: "ph-page ph-live", "data-b": "live", "aria-label": "Live: what plays now" },
     top, blocks, boost, expH, exp, pedalH, pedalEl, feetH, feetEl, say1);
+  // (2026-12-02) path B's settings (edsound.js renderPath, the element itself) at the end of LIVE: under the pages they held the
+  // foot of every page's screen. edphone.js puts them back under the chain when the screen is wide again
+  const pb = document.getElementById("pathb");
+  if (pb) el.append(pb);
   page = { el, top, blocks, exp, feetEl, nameAll, say1, goTo, boost, pedalEl, ctl: [expH, exp, feetH, feetEl], ten: [boost, pedalH, pedalEl] };
   key = "";
   paints.push(paintLive);
