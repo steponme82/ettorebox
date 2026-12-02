@@ -223,12 +223,39 @@ static volatile float a_xf = 1.0f;                     /* the change fade's gain
  * long), the sound back (the end of the fade-in, written by the audio side) */
 static volatile uint32_t a_sw0, a_swc, a_swset, a_sw1;
 static volatile uint8_t a_swin;                        /* 1 from a full change until its fade-in ends */
+#if OP_BT_AUDIO
+static uint32_t a_gapmax, a_gapseen;                   /* (ettorebox beta 56: the longest gap since power-on, for the log) */
+#endif
 static float a_gv = 0.64f;                             /* the volume as it glides */
 static volatile uint8_t a_xft = 1;                     /* where the change fade goes: 1 sound, 0 silence */
 static px_preset_t a_kp;
 static volatile uint8_t a_kpend;
 static uint8_t a_full;                                 /* the next apply must be a full one (a user model rewritten) */
+#if PX_OWN_FX
+/* ettorebox beta 55: the tempo (px_midi.h pxt) to the engine as the knobs go (a_kpend): the main loop's a_tp_sync writes it and
+ * the downbeat's distance, then the flag; a_commit hands it over between two blocks, and moves the beat on every block
+ * (engine/px_dsp.c px_tempo, px_tempo_block: a note value's LFO kept on the beat) */
+static float a_tpms, a_tpago;
+static volatile uint8_t a_tppend;
+static uint32_t a_tpseq = ~0u;
+static void a_tp_sync(uint32_t now)                    /* (main loop, every pass) */
+{
+    if (pxt.seq == a_tpseq || a_tppend) return;
+    a_tpseq = pxt.seq;
+    a_tpms = pxt.ms;
+    a_tpago = pxt.down_seq == pxt.seq ? (float)(now - pxt.down) : -1.0f;
+    __asm__ volatile("" ::: "memory");                 /* (the tempo written before the flag) */
+    a_tppend = 1;
+}
+static void a_commit(void)
+{
+    if (a_kpend) { px_engine_knobs(&g_eng, &a_kp); a_kpend = 0; }
+    if (a_tppend) { px_tempo(&g_eng, a_tpms, a_tpago); a_tppend = 0; }
+    px_tempo_block(&g_eng, (int)A_FR);
+}
+#else
 static void a_commit(void) { if (a_kpend) { px_engine_knobs(&g_eng, &a_kp); a_kpend = 0; } }
+#endif
 /* v38: where the time goes, per block, over the last second: % of an audio block's time (index PX_NBLK: the NAM network;
  * with a NAM amp the blocks after it run on the second core, beside the ones before it) */
 static uint8_t a_pf[PX_NBLK + 1];
@@ -255,10 +282,13 @@ static void px_ua_block(int32_t *d, uint32_t n);
  * there (a_rt_cut). a_rt_out: the return is at the output, mixed in a_send as v42's (px_ua_block). Every engine call that
  * makes the chain is told (A_RET), PRE and POST each their own: they run at once on the two cores */
 static float a_rx[A_FR];
+static int16_t a_snd[A_FR];                            /* (ettorebox beta 56: the USB block's send, px_dsp.h px_engine_snd) */
+static uint8_t a_us_on;                                /* (the USB block sends: the recording's left channel) */
 static int8_t a_rt_at = PX_RT_NONE;
 static uint8_t a_rt_x, a_rt_cut, a_rt_out = 1u;
 static void px_ua_chain(void);
-#define A_RET(part, o) px_engine_ret(&g_eng, (part), a_rt_x ? a_rx + (o) : 0, a_rt_at, a_rt_cut)
+#define A_RET(part, o) (px_engine_ret(&g_eng, (part), a_rt_x ? a_rx + (o) : 0, a_rt_at, a_rt_cut), \
+                        px_engine_snd(&g_eng, (part), a_us_on ? a_snd + (o) : 0))
 #elif PX_OWN_FX
 #define A_RET(part, o) ((void)0)
 #endif
@@ -1035,12 +1065,31 @@ void fm1_alnk0_irq(void) { iis_irq_handler(0); }
 extern void isr_alnk0(void);
 
 /* ===================== UI -> engine: same structure (px_preset_t), plain copy ===================== */
+#if PX_OWN_FX
+static PXM_SMALL void ui_to_px(px_preset_t *pp)        /* ettorebox beta 55: a WAH with AUTO OFF resting goes off to the engine
+                                                        * (the preset keeps it on), and the pedal stays the wah's (px_midi.h); a
+                                                        * preset just loaded starts at rest */
+{
+    *pp = PRESET;
+    const int aw = px_aw_ms(cur_preset, &PRESET) != 0u;
+    if (aw && (!aw_live || aw_slot != cur_preset)) pp->on[PX_B_SFX] = 0;
+    px_exp_auto(aw);
+    px_boost_apply(pp, cur_preset);                    /* (beta 56: the boost, the preset's level pushed up) */
+    { px_path_t pt; px_path_get(&pt); px_engine_path(&pt); }   /* (beta 56: the parallel section, px_engine_change's) */
+}
+#else
 static void ui_to_px(px_preset_t *pp) { *pp = PRESET; }
+#endif
 static uint32_t ui_hash(void)                          /* hash of the whole preset (volume handled separately) */
 {
     const uint8_t *b = (const uint8_t *)&PRESET;
     uint32_t h = 2166136261u;
     for (uint32_t i = 0; i < sizeof(PRESET); i++) h = (h ^ b[i]) * 16777619u;
+#if PX_OWN_FX
+    h = (h ^ aw_live) * 16777619u;                     /* (beta 55: the WAH's AUTO OFF, heard or resting) */
+    h = (h ^ (px_boost ? 1u + px_boost_db(cur_preset) : 0u)) * 16777619u;   /* (beta 56: the boost and its amount) */
+    for (uint32_t i = 0; i < sizeof px_sr.path; i++) h = (h ^ px_sr.path[i]) * 16777619u;   /* (and the parallel section) */
+#endif
     return h;
 }
 static int a_wait(volatile uint8_t *v, uint8_t until, uint32_t ms)   /* 1 = *v reached until within ms */
@@ -1397,5 +1446,8 @@ static void audio_poll(uint32_t now, int at_once)
         pending = 0; t_apply = now; audio_apply();
     }
     if (a_ld && !pending && now - t_ld >= 300u && (!a_swin || now - t_ld >= 1000u)) { a_ld = 0; a_ldms = now - t_ld; }
+#if OP_BT_AUDIO
+    if (!a_swin && a_sw1 != a_gapseen) { a_gapseen = a_sw1; if (a_sw1 - a_swc > a_gapmax) a_gapmax = a_sw1 - a_swc; }   /* (beta 56) */
+#endif
     if (master_vol != vol_shown) { vol_shown = master_vol; audio_volume(master_vol); }
 }

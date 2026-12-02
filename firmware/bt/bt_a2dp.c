@@ -779,6 +779,9 @@ static void bt_line_out(char *out, const char *t)
     out[i] = 0;
 }
 
+#if defined(__clang__)   /* (ettorebox beta 55: a status line's text, compiled for size: the flash is full) */
+__attribute__((minsize))
+#endif
 void ble_test_line(char *out)
 {
     char *const t = bt_line_t;
@@ -868,6 +871,9 @@ static char *bt_stacks_text(char *o)                            /* " F A3012/C23
     return o;
 }
 
+#if defined(__clang__)   /* (ettorebox beta 55: a status line's text, compiled for size: the flash is full) */
+__attribute__((minsize))
+#endif
 void ble_midi_line(char *out)
 {
     char *o = bt_line_t;

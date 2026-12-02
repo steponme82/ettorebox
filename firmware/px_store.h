@@ -60,7 +60,7 @@ static void st_map_pack(uint8_t *b)
 {
     uint32_t c;
     b[0] = ST_MAP_MAGIC & 0xFFu; b[1] = (ST_MAP_MAGIC >> 8) & 0xFFu; b[2] = (ST_MAP_MAGIC >> 16) & 0xFFu; b[3] = ST_MAP_MAGIC >> 24;
-    memcpy(b + 4, mid_map, PXM_MAP_N * 3u);
+    memset(b + 4, 0xFF, PXM_MAP_N * 3u);               /* (ettorebox beta 56: nothing learned, the entries empty; the routing kept) */
     c = ota_crc16(b + 4, PXM_MAP_N * 3u, 0);
     b[4u + PXM_MAP_N * 3u] = (uint8_t)c; b[5u + PXM_MAP_N * 3u] = (uint8_t)(c >> 8);
     b[6u + PXM_MAP_N * 3u] = px_ua_route; b[7u + PXM_MAP_N * 3u] = (uint8_t)(px_ua_route ^ 0x5Au);   /* (test build 43) */
@@ -69,7 +69,6 @@ static void st_map_load(uint32_t base)                 /* the copy's learned con
 {
     uint8_t b[ST_MAP_LEN];
     uint32_t i, c;
-    px_midi_map_clear();
     px_ua_route = 0;
     if (!base || ota_fread(base + ST_MAP_OFF, b, ST_MAP_LEN)) return;
     if ((b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24) != ST_MAP_MAGIC) return;
@@ -79,8 +78,7 @@ static void st_map_load(uint32_t base)                 /* the copy's learned con
         const uint8_t r = b[6u + PXM_MAP_N * 3u];
         if ((uint8_t)(r ^ 0x5Au) == b[7u + PXM_MAP_N * 3u] && px_ua_route_valid(r)) px_ua_route = r;
     }
-    for (i = 0; i < PXM_MAP_N; i++) if (!px_midi_map_valid((const px_map_t *)(b + 4u + i * 3u))) return;
-    memcpy(mid_map, b + 4, PXM_MAP_N * 3u);
+    (void)i;                                           /* (beta 56: the entries are not read: nothing is learned) */
 }
 /* test build 46: each preset's own learned controls (px_midi.h mid_pl), right after the learned map. Test build 48's record:
  * "OPP3", PXM_PL_N entries of 8 bytes (slot, controller's number, the pedal's number, mode, a pedal's setting at the heel and
@@ -115,7 +113,7 @@ static void st_sc_pack(uint8_t *b)
 #define ST_SN_HALF 26u
 #define ST_SN_LEN (4u + ST_SN_HALF * 12u + 4u)         /* 320 */
 typedef char st_sn_check[(ST_SN_OFF + 2u * ST_SN_LEN <= 0x1F00u && ST_SN_LEN <= ST_PL_LEN && 2u * ST_SN_HALF == ST_NSLOT &&
-                          sizeof px_scn == 12u) ? 1 : -1];
+                          PX_SC_N * PX_SCN_HEAD == 12u) ? 1 : -1];   /* (beta 59: the names' first 3 letters) */
 static uint8_t st_sn_ok;                               /* (the copy in use: its two records read right, bits 0 and 1) */
 static uint8_t st_sn_put = 0xFFu, st_sn_drop = 0xFFu;  /* (the next commit: a save's slot, a reset's) */
 static int st_sn_valid(uint32_t base, uint32_t h)      /* record h of a copy reads right (read into the shared buffer) */
@@ -131,23 +129,30 @@ static void st_sn_pack(uint8_t *b, uint32_t h)         /* record h for the copy 
     const uint32_t T = 4u + ST_SN_HALF * 12u;
     if (!st_sn_valid(st_cur, h)) memset(b, 0, ST_SN_LEN);   /* (none in the copy in use: none) */
     b[0] = 'O'; b[1] = 'P'; b[2] = 'N'; b[3] = (uint8_t)('1' + h);
-    if (st_sn_put / ST_SN_HALF == h) memcpy(b + 4u + (st_sn_put % ST_SN_HALF) * 12u, px_scn, 12u);
+    if (st_sn_put / ST_SN_HALF == h)                   /* (beta 59: each name's first 3 letters; px_scstore.h keeps the rest) */
+        for (uint32_t n = 0; n < PX_SC_N; n++) memcpy(b + 4u + (st_sn_put % ST_SN_HALF) * 12u + n * PX_SCN_HEAD, px_scn[n], PX_SCN_HEAD);
     if (st_sn_drop / ST_SN_HALF == h) memset(b + 4u + (st_sn_drop % ST_SN_HALF) * 12u, 0, 12u);
     const uint32_t c = ota_crc16(b + 4, ST_SN_HALF * 12u, 0);
     b[T] = (uint8_t)c; b[T + 1u] = (uint8_t)(c >> 8); b[T + 2u] = b[T + 3u] = 0xFFu;
 }
 static void st_sn_pack0(uint8_t *b) { st_sn_pack(b, 0u); }
 static void st_sn_pack1(uint8_t *b) { st_sn_pack(b, 1u); }
+static void sr_names_get(uint32_t slot, char (*nm)[PX_SCN_LEN]);   /* (px_scstore.h, beta 59: letters 4 to 8) */
 static void px_scn_load(uint32_t slot)                 /* the playing preset's names (load_preset, PX_SC_LOAD) */
 {
     const uint32_t h = slot / ST_SN_HALF;
+    char hd[PX_SC_N * PX_SCN_HEAD];
     memset(px_scn, 0, sizeof px_scn);
+    memset(hd, 0, sizeof hd);
     if (slot < ST_NSLOT && (st_sn_ok >> h & 1u))
-        (void)ota_fread(st_cur + ST_SN_OFF + h * ST_SN_LEN + 4u + (slot % ST_SN_HALF) * 12u, px_scn, sizeof px_scn);
-    for (uint32_t i = 0; i < sizeof px_scn; i++) {     /* (what is not a letter the screen draws: none) */
-        char *const c = &px_scn[0][0] + i;
-        if ((uint8_t)*c < 0x20u || (uint8_t)*c > 0x7Eu) *c = 0;
-    }
+        (void)ota_fread(st_cur + ST_SN_OFF + h * ST_SN_LEN + 4u + (slot % ST_SN_HALF) * 12u, hd, sizeof hd);
+    for (uint32_t n = 0; n < PX_SC_N; n++) memcpy(px_scn[n], hd + n * PX_SCN_HEAD, PX_SCN_HEAD);
+    sr_names_get(slot, px_scn);                        /* (beta 59: the rest, where the first 3 are the ones they were saved with) */
+    for (uint32_t n = 0; n < PX_SC_N; n++)             /* (what is not a letter the screen draws: the name ends there) */
+        for (uint32_t i = 0, end = 0; i < PX_SCN_LEN; i++) {
+            char *const c = &px_scn[n][i];
+            if (end || (uint8_t)*c < 0x20u || (uint8_t)*c > 0x7Eu) { *c = 0; end = 1; }
+        }
     memcpy(px_scn_saved, px_scn, sizeof px_scn);
 }
 /* test build 53: the scenes' INPUT steps (px_midi.h px_si_tab), after the names: "OPSI", 52 presets x 4 scenes x 3 bits (78
@@ -198,6 +203,41 @@ static void st_eq_load(uint32_t base)                  /* the copy's EQ, or flat
     for (uint32_t k = 0; k < PX_EQ_N; k++)
         if (!px_eq_set(k, (int)b[4u + k] + px_eq_min(k))) { memcpy(px_eq, PX_EQ_FLAT, sizeof px_eq); return; }
 }
+/* ettorebox beta 56: the switches' page's and the boost's globals (px_midi.h px_g6) in sector 1's last 128 bytes, past the
+ * update loaders' window (0x1F00..0x1F7F): "OPG6", the 65 bytes, the CRC, a spare byte. A copy without it (other firmware,
+ * the builds before): the defaults (A-D on CC 1-4, no boost switch, every preset's boost 6 dB). Beta 60: "OPG7", the 69 bytes
+ * (the long presses' numbers last); an "OPG6" copy is read with the long presses on CC 51-54, and its expression pedal on CC 117,
+ * the number every build before gave it, goes OFF (nothing is read from a controller until it is set) */
+#define ST_G6_OFF 0x1F80u
+#define ST_G6_LEN (4u + sizeof(px_g6_t) + 3u)
+#define ST_G6_MAGIC 0x3747504Fu                         /* "OPG7" */
+#define ST_G6_MAGIC6 0x3647504Fu                        /* "OPG6": beta 56 to 59, 65 bytes */
+#define ST_G6_LEN6 65u
+typedef char st_g6_check[(ST_G6_OFF + ST_G6_LEN <= 0x2000u && ST_G6_LEN <= sizeof st_pl_buf && sizeof(px_g6_t) == 69u) ? 1 : -1];
+static void st_g6_pack(uint8_t *b)
+{
+    b[0] = 'O'; b[1] = 'P'; b[2] = 'G'; b[3] = '7';
+    memcpy(b + 4, &px_g6, sizeof px_g6);
+    const uint32_t c = ota_crc16(b + 4, sizeof px_g6, 0);
+    b[4u + sizeof px_g6] = (uint8_t)c; b[5u + sizeof px_g6] = (uint8_t)(c >> 8); b[6u + sizeof px_g6] = 0xFFu;
+}
+static void st_g6_load(uint32_t base)                  /* the copy's globals, or the defaults */
+{
+    uint8_t *const b = st_pl_buf;
+    px_g6_t g = PX_G6_DEF;
+    uint32_t n;
+    px_g6 = PX_G6_DEF;
+    if (!base || ota_fread(base + ST_G6_OFF, b, ST_G6_LEN)) return;
+    const uint32_t m = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
+    if (m == ST_G6_MAGIC) n = sizeof g;
+    else if (m == ST_G6_MAGIC6) n = ST_G6_LEN6;
+    else return;
+    if ((b[4u + n] | b[5u + n] << 8) != (ota_crc16(b + 4, n, 0) & 0xFFFFu)) return;
+    memcpy(&g, b + 4, n);                              /* (OPG6: the long presses stay the defaults') */
+    if (n == ST_G6_LEN6 && g.exp_cc == 117u) g.exp_cc = 0xFFu;
+    if (px_g6_valid(&g)) px_g6 = g;
+}
+#include "px_scstore.h"                                 /* ettorebox beta 56: the presets' scene records, in their own area */
 static void st_sc_load(uint32_t base)                  /* the copy's scenes, or none */
 {
     uint8_t *const b = st_pl_buf;
@@ -212,17 +252,17 @@ static void st_sc_load(uint32_t base)                  /* the copy's scenes, or 
 }
 static void st_pl_pack(uint8_t *b)
 {
-    const uint32_t T = 4u + PXM_PL_N * 8u, c = ota_crc16((const uint8_t *)mid_pl, PXM_PL_N * 8u, 0);
+    memset(b + 4, 0xFF, PXM_PL_N * 8u);                /* (ettorebox beta 56: nothing learned, the entries empty; the input kept) */
+    const uint32_t T = 4u + PXM_PL_N * 8u, c = ota_crc16(b + 4, PXM_PL_N * 8u, 0);
     b[0] = ST_PL_MAGIC & 0xFFu; b[1] = (ST_PL_MAGIC >> 8) & 0xFFu; b[2] = (ST_PL_MAGIC >> 16) & 0xFFu; b[3] = ST_PL_MAGIC >> 24;
-    memcpy(b + 4, mid_pl, PXM_PL_N * 8u);
     b[T] = (uint8_t)c; b[T + 1u] = (uint8_t)(c >> 8);
     b[T + 2u] = px_inz_pack(); b[T + 3u] = (uint8_t)(px_inz_pack() ^ 0x5Au);
 }
-static void st_pl_load(uint32_t base)                  /* the copy's preset-own learned controls, or none */
+static void st_pl_load(uint32_t base)                  /* the copy's GUITAR TONE and PICKUP, in the record's last bytes (ettorebox
+                                                        * beta 56: its learned controls are not read any more) */
 {
     uint8_t *const b = st_pl_buf;
-    uint32_t i, m, w, T;
-    px_midi_pl_clear();
+    uint32_t m, w, T;
     px_inz_unpack(0);
     if (!base || ota_fread(base + ST_PL_OFF, b, ST_PL_LEN)) return;
     m = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
@@ -230,12 +270,6 @@ static void st_pl_load(uint32_t base)                  /* the copy's preset-own 
     if (!w) return;
     T = 4u + PXM_PL_N * w;
     if ((uint8_t)(b[T + 2u] ^ 0x5Au) == b[T + 3u]) px_inz_unpack(b[T + 2u]);
-    if ((b[T] | b[T + 1u] << 8) != (ota_crc16(b + 4, PXM_PL_N * w, 0) & 0xFFFFu)) return;
-    for (i = 0; i < PXM_PL_N; i++) {
-        px_pl_t e = { 0, 0, 0, 0, 0, 0, 0u, 127u };    /* (47's: the pedal's whole travel) */
-        memcpy(&e, b + 4u + i * w, w);
-        if (e.slot != 0xFFu && px_midi_pl_valid(&e)) mid_pl[i] = e;
-    }
 }
 #endif
 
@@ -360,6 +394,8 @@ static void st_load(void)
     st_sn_ok = (uint8_t)(st_sn_valid(best, 0u) | st_sn_valid(best, 1u) << 1);   /* test build 50: their names' records */
     st_si_load(best);                               /* test build 53: their INPUT steps */
     st_eq_load(best);                               /* ettorebox beta 53: SETTINGS' EQ */
+    st_g6_load(best);                               /* ettorebox beta 56: the switches' page's and the boost's globals */
+    sr_boot();                                      /* and the scene records' area */
 #endif
     if (best && bh.ver < 3u) st_types_v34();        /* saved before v34: the old amp / drive / cab numbers */
     if (best && bh.ver < 4u) st_time_v35();         /* saved before v35: delay TIME on the 1 s scale */
@@ -367,11 +403,34 @@ static void st_load(void)
 }
 
 static int st_saved(uint32_t k) { return k < ST_NSLOT && st_slot[k][sizeof(px_preset_t)] == ST_MARK; }
+#if PX_OWN_FX
+/* ettorebox beta 55: a preset's own tempo (px_midi.h pxt) in its slot's last byte, after the preset and ST_MARK: every copy has
+ * always written it 0xFF and none read it (and it is in the header's CRC). SAVE writes the tempo in BPM, 30..254, when the
+ * preset has a note value (TIME or RATE past 100), else 0xFF: none, the tempo stays as it is when the preset is loaded (as
+ * with every preset saved before, or by OpenPocket, whose SAVE leaves 0xFF there) */
+#define ST_TEMPO_AT (ST_SLOT - 1u)
+static uint32_t st_tempo(uint32_t k)
+{
+    const uint32_t b = st_saved(k) ? st_slot[k][ST_TEMPO_AT] : 0u;
+    return b >= 30u && b <= 254u ? b : 0u;
+}
+static uint8_t st_tempo_byte(const px_preset_t *p)  /* (what SAVE puts there) */
+{
+    const uint32_t b = pxt_bpm();
+    return px_sync_uses(p) ? (uint8_t)(b < 30u ? 30u : b > 254u ? 254u : b) : 0xFFu;
+}
+#endif
 
 /* the preset in slot k: the saved one, else the factory one */
 static void st_get(uint32_t k, px_preset_t *p)
 {
-    if (st_saved(k)) { memcpy(p, st_slot[k], sizeof *p); if (!px_order_valid(p->order)) px_order_default(p->order); }
+    if (st_saved(k)) {
+        memcpy(p, st_slot[k], sizeof *p);
+        if (!px_order_valid(p->order)) px_order_default(p->order);
+#if PX_OWN_FX
+        px_usb_fix(p);                                 /* (ettorebox beta 56: a cabinet saved before 56: the USB block, off) */
+#endif
+    }
     else px_preset_factory(p, (int)k);
 }
 
@@ -436,6 +495,7 @@ static int st_commit(void)
     if (!rc) rc = st_rec_write(base + ST_SN_OFF + ST_SN_LEN, st_sn_pack1, ST_SN_LEN);
     if (!rc) rc = st_rec_write(base + ST_SI_OFF, st_si_pack, ST_SI_LEN);   /* test build 53: the scenes' INPUT steps */
     if (!rc) rc = st_rec_write(base + ST_EQ_OFF, st_eq_pack, ST_EQ_LEN);   /* ettorebox beta 53: SETTINGS' EQ */
+    if (!rc) rc = st_rec_write(base + ST_G6_OFF, st_g6_pack, ST_G6_LEN);   /* ettorebox beta 56: the globals */
     st_sn_put = st_sn_drop = 0xFFu;
 #endif
     if (!rc && fl_write(base + 16u, st_slot[0], ST_S0N * ST_SLOT)) rc = -3;   /* sector 0's slots: st_slot's rows are contiguous */
@@ -450,6 +510,10 @@ static int st_commit(void)
         if (!rc && (ota_fread(base + ST_MAP_OFF, chk, ST_MAP_LEN) || memcmp(chk, mb, ST_MAP_LEN))) rc = -5;
 #endif
     }
+#if PX_OWN_FX
+    if (!rc) rc = sr_commit();                    /* ettorebox beta 56: a scene record a save, a reset or a copy left */
+    else sr_put = 0xFFu;
+#endif
     st_audio_hold(0);
     if (!rc) { st_cur = base; st_seq = h.seq; }
 #if PX_OWN_FX
@@ -468,6 +532,9 @@ static int st_save(uint32_t k, const px_preset_t *p)
     st_last = (uint8_t)k;
 #if PX_OWN_FX
     st_sn_put = (uint8_t)k;                       /* (test build 50: the playing preset's scene names go with it) */
+    st_slot[k][ST_TEMPO_AT] = st_tempo_byte(p);   /* (beta 55: and the tempo, if it has a note value) */
+    sr_put = (uint8_t)k; sr_put_from = 0xFFu;     /* (beta 56: and its scene record, px_sr, and its boost if it moves) */
+    if (k != cur_preset && cur_preset < ST_NSLOT) px_g6.boost[k] = px_g6.boost[cur_preset];
 #endif
     return st_commit();
 }
@@ -478,10 +545,11 @@ static int st_reset(uint32_t k)
     if (k >= ST_NSLOT) return -1;
     memset(st_slot[k], 0xFF, ST_SLOT);
 #if PX_OWN_FX
-    px_midi_pl_drop_slot(k);                      /* test build 46: its own learned controls go with its sound */
     memset(&px_sc_tab[k], 0, sizeof px_sc_tab[k]);   /* test build 49: and its scenes */
     st_sn_drop = (uint8_t)k;                      /* test build 50: and their names */
     px_si_put(k, 0);                              /* test build 53: and their INPUT steps */
+    sr_put = (uint8_t)k; sr_put_from = 0xFEu;     /* ettorebox beta 56: and its scene record (blank), and its boost */
+    px_g6.boost[k] = 0;
 #endif
     return st_commit();
 }
@@ -493,7 +561,7 @@ static void px_store_boot(void)
     st_ok = px_flash_ok;
     if (st_ok) st_load();
 #if PX_OWN_FX
-    else { px_midi_map_clear(); px_midi_pl_clear(); px_inz_unpack(0); }   /* (test build 39: nothing learned without a store) */
+    else px_inz_unpack(0);                        /* (the input as it is without a store) */
 #endif
     ST_IRQ_OFF();                                 /* (ota_fread turned them on) */
     cur_preset = st_last;

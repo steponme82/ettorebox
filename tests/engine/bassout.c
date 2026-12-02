@@ -255,7 +255,7 @@ int main(int argc, char **argv)
     }
     lanes = 0;
     {   /* every MOD model: left and right summed are the mono sound; CE CHORUS, DIMENSION, FLANGER, PHASE 90, SMALL STONE,
-         * UNI-VIBE and ROTARY spread, the tremolos and VIBRATO stay in the middle */
+         * UNI-VIBE, ROTARY and (ettorebox beta 59) 80S RACK spread, the tremolos and VIBRATO stay in the middle */
         int sums = 1, wide = 1, mid = 1;
         char bad[160] = "";
         note_in(196.0f, 1);                              /* (a G, brighter: the rotary's horn and the phasers work on the highs) */
@@ -273,7 +273,11 @@ int main(int argc, char **argv)
                 d2 += (double)dd * dd; m2 += (double)m * m;
             }
             const int st = t == PX_MOD_CHORUS || t == PX_MOD_DIMENSION || t == PX_MOD_FLANGER || t == PX_MOD_PHASE90 ||
-                           t == PX_MOD_STONE || t == PX_MOD_UNIVIBE || t == PX_MOD_ROTARY;
+                           t == PX_MOD_STONE || t == PX_MOD_UNIVIBE || t == PX_MOD_ROTARY
+#if PX_OWN_FX
+                           || t == PX_MOD_RACK                 /* (ettorebox beta 59: 80S RACK, its lines and voices to the sides) */
+#endif
+                           ;
             if (dm > 1e-6f) { sums = 0; snprintf(bad + strlen(bad), sizeof bad - strlen(bad), " %s sum %.1f dB", px_type_name(PX_B_MOD, t), db(dm)); }
             if (st && !(d2 > 0.01 * m2)) { wide = 0; snprintf(bad + strlen(bad), sizeof bad - strlen(bad), " %s narrow", px_type_name(PX_B_MOD, t)); }
             if (!st && maxdiff(o_l, o_r, 0, N) != 0.0f) { mid = 0; snprintf(bad + strlen(bad), sizeof bad - strlen(bad), " %s not in the middle", px_type_name(PX_B_MOD, t)); }
@@ -281,7 +285,7 @@ int main(int argc, char **argv)
         }
         snprintf(what, sizeof what, "STEREO, every MOD model: left and right summed are the mono sound%s", sums ? "" : bad);
         ok(sums, what);
-        snprintf(what, sizeof what, "STEREO: CE CHORUS, DIMENSION, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE and ROTARY reach the sides%s", wide ? "" : bad);
+        snprintf(what, sizeof what, "STEREO: CE CHORUS, DIMENSION, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, ROTARY and 80S RACK reach the sides%s", wide ? "" : bad);
         ok(wide, what);
         snprintf(what, sizeof what, "STEREO: the tremolos and VIBRATO stay in the middle%s", mid ? "" : bad);
         ok(mid, what);

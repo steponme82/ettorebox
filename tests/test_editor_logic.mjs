@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import { webcrypto } from "node:crypto";
 import { ccParam, ccOn, ccToggle, ccType, ccTarget, toCc, fromCc, typeToCc, typeFromCc, decode, learn, resolve, action, cleanMappings, NBLK, NPAR,
   pedalDst, pedalTarget, pedalLearn, switchMode, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, CC_NEXT, CC_PREV, CC_SCENE0, SCENES, presetEntry, sameTgt,
-  PL_DUAL, plKind, dualOk, dualDefault, B_GATE, B_PITCH, B_SFX } from "../docs/pxmidi.js";
-import { cleanSceneName, Editor } from "../docs/pxedit.js";
+  PL_DUAL, plKind, dualOk, dualDefault, B_GATE, B_PITCH, B_SFX, MAP_HOLD, HOLD_MS, isHold, holdDst, switchJobs, entryTgt, pedalForget, expJob,
+  pressMode } from "../docs/pxmidi.js";
+import { cleanSceneName, Editor, NOTES, syncTop, usesNotes, noteName, encodePreset, presetFromJSON, presetToJSON, clonePreset, C } from "../docs/pxedit.js";
 import { knobIndex, indexKnob, slotRef, presetSlot, retarget, usage, packedName, renamePacked, cleanSlotName, Library, pedalKey, planMove, smartName } from "../docs/pxlib.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -242,11 +243,14 @@ await check("scenes: CC 65 to 68 recall SCENE 1 to 4, learnable on the pedal and
   const t = pedalLearn(new Array(PEDAL_MAP_N).fill(null), 20, { kind: "scene", n: 0 }, MAP_PRESS);
   assert.deepEqual(t[0], { src: 20, dst: 65, mode: MAP_PRESS });
 });
-await check("a scene's name: 3 characters of ASCII 32..126, in capitals (docs/pxedit.js cleanSceneName)", () => {
-  assert.equal(cleanSceneName("chorus"), "CHO");
+await check("a scene's name: 8 characters of ASCII 32..126 (3 for a pedal before protocol 11), in capitals (docs/pxedit.js cleanSceneName)", () => {
+  assert.equal(cleanSceneName("chorus"), "CHORUS");
+  assert.equal(cleanSceneName("ritornello"), "RITORNEL");
+  assert.equal(cleanSceneName("chorus", 3), "CHO");
   assert.equal(cleanSceneName(" v1 "), "V1");
   assert.equal(cleanSceneName("\u00e92b"), "2B");                       // (what the pedal cannot draw is left out)
-  assert.equal(cleanSceneName("a b c"), "A B");
+  assert.equal(cleanSceneName("a b c", 3), "A B");
+  assert.equal(cleanSceneName("a b c d e"), "A B C D");
   assert.equal(cleanSceneName(""), ""); assert.equal(cleanSceneName(null), "");
 });
 await check("a two-job pedal (protocol 7): a pedal on a block's setting, not the GATE's, never a switch; its kind is the mode's low bits", () => {
@@ -280,6 +284,84 @@ await check("a preset's own control: a switch by how it pressed, a pedal on a se
   assert.equal(presetEntry(128, { kind: "on", b: 0 }, MAP_PRESS), null);
   assert.equal(presetEntry(5, { kind: "nothing" }, MAP_PRESS), null);
 });
+// ---- after beta 55: HOLD, a learned switch's fourth mode; the phone's LIVE page (docs/edlive.js) reads the tables so ----
+await check("HOLD: mode 3 on a scene, a flip, a preset step or a tap; one hold and one other entry a number", () => {
+  assert.equal(MAP_HOLD, 3); assert.equal(HOLD_MS, 600);
+  assert.ok(isHold(MAP_HOLD) && !isHold(MAP_PRESS) && !isHold(MAP_EACH) && !isHold(MAP_VALUE | PL_DUAL));
+  assert.ok(holdDst(65) && holdDst(68) && holdDst(ccToggle(9)) && holdDst(CC_NEXT) && holdDst(CC_PREV) && holdDst(116));
+  assert.ok(!holdDst(ccParam(9, 0)) && !holdDst(20 + 9) && !holdDst(117) && !holdDst(64) && !holdDst(7));   // (a value, an on/off number, the pedal)
+  const empty = new Array(PEDAL_MAP_N).fill(null);
+  let t = pedalLearn(empty, 20, { kind: "on", b: 4 }, MAP_PRESS);
+  t = pedalLearn(t, 20, { kind: "scene", n: 0 }, MAP_HOLD);                 // the same number held: beside its press
+  assert.deepEqual(t.filter(Boolean), [{ src: 20, dst: ccToggle(4), mode: MAP_PRESS }, { src: 20, dst: 65, mode: MAP_HOLD }]);
+  t = pedalLearn(t, 20, { kind: "scene", n: 1 }, MAP_HOLD);                 // held again: the hold moves, the press stays
+  assert.deepEqual(t.filter(Boolean).map((e) => [e.dst, e.mode]), [[ccToggle(4), MAP_PRESS], [66, MAP_HOLD]]);
+  t = pedalLearn(t, 20, { kind: "tap" }, MAP_EACH);                         // a press again: the press moves, the hold stays
+  assert.deepEqual(t.filter(Boolean).map((e) => [e.dst, e.mode]).sort(), [[116, MAP_EACH], [66, MAP_HOLD]].sort());
+  assert.equal(pedalLearn(empty, 21, { kind: "master" }, MAP_HOLD)[0].mode, MAP_VALUE);   // a value: never a hold
+  assert.deepEqual(pedalForget(t, 20, true).filter(Boolean).map((e) => e.mode), [MAP_EACH]);
+  assert.deepEqual(pedalForget(t, 20, false).filter(Boolean).map((e) => e.mode), [MAP_HOLD]);
+  assert.deepEqual(presetEntry(20, { kind: "preset", step: 1 }, MAP_HOLD), { src: 20, dst: CC_NEXT, mode: MAP_HOLD, lo: 0, hi: 100, clo: 0, chi: 127 });
+  assert.equal(presetEntry(20, { kind: "param", b: 9, k: 1 }, MAP_HOLD).mode, MAP_VALUE);
+});
+await check("a switch's jobs, as the pedal looks them up: each kind the preset's own, else every preset's", () => {
+  const map = [{ src: 20, dst: ccToggle(4), mode: MAP_PRESS }, { src: 20, dst: 65, mode: MAP_HOLD }, { src: 21, dst: 66, mode: MAP_HOLD }, null];
+  const pl = [{ src: 21, dst: ccToggle(9), mode: MAP_EACH, lo: 0, hi: 100, clo: 0, chi: 127 },
+    { src: 20, dst: 67, mode: MAP_HOLD, lo: 0, hi: 100, clo: 0, chi: 127 }];
+  let j = switchJobs(20, pl, map);                                          // its press every preset's, its hold the preset's own
+  assert.ok(j.press.dst === ccToggle(4) && !j.pressOwn && j.hold.dst === 67 && j.holdOwn && j.own && j.learned);
+  j = switchJobs(21, pl, map);                                              // its press the preset's own, its hold every preset's
+  assert.ok(j.press.dst === ccToggle(9) && j.pressOwn && j.hold.dst === 66 && !j.holdOwn);
+  j = switchJobs(21, [], map);                                              // elsewhere: only a hold (a press: the pedal's own number)
+  assert.ok(!j.own && j.learned && j.press === null && j.hold.dst === 66);
+  j = switchJobs(22, pl, map);
+  assert.ok(!j.learned && j.press === null && j.hold === null);
+  assert.deepEqual(entryTgt({ dst: ccToggle(4) }), { kind: "on", b: 4 });
+  assert.deepEqual(entryTgt({ dst: 20 + 4 }), { kind: "on", b: 4 });       // (its on/off number: the same block)
+  assert.deepEqual(entryTgt({ dst: CC_PREV }), { kind: "preset", step: -1 });
+  assert.deepEqual(entryTgt({ dst: 67 }), { kind: "scene", n: 2 });
+  assert.equal(entryTgt({ dst: 69 }), null);
+  assert.deepEqual(pedalDst({ kind: "master" }), { dst: 7, value: true });
+  assert.deepEqual(pedalDst({ kind: "exp" }), { dst: 117, value: true });
+});
+await check("a switch learned by how it was pressed, as the pedal's learn: let go after 0.6 s a hold, sooner a press, never: latching", () => {
+  assert.equal(pressMode([127, 0], [0, 150]), MAP_PRESS);
+  assert.equal(pressMode([127, 0], [0, 599]), MAP_PRESS);
+  assert.equal(pressMode([127, 0], [0, 600]), MAP_HOLD);
+  assert.equal(pressMode([127, 127, 0], [0, 100, 1900]), MAP_HOLD);        // (held past the window, its release waited for)
+  assert.equal(pressMode([127], [0]), MAP_EACH);                            // one message a press: it latches
+  assert.equal(pressMode([0], [0]), MAP_EACH);                              // a latching switch caught going off
+});
+await check("PL forget (beta 55): a fourth byte forgets only a control's hold (1) or its other entry (0); none, both", async () => {
+  const sent = [], ed = new Editor({ inputs: new Map(), outputs: new Map() });
+  ed.request = async (cmd, a) => { sent.push(a); return [0, a[0], 0, 64, 0]; };
+  await ed.presetForget(3, 20);
+  await ed.presetForget(3, 20, true);
+  await ed.presetForget(3, 20, false);
+  assert.deepEqual(sent, [[3, 2, 20], [3, 2, 20, 1], [3, 2, 20, 0]]);
+});
+await check("the expression pedal's job: CC 117's own, a learned setting, a two-job pedal by its block's on/off", () => {
+  const off = () => false, names = (o) => (b) => o[b] || "X";
+  // CC 117, nothing learned: a WHAMMY that is on, else a WAH or an AUTO WAH that is on, else the volume
+  assert.equal(expJob(117, [], [], (b) => b === B_PITCH || b === B_SFX, names({ [B_PITCH]: "WHAMMY", [B_SFX]: "WAH" })).job, "whammy");
+  assert.equal(expJob(117, [], [], (b) => b === B_SFX, names({ [B_PITCH]: "WHAMMY", [B_SFX]: "AUTO WAH" })).job, "wah");
+  assert.equal(expJob(117, [], [], off, names({ [B_SFX]: "WAH" })).job, "volume");
+  assert.equal(expJob(117, [], [], (b) => b === B_SFX, names({ [B_SFX]: "ENVELOPE WAH" })).job, "volume");
+  assert.equal(expJob(117, [], [], off, names({})).from, "pedal");
+  // a preset's own two-job pedal on the WAH's PEDAL: the setting with SFX on, the volume with it off
+  const dual = [{ src: 4, dst: ccParam(B_SFX, 0), mode: MAP_VALUE | PL_DUAL, lo: 0, hi: 100, clo: 0, chi: 127 }];
+  let x = expJob(4, dual, [], (b) => b === B_SFX, names({ [B_SFX]: "WAH" }));
+  assert.ok(x.from === "own" && x.job === "param" && x.dual && x.b === B_SFX && x.k === 0);
+  x = expJob(4, dual, [], off, names({ [B_SFX]: "WAH" }));
+  assert.ok(x.job === "volume" && x.dual);
+  // every preset's: MASTER; CC 117 learned onto a setting is that setting's
+  assert.equal(expJob(4, [], [{ src: 4, dst: 7, mode: MAP_VALUE }], off, names({})).job, "master");
+  x = expJob(117, [], [{ src: 117, dst: ccParam(9, 2), mode: MAP_VALUE }], off, names({}));
+  assert.ok(x.from === "every" && x.job === "param" && !x.dual && x.b === 9 && x.k === 2);
+  // a number the pedal does not read, or one with only a hold: nothing
+  assert.equal(expJob(3, [], [], off, names({})).job, "none");
+  assert.equal(expJob(3, [], [{ src: 3, dst: 65, mode: MAP_HOLD }], off, names({})).job, "none");
+});
 // ---- test build 40: a name a player reads for a TONE3000 capture (docs/pxlib.js smartName) ----
 {
   assert.equal(smartName("Vox AC30 Top Boost", "VX"), "VOX AC30 VX");
@@ -292,4 +374,111 @@ await check("a preset's own control: a switch by how it pressed, a pedal on a se
   assert.equal(smartName("", ""), "MODEL");
   for (const [t, m] of [["A very long title of many words", "and a long model name"], ["X", "Y"]]) assert.ok(smartName(t, m).length <= 11);
 }
+// ---- ettorebox beta 55 (protocol 9): note values and Tap tempo ----
+await check("note values: each setting's top as the engine's (px_sync_top), their names", () => {
+  assert.equal(NOTES.length, 11); assert.equal(noteName(101), "1/16"); assert.equal(noteName(105), "1/8."); assert.equal(noteName(111), "4 BARS");
+  for (let t = 0; t < 8; t++) assert.equal(syncTop(9, t, 0), 108);                     // every delay: to 1/2
+  [0, 2, 3, 4, 5, 6, 7, 8, 10].forEach((t) => assert.equal(syncTop(8, t, 0), 111));     // the modulations with a RATE
+  assert.equal(syncTop(8, 1, 0), 100); assert.equal(syncTop(8, 9, 0), 100);           // DIMENSION's MODE, ROTARY's SPEED
+  assert.equal(syncTop(3, 1, 0), 111); assert.equal(syncTop(3, 4, 0), 106); assert.equal(syncTop(3, 0, 0), 100);
+  assert.equal(syncTop(9, 0, 1), 100); assert.equal(syncTop(10, 0, 0), 100);
+});
+await check("a preset with a note value its model plays keeps the tempo; the bytes keep note values for protocol 9 only", () => {
+  const q = { name: "T", on: Array(12).fill(0), type: Array(12).fill(0), p: Array.from({ length: 12 }, () => [50, 50, 50, 50, 50]), order: [...Array(12).keys()] };
+  assert.equal(usesNotes(q), false);
+  q.type[8] = 9; q.p[8][0] = 105; assert.equal(usesNotes(q), false);                  // (ROTARY's: kept, not played)
+  q.p[9][0] = 104; assert.equal(usesNotes(q), true);
+  const at = 14 + 12 + 12 + 9 * 5;                                                     // (DLY's TIME in the 110 bytes)
+  assert.equal(encodePreset(q, 12, 5, true)[at], 104); assert.equal(encodePreset(q, 12, 5, false)[at], 100);
+  q.p[9][1] = 120; assert.equal(encodePreset(q, 12, 5, true)[at + 1], 100);           // (FDBK: 100 at most)
+  assert.equal(clonePreset({ ...q, tempo: 97 }).tempo, 97);
+});
+await check("a switch learned as Tap tempo: the pedal's CC 116, a press only, kept in the page's mappings", () => {
+  assert.deepEqual(pedalDst({ kind: "tap" }), { dst: 116, value: false });
+  assert.deepEqual(pedalTarget(116), { kind: "tap" });
+  assert.deepEqual(action({ tgt: { kind: "tap" } }, 127, {}), { do: "tap" });
+  assert.equal(action({ tgt: { kind: "tap" } }, 0, {}), null);
+  assert.equal(cleanMappings([{ src: { ch: 1, cc: 20 }, tgt: { kind: "tap" }, slot: null }]).length, 1);
+});
+// ---- ettorebox beta 60 (protocol 12): the Chocolate's long presses in GLOBALS; INFO's catalogue fingerprint, the catalogue kept
+// under it (docs/pxedit.js); a stand-in pedal answering the requests, a Storage stand-in whose keys are its own properties ----
+const zstr = (t) => [...t].map((c) => c.charCodeAt(0)).concat(0);
+const storage = (ls) => new Proxy({}, {
+  get: (_, k) => (k === "getItem" ? (x) => (ls.has(x) ? ls.get(x) : null) : k === "setItem" ? (x, v) => { ls.set(x, String(v)); }
+    : k === "removeItem" ? (x) => { ls.delete(x); } : ls.get(k)),
+  ownKeys: () => [...ls.keys()],
+  getOwnPropertyDescriptor: (_, k) => (ls.has(k) ? { value: ls.get(k), enumerable: true, configurable: true, writable: true } : undefined),
+});
+await check("INFO (protocol 12): the 3 bytes after the name's length are the catalogue's fingerprint (base 36); a pedal before: none", async () => {
+  const conn = async (tail) => {
+    const input = { name: "ettorebox", state: "connected", onmidimessage: null, open: async () => {} };
+    const output = { name: "ettorebox", open: async () => {}, send: (b) => {
+      const rep = b[4] === C.INFO ? [12, ...zstr("v42 FX15"), ...zstr("BlackBox_942"), 12, 5, 52, 13, ...tail] : [];
+      setTimeout(() => input.onmidimessage({ data: Uint8Array.from([0xF0, 0x7D, 0x4F, 0x50, b[4], ...rep, 0xF7]) }), 1);
+    } };
+    const ed = new Editor({ inputs: new Map([["i", input]]), outputs: new Map([["o", output]]) });
+    return ed.connect();
+  };
+  const a = await conn([0x55, 0x2A, 0x7F]), b = await conn([]);
+  assert.equal(a.proto, 12); assert.equal(a.nameMax, 13);
+  assert.equal(a.cat, (0x55 | 0x2A << 7 | 0x7F << 14).toString(36));
+  assert.equal(b.cat, undefined, "no fingerprint: none");
+});
+await check("GLOBALS (protocol 12): the long presses after the boost's byte (127 OFF); none from a pedal before; sent to a pedal of 12 only", async () => {
+  const g65 = [1, 2, 3, 4, 127, 0, 127, 0, 0, 127, 127, 127, 127, ...new Array(52).fill(0)];   // (A-D, EXP CC OFF, heel, toe, boost switch,
+  const sent = [], ed = new Editor({ inputs: new Map(), outputs: new Map() });                // flags, the 4 starting points, 52 boosts)
+  let reply = [0, ...g65, 0, 51, 127, 53, 54];
+  ed.request = async (cmd, a) => { sent.push({ cmd, a }); return reply; };
+  ed.info = { proto: 12 };
+  assert.ok(ed.hasLong);
+  let g = await ed.globals();
+  assert.deepEqual(g.long, [51, null, 53, 54]); assert.equal(g.expCc, null); assert.equal(g.boostOn, false); assert.deepEqual(g.choc, [1, 2, 3, 4]);
+  await ed.setGlobals({ ...g, long: [60, null, 0, 125] });
+  assert.equal(sent.at(-1).cmd, C.GLOBALS); assert.equal(sent.at(-1).a.length, 65 + 1 + 4);
+  assert.deepEqual(sent.at(-1).a.slice(66), [60, 127, 0, 125], "after the boost's byte, OFF as 127");
+  await ed.setGlobals({ ...g, long: null });
+  assert.equal(sent.at(-1).a.length, 66, "none given: none sent (the pedal keeps its own)");
+  ed.info = { proto: 11 };
+  assert.ok(!ed.hasLong);
+  await ed.setGlobals({ ...g, long: [60, null, 0, 125] });
+  assert.equal(sent.at(-1).a.length, 66, "a pedal before protocol 12 gets the 66 bytes it knows");
+  reply = [0, ...g65, 1];
+  g = await ed.globals();
+  assert.equal(g.long, null); assert.equal(g.boostOn, true);
+});
+await check("the catalogue kept under the pedal, its version and its fingerprint: the same not read again, another read again, older ones dropped", async () => {
+  const ls = new Map(), had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  globalThis.localStorage = storage(ls);
+  const reqs = [];
+  const mk = (Ed, cat, version = "v42 FX15") => {   // (a pedal of one block, one model, one setting with texts)
+    const ed = new Ed({ inputs: new Map(), outputs: new Map() });
+    ed.info = { proto: cat === undefined ? 11 : 12, identity: "BlackBox_942", version, nblk: 1, npar: 5, cat };
+    ed.request = async (cmd, a) => {
+      reqs.push(cmd);
+      if (cmd === C.CAT_BLOCK) return [a[0], ...zstr("GT"), ...zstr("GATE"), 1, 0, 0, 0];
+      if (cmd === C.CAT_TYPE) return [a[0], a[1], ...zstr("NOISE GATE"), 1, 1, ...zstr("THRESH")];
+      if (cmd === C.TEXTS) return [a[0], a[1], a[2], ...Array.from({ length: 101 }, (_, v) => zstr(`${v} DB`)).flat()];
+      throw new Error(`no such request ${cmd}`);
+    };
+    return ed;
+  };
+  for (const k of ["openpocket-cat-BlackBox_942-v42 FX14", "openpocket-cat-BlackBox_942-v42 FX15-zz-part", "openpocket-cat-PocketX_939-v39"]) ls.set(k, "{}");
+  const c1 = await mk(Editor, "abc").catalog();
+  assert.ok(reqs.includes(C.CAT_BLOCK) && c1.blocks[0].types[0].name === "NOISE GATE" && c1.blocks[0].types[0].params[0].texts[3] === "3 DB");
+  assert.deepEqual([...ls.keys()].sort(), ["openpocket-cat-BlackBox_942-v42 FX15-abc", "openpocket-cat-PocketX_939-v39"], "this pedal's older ones dropped, another's kept");
+  reqs.length = 0;
+  await mk(Editor, "abc").catalog();
+  assert.equal(reqs.length, 0, "the same fingerprint: the page's copy, nothing read");
+  const { Editor: Page2 } = await import("../docs/pxedit.js?page=2");   // (a new page: its own memory, the browser's storage)
+  await mk(Page2, "abc").catalog();
+  assert.equal(reqs.length, 0, "the same fingerprint in a new page: the browser's copy, nothing read");
+  const c2 = await mk(Page2, "abd").catalog();
+  assert.ok(reqs.includes(C.CAT_BLOCK) && c2.blocks[0].types[0].name === "NOISE GATE", "another fingerprint (the same version text): read again");
+  assert.deepEqual([...ls.keys()].sort(), ["openpocket-cat-BlackBox_942-v42 FX15-abd", "openpocket-cat-PocketX_939-v39"]);
+  reqs.length = 0;
+  await mk(Page2, undefined, "v42 FX14").catalog();
+  assert.ok(reqs.includes(C.CAT_BLOCK) && ls.has("openpocket-cat-BlackBox_942-v42 FX14") && !ls.has("openpocket-cat-BlackBox_942-v42 FX15-abd"),
+    "a pedal before protocol 12: the key without a fingerprint, as before");
+  if (had) Object.defineProperty(globalThis, "localStorage", had); else delete globalThis.localStorage;
+});
 console.log("editor logic test passed");

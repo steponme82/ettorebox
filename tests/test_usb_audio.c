@@ -175,6 +175,9 @@ static float a_in[A_FR], a_outr[A_FR], a_rx[A_FR];
 static volatile uint8_t a_res_sp;
 static int8_t a_rt_at = PX_RT_NONE;
 static uint8_t a_rt_x, a_rt_cut, a_rt_out = 1u;
+static px_engine g_eng;                         /* (ettorebox beta 56: the USB block's place, read from the engine's preset) */
+static int16_t a_snd[A_FR];                     /* (and its send, as px_audio.h has them) */
+static uint8_t a_us_on;
 #else
 static uint8_t px_ua_on;
 #endif

@@ -7,6 +7,13 @@
 
 enum { RED = 0xF800, GRN = 0x07E0, BLU = 0x001F, WHT = 0xFFFF, BLK = 0x0000, CYN = 0x07FF, YEL = 0xFFE0, ORG = 0xFD20 };
 enum { UI_BG = 0x0841, UI_PANEL = 0x18E3, UI_SEL = 0xFB00, UI_ACC = 0xFD20, UI_TXT = 0xEF7D, UI_DIM = 0x8410, UI_OK = 0x4E6B, UI_OFF = 0x2124 };
+#if PX_OWN_FX
+/* ettorebox beta 56: the background as a variable, dark red while the boost is on (ui.h ui_render), at a glance */
+#define UI_BG0 0x0841u
+#define UI_BOOST_BG 0x5800u
+static uint16_t ui_bg_now = UI_BG0;
+#define UI_BG ui_bg_now
+#endif
 
 static uint16_t fb[240 * 240];
 static uint32_t fb_gen;

@@ -55,7 +55,8 @@ Plug the pedal into the computer (the pedal should appear as a MIDI port named *
 - [ ] While the **SAVE page** (hold PUSH) is open, a Program Change from the computer is ignored. HOME to leave.
 - [ ] **Clock:** CLOCK > DELAY ON, select a preset with the delay on (press DLY), start the DAW playing at 120 BPM: the delay
       TIME shows about 500 ms (the nearest step is 498 ms) and follows a change of tempo to 90 BPM (about 670 ms). With
-      CLOCK > DELAY OFF nothing changes.
+      CLOCK > DELAY OFF nothing changes. (ettorebox beta 55: CLOCK > TEMPO; set TIME to a note value, `1/4`: the repeats
+      follow the DAW at 120 and 90 BPM, and a TIME in ms stays as it is.)
 
 ## 4. Over USB-C: the pedal sends
 

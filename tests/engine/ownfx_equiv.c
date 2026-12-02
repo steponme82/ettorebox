@@ -43,7 +43,12 @@ static int ntypes_old(int b)                           /* the models both builds
     int n = px_ntypes(b);
     while (n > 0 && (!strcmp(px_type_name(b, n - 1), "LOW OCTAVE") || !strcmp(px_type_name(b, n - 1), "PAD") ||
                      !strcmp(px_type_name(b, n - 1), "TREBLE BOOST") || !strcmp(px_type_name(b, n - 1), "TAPE FLUTE") ||
-                     !strcmp(px_type_name(b, n - 1), "WAH"))) n--;
+                     !strcmp(px_type_name(b, n - 1), "WAH") || !strcmp(px_type_name(b, n - 1), "RHODES") ||
+                     !strcmp(px_type_name(b, n - 1), "12-STRING") || !strcmp(px_type_name(b, n - 1), "ACOUSTIC") ||
+                     !strcmp(px_type_name(b, n - 1), "80S RACK") || !strcmp(px_type_name(b, n - 1), "SMART HARM") ||
+                     !strcmp(px_type_name(b, n - 1), "FEEDBACKER"))) n--;   /* (beta 58: RHODES; beta 59: PITCH's 12-STRING, SYN's
+                                                        * new ACOUSTIC and MOD's 80S RACK, last in their lists: the release's own
+                                                        * of the first two names are not last) */
     return n;
 }
 /* test build 44: the Bluetooth image changes these on purpose (engine/px_dsp.c; tests/engine/synfix.c): SHIMMER's octave voice
@@ -131,6 +136,7 @@ static void rnd_preset(px_preset_t *p, int nam)
     else if (p->type[PX_B_AMP] == PX_AMP_NAM) p->type[PX_B_AMP] = (uint8_t)(rnd() % PX_AMP_COUNT);
     for (int i = PX_NBLK - 1; i > 0; i--) { const int j = (int)(rnd() % (unsigned)(i + 1)); const uint8_t t = p->order[i]; p->order[i] = p->order[j]; p->order[j] = t; }
     if (rnd() & 1) px_order_default(p->order);
+    p->on[PX_B_CAB] = 0;                               /* (ettorebox beta 56: no cabinet in the Bluetooth image, the USB block) */
     no_shim(p);
 }
 static void alone(px_preset_t *p, int blk)
@@ -152,6 +158,8 @@ int main(int argc, char **argv)
     int n = 0;
     if (strchr(sec, 'A'))
     for (int blk = 0; blk < PX_NBLK; blk++) for (int t = 0; t < ntypes_old(blk); t++) {
+        if (blk == PX_B_CAB) continue;                 /* (ettorebox beta 56: no cabinet in the Bluetooth image: its place is the USB
+                                                          block, not a sound; every run here with it off) */
         if (blk == PX_B_AMP && t == PX_AMP_NAM) continue;
         if (blk == PX_B_SYN && syn_changed(t)) continue;
         if (blk == PX_B_PITCH && pit_changed(t)) continue;
@@ -164,7 +172,8 @@ int main(int argc, char **argv)
     if (strchr(sec, 'B'))
     for (int blk = 0; blk < PX_NBLK; blk++) for (int t = 0; t < ntypes_old(blk); t++) for (int a = 0; a < 2; a++) {
         px_preset_t p; px_preset_factory(&p, 9);
-        for (int z = 0; z < PX_NBLK; z++) p.on[z] = (z == PX_B_AMP || z == PX_B_CAB || z == PX_B_DRIVE || z == blk);
+        for (int z = 0; z < PX_NBLK; z++) p.on[z] = (z == PX_B_AMP || z == PX_B_DRIVE || z == blk);
+        if (blk == PX_B_CAB) continue;
         if (blk == PX_B_AMP && t == PX_AMP_NAM) continue;
         if (blk == PX_B_SYN && syn_changed(t)) continue;
         if (blk == PX_B_PITCH && pit_changed(t)) continue;
@@ -183,7 +192,7 @@ int main(int argc, char **argv)
             if (b % 97 == 40) {
                 px_preset_t q = e.cur;
                 for (int j = 0; j < 4; j++) { const int z = (int)(rnd() % PX_NBLK); q.p[z][rnd() % 5] = (uint8_t)(rnd() % 101); }
-                const int z = (int)(rnd() % PX_NBLK); q.on[z] ^= 1;
+                const int z = (int)(rnd() % PX_NBLK); q.on[z] ^= 1; q.on[PX_B_CAB] = 0; q.type[PX_B_CAB] = e.cur.type[PX_B_CAB]; memcpy(q.p[PX_B_CAB], e.cur.p[PX_B_CAB], 5);   /* (beta 56: the CAB's place left alone) */
                 no_shim(&q);
                 if (px_engine_change(&e, &q) == PX_CH_KNOBS) { px_engine_prepare(&e, &q); px_engine_knobs(&e, &q); }
                 dly_check();
@@ -204,7 +213,7 @@ int main(int argc, char **argv)
         for (int b = 0; b < 120; b++) {
             if (b == 50 || b == 90) {
                 px_preset_t q = e.cur;
-                const int z = (int)(rnd() % PX_NBLK); if (z != PX_B_AMP) q.on[z] ^= 1;
+                const int z = (int)(rnd() % PX_NBLK); if (z != PX_B_AMP) q.on[z] ^= 1; q.on[PX_B_CAB] = 0; q.type[PX_B_CAB] = e.cur.type[PX_B_CAB]; memcpy(q.p[PX_B_CAB], e.cur.p[PX_B_CAB], 5);   /* (beta 56: the CAB's place left alone) */
                 q.p[rnd() % PX_NBLK][rnd() % 5] = (uint8_t)(rnd() % 101);
                 no_shim(&q);
                 if (px_engine_change(&e, &q) == PX_CH_KNOBS) { px_engine_prepare(&e, &q); px_engine_knobs(&e, &q); }
@@ -221,7 +230,7 @@ int main(int argc, char **argv)
     }
     if (strchr(sec, 'F'))
     for (int f = 0; f < px_preset_count(); f++) for (int w = 0; w < 3; w++) {
-        px_preset_t p; px_preset_factory(&p, f); no_shim(&p);
+        px_preset_t p; px_preset_factory(&p, f); p.on[PX_B_CAB] = 0; no_shim(&p);   /* (beta 56: the CAB's place off on both sides) */
         printf("F preset %d %s %016llx\n", f + 1, w == 0 ? "lanes-off" : w == 1 ? "lanes-on" : "bs16",
                (unsigned long long)run(&p, w == 1, NS, w == 2 ? 16 : 64)); n++;
     }
@@ -301,7 +310,7 @@ int main(int argc, char **argv)
         }
         for (int t = 0; t < ntypes_old(PX_B_DRIVE); t++) for (int a = 0; a < PX_AMP_COUNT; a++) for (int s = 0; s < 2; s++) {
             px_preset_t p; px_preset_factory(&p, 9);
-            for (int z = 0; z < PX_NBLK; z++) p.on[z] = (z == PX_B_AMP || z == PX_B_CAB || z == PX_B_DRIVE);
+            for (int z = 0; z < PX_NBLK; z++) p.on[z] = (z == PX_B_AMP || z == PX_B_DRIVE);
             p.type[PX_B_DRIVE] = (uint8_t)t; p.type[PX_B_AMP] = (uint8_t)a; memcpy(p.p[PX_B_DRIVE], V[5 + s], 5);
             printf("K drv %d amp %d set %d %016llx\n", t, a, s, (unsigned long long)run(&p, s, 22050, s ? 64 : 16)); n++;
         }

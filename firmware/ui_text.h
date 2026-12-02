@@ -32,6 +32,13 @@ static uint16_t ft_mix(uint16_t fg, uint16_t bg, uint32_t a)   /* a = 0..15 */
     uint32_t b = ((fg & 31u) * a + (bg & 31u) * (15u - a)) / 15u;
     return (uint16_t)((r << 11) | (g << 5) | b);
 }
+#if PX_OWN_FX
+static uint32_t ft_bits(const uint8_t *b, uint32_t p, uint32_t n)   /* n bits (n <= 8) at bit p, the most significant first */
+{
+    const uint32_t w = (uint32_t)b[p >> 3] << 8 | b[(p >> 3) + 1u];   /* (each font ends with a byte 0 for this read) */
+    return w >> (16u - (p & 7u) - n) & ((1u << n) - 1u);
+}
+#endif
 static uint32_t ft_box(uint32_t x, uint32_t y, uint32_t w, const char *s, const op_font *f,
                        uint16_t fg, uint16_t bg, int align)
 {
@@ -44,6 +51,32 @@ static uint32_t ft_box(uint32_t x, uint32_t y, uint32_t w, const char *s, const 
         gi[n] = (uint8_t)g; tw += f->adv[g]; n++;
     }
     uint32_t lpad = align == 1 ? (w - tw) / 2u : (align == 2 ? w - tw : 0u), rpad = w - tw - lpad;
+#if PX_OWN_FX
+    /* ettorebox beta 56: each glyph 4 levels in a run-length stream (tools/mkfont_caps.py): 00 + 4 bits n = n + 1 blank pixels,
+     * 01..11 one pixel of 5, 10, 15 sixteenths. The rows go across the glyphs, so each glyph keeps its own place in its stream
+     * (bp, in bits) and the blank pixels still owed (z) from one row to the next */
+    uint16_t pal[4], bp[40];                           /* (a font's stream is under 8 KB: its bits fit 16) */
+    uint8_t zr[40];
+    for (uint32_t a = 0; a < 4u; a++) pal[a] = ft_mix(fg, bg, a * 5u);
+    for (uint32_t k = 0; k < n; k++) { bp[k] = (uint16_t)(f->off[gi[k]] * 8u); zr[k] = 0; }
+    lcd_win(x, y, w, f->h);
+    for (uint32_t r = 0; r < f->h; r++) {
+        for (uint32_t i = 0; i < lpad; i++) lcd_px(bg);
+        for (uint32_t k = 0; k < n; k++) {
+            uint32_t a = f->adv[gi[k]], p = bp[k], z = zr[k];
+            for (uint32_t c = 0; c < a; c++) {
+                if (z) { z--; lcd_px(bg); continue; }
+                const uint32_t v = ft_bits(f->bits, p, 2u);
+                p += 2u;
+                if (!v) { z = ft_bits(f->bits, p, 4u); p += 4u; lcd_px(bg); continue; }
+                lcd_px(pal[v]);
+            }
+            bp[k] = (uint16_t)p; zr[k] = (uint8_t)z;
+        }
+        for (uint32_t i = 0; i < rpad; i++) lcd_px(bg);
+        if ((r & 7u) == 7u) fm1_wdt_feed();
+    }
+#else
     uint16_t pal[16];
     for (uint32_t a = 0; a < 16u; a++) pal[a] = ft_mix(fg, bg, a);
     lcd_win(x, y, w, f->h);
@@ -58,6 +91,7 @@ static uint32_t ft_box(uint32_t x, uint32_t y, uint32_t w, const char *s, const 
         for (uint32_t i = 0; i < rpad; i++) lcd_px(bg);
         if ((r & 7u) == 7u) fm1_wdt_feed();
     }
+#endif
     lcd_end();
     return tw;
 }

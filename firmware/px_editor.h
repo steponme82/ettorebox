@@ -23,7 +23,16 @@
 #define ED_H1 0x4Fu
 #define ED_H2 0x50u
 #if PX_OWN_FX
-#define ED_PROTO 8u                             /* 8: test build 53, a scene's tone (SCENE: 5, n, tone; the four after the
+#define ED_PROTO 12u                            /* 12: ettorebox beta 60: GLOBALS' long presses (px_midi.h px_g6.lng, after
+                                                 * the boost's byte, read and written), INFO's catalogue fingerprint (3 bytes
+                                                 * after the name's length, ed_cat_sum); the pedal reads no number of its own
+                                                 * from a controller any more (px_midi_io.h); 11: ettorebox beta 59: scene names of up to 8 letters (SCENE: 4, n, 8
+                                                 * letters, 3 as before taken; letters 4 to 8 of the names as they play and as
+                                                 * saved after the switches); 10: ettorebox beta 56: SCENE's sounds and switches (7, 8; after the steps),
+                                                 * GLOBALS, PATH, the boost after STATE's tempo; MAP and PL learn nothing, IR
+                                                 * none, block 6 the USB block; 9: ettorebox beta 55, the tempo: note values (TIME, RATE past 100: SET, PUT,
+                                                 * the presets), TEMPO, the tempo after STATE's and SLOT_GET's preset and as
+                                                 * PUT's and SLOT_PUT's tail; 8: test build 53, a scene's tone (SCENE: 5, n, tone; the four after the
                                                  * names); 7: test build 51, a two-job pedal (PL's mode bit 6) and VOL PEDAL (MAP's
                                                  * last byte, bit 4); 6: PL, SCENE and MAP's two settings bytes (test builds
                                                  * 46 to 49); 5: the Bluetooth audio image's test build 39, WATCH's MIDI bit,
@@ -55,7 +64,9 @@ enum { ED_INFO = 1, ED_CAT_BLOCK, ED_CAT_TYPE, ED_TEXTS, ED_STATE, ED_SET, ED_OR
        ED_USB_AUDIO,                                           /* v42: 28 */
        ED_MIDI_IN, ED_MAP,                                     /* test build 39 (PX_OWN_FX): 29, pushed while watched; 30 */
        ED_NAM_RENAME,                                          /* test build 40 (PX_OWN_FX): 31 */
-       ED_PL, ED_SCENE };                                      /* protocol 6 (PX_OWN_FX): 32, 33 */
+       ED_PL, ED_SCENE,                                        /* protocol 6 (PX_OWN_FX): 32, 33 */
+       ED_TEMPO,                                               /* protocol 9 (PX_OWN_FX): 34 */
+       ED_GLOBALS, ED_PATH };                                  /* protocol 10 (PX_OWN_FX, ettorebox beta 56): 35, 36 */
 
 #ifndef ED_OUT_BYTES
 #define ED_OUT_BYTES 1024u   /* a reply's bytes at most (an image with longer DIAG lines sets more) */
@@ -133,6 +144,9 @@ static int ed_take_preset(const uint8_t *a, px_preset_t *q)
 {
     uint32_t i, k;
     memcpy(q, a, ED_P_SIZE);
+#if PX_OWN_FX
+    px_usb_fix(q);                                     /* (ettorebox beta 56: a cabinet from before 56: the USB block, off) */
+#endif
     for (i = 0; i < 14u; i++) {
         uint8_t c = (uint8_t)q->name[i];
         if (i >= ED_NAME_MAX || !c) { for (; i < 14u; i++) q->name[i] = 0; break; }
@@ -140,7 +154,12 @@ static int ed_take_preset(const uint8_t *a, px_preset_t *q)
     }
     for (i = 0; i < PX_NBLK; i++) {
         if (q->on[i] > 1u || q->type[i] >= (uint8_t)px_ntypes((int)i)) return 0;
+#if PX_OWN_FX   /* (protocol 9: TIME's and RATE's note values, past 100: engine/px_dsp.h) */
+        for (k = 0; k < PX_NPAR; k++)
+            if (q->p[i][k] > (k == 0u && (i == PX_B_DELAY || i == PX_B_MOD || i == PX_B_SFX) ? 100u + PX_NV_N : 100u)) return 0;
+#else
         for (k = 0; k < PX_NPAR; k++) if (q->p[i][k] > 100u) return 0;
+#endif
     }
     return px_order_valid(q->order);
 }
@@ -166,6 +185,8 @@ static uint32_t ed_state_hash(void)
     h = (h ^ ui_blk) * 16777619u;
 #if PX_OWN_FX
     h = (h ^ px_sc.cur ^ (uint32_t)px_sc.set << 8) * 16777619u;   /* (protocol 6: a scene recalled on the pedal is pushed too) */
+    h = (h ^ pxt.seq) * 16777619u;                     /* (protocol 9: a tap, the clock: the tempo pushed too) */
+    h = (h ^ px_boost ^ px_sw_hash()) * 16777619u;     /* (protocol 10: the boost, the scenes' switches, path B: pushed too) */
 #endif
     return (h ^ st_gen) * 16777619u;
 }
@@ -187,6 +208,8 @@ static __attribute__((noinline)) int ed_param_text(uint32_t b, uint32_t t, uint3
         b_num(s, (uint32_t)(db < 0 ? -db : db)); b_str(s, " DB");
         return 1;
     }
+    if (b == PX_B_SYN && t == PX_SYN_ACOU && k == 0u) { s[0] = 0; b_str(s, px_ac_name(px_ac_guitar((int)v))); return 1; }   /* (beta
+                                                        * 59: ACOUSTIC's bodies by their full names, as on the pedal) */
     return px_param_text((int)b, (int)t, (int)k, (int)v, s);
 }
 #define ED_PARAM_TEXT(b, t, k, v, s) ed_param_text(b, t, k, v, s)
@@ -196,19 +219,119 @@ static void ed_sc(const px_sc_t *c)
     for (uint32_t i = 0; i < PX_SC_N; i++) { ed_b(c->mask[i] & PX_SC_BLOCKS); ed_b((c->mask[i] & PX_SC_BLOCKS) >> 7); }   /* (53: the
                                                      * blocks alone: the tones follow the names) */
 }
-/* test build 50: the scenes' names (px_midi.h px_scn), PX_SCN_LEN characters each, 0 after the end; one as SCENE takes it: ASCII
- * 32..126 up to its first 0, nothing after it */
-static void ed_scn(const char (*s)[PX_SCN_LEN])
+/* test build 50: the scenes' names (px_midi.h px_scn), 0 after the end; one as SCENE takes it: ASCII 32..126 up to its first 0,
+ * nothing after it. Beta 59: up to 8 letters; letters a to b-1 of each, the first 3 where builds 50 to 58 sent them (an editor
+ * before 59 reads on), the rest after the switches */
+static void ed_scn(const char (*s)[PX_SCN_LEN], uint32_t a, uint32_t b)
 {
-    for (uint32_t i = 0; i < PX_SC_N; i++) for (uint32_t j = 0; j < PX_SCN_LEN; j++) ed_b((uint8_t)s[i][j]);
+    for (uint32_t i = 0; i < PX_SC_N; i++) for (uint32_t j = a; j < b; j++) ed_b((uint8_t)s[i][j]);
 }
-static int ed_scn_ok(const uint8_t *c)
+static uint32_t ed_scn_n(uint32_t n) { return n - 2u < PX_SCN_LEN ? n - 2u : PX_SCN_LEN; }   /* (SCENE 4's letters: 3 from an
+                                                        * editor before 59, 8 from one after) */
+static int ed_scn_ok(const uint8_t *c, uint32_t len)
 {
-    for (uint32_t j = 0, end = 0; j < PX_SCN_LEN; j++) {
+    for (uint32_t j = 0, end = 0; j < len; j++) {
         if (!c[j]) end = 1;
         else if (end || c[j] < 32u || c[j] > 126u) return 0;
     }
     return 1;
+}
+#endif
+#if PX_OWN_FX
+/* protocol 9: a tempo on the wire, BPM x 10 in two 7-bit bytes (0: none); the one playing (px_midi.h pxt) */
+static void ed_bpm10(uint32_t v) { ed_b(v & 127u); ed_b(v >> 7 & 127u); }
+static uint32_t ed_bpm10_now(void) { return (uint32_t)(600000.0f / pxt.ms + 0.5f); }
+static uint32_t ed_bpm10_of(const uint8_t *a) { const uint32_t v = a[0] | (uint32_t)a[1] << 7; return v >= 300u && v <= 3000u ? v : 0u; }
+#endif
+#if PX_OWN_FX
+/* protocol 10 (ettorebox beta 56): a scene's sound (px_midi.h px_snap_of: each block's model and five settings, GT's guitar
+ * input left out) and its switches (px_sr.sw: 6 switches of 3 bytes, the expression pedal's 4; its two-job bit, 0x80 on the
+ * pedal, is 0x40 here: SysEx bytes are 7 bits) */
+static uint32_t ed_sw_byte(const uint8_t *s, uint32_t i) { return i == PX_SW_EXP + 1u ? (s[i] & 7u) | (s[i] & PX_E_DUAL ? 0x40u : 0u) : s[i]; }
+static int ed_snap_ok(const uint8_t *q)
+{
+    for (uint32_t b = 0; b < PX_NBLK; b++) {
+        const uint8_t *const r = q + b * (1u + PX_NPAR);
+        if (r[0] >= (uint32_t)px_ntypes((int)b)) return 0;
+        for (uint32_t k = 0; k < PX_NPAR; k++)
+            if (r[1u + k] > (k == 0u && (b == PX_B_DELAY || b == PX_B_MOD || b == PX_B_SFX) ? 100u + PX_NV_N : 100u)) return 0;
+    }
+    return 1;
+}
+static void ed_snap_set(uint32_t sn, const uint8_t *q)   /* (scene sn's sound; the scene playing's heard at once) */
+{
+    if (!(px_sc.set >> sn & 1u)) { px_sc.mask[sn] = (uint16_t)sc_now(); px_sc.set |= (uint8_t)(1u << sn); }
+    if (sn == px_sc.cur) {
+        for (uint32_t b = 0; b < PX_NBLK; b++) {
+            const uint8_t *const r = q + b * (1u + PX_NPAR);
+            PRESET.type[b] = r[0];
+            for (uint32_t k = 0; k < PX_NPAR; k++)
+                if (b != PX_B_GATE || k < PX_GT_TONE) PRESET.p[b][k] = r[1u + k];   /* (GT's guitar input stays the preset's) */
+        }
+#if !PX_AMP_FIT
+        px_amp_fix(&PRESET.type[PX_B_AMP], PRESET.p[PX_B_AMP]);   /* (beta 57: an older editor's fitted amp: a NAM one) */
+#endif
+    }
+    sc_snap_put_from(sn, q);
+}
+static int ed_sw_ok(const uint8_t *q)
+{
+    for (uint32_t i = 0; i < PX_SR_SW; i++) if (q[i] > 127u) return 0;
+    return (q[PX_SW_EXP + 1u] & ~0x47u) == 0u;
+}
+static void ed_sw_set(uint32_t sn, const uint8_t *q)
+{
+    uint8_t *const s = px_sr.sw[sn];
+    memcpy(s, q, PX_SR_SW);
+    s[PX_SW_EXP + 1u] = (uint8_t)((q[PX_SW_EXP + 1u] & 7u) | (q[PX_SW_EXP + 1u] & 0x40u ? PX_E_DUAL : 0u));
+    px_sr.flags |= (uint8_t)(0x10u << sn);
+    if (sn == px_sc.cur) px_midi_dual_sync(cur_preset);
+}
+#if PX_OWN_FX
+/* ettorebox beta 60 (protocol 12): the catalogue's fingerprint, sent with INFO: the blocks' labels and model counts, every model's
+ * name, whether it is listed, its settings' names and the texts of each at 0, 50 and 100. The web editor keeps a catalogue under
+ * it (docs/pxedit.js catalog): a build whose catalogue changes is read again even where its version text did not (beta 59's
+ * builds all said "FX14", and a phone kept FEEDBACKER without FIFTH) */
+static uint32_t ed_sum_s(uint32_t h, const char *s) { while (*s) h = (h ^ (uint8_t)*s++) * 16777619u; return (h ^ 0xFFu) * 16777619u; }
+static uint32_t ed_cat_sum(void)
+{
+    uint32_t h = 2166136261u, b, t, k, v;
+    char x[12];
+    for (b = 0; b < PX_NBLK; b++) {
+        const uint32_t nt = (uint32_t)px_ntypes((int)b);
+        h = ed_sum_s(h, px_block_label((int)b)) ^ nt;
+        for (t = 0; t < nt; t++) {
+            const uint32_t np = (uint32_t)px_nparams((int)b, (int)t);
+            h = (ed_sum_s(h, px_type_name((int)b, (int)t)) ^ np ^ (uint32_t)px_type_listed((int)b, (int)t) << 4) * 16777619u;
+            for (k = 0; k < np; k++) {
+                h = ed_sum_s(h, px_param_name((int)b, (int)t, (int)k));
+                if (b == PX_B_AMP && t == PX_AMP_NAM && k == 0u) continue;   /* (the NAM MODEL's texts are the user's places'
+                                                        * names, which change with an upload: the editor asks them anyway) */
+                for (v = 0; v <= 100u; v += 50u) { x[8] = 0; if (ED_PARAM_TEXT(b, t, (int)k, (int)v, x)) h = ed_sum_s(h, x); }
+            }
+        }
+    }
+    return h;
+}
+#endif
+/* GLOBALS: choc A-D, exp cc, exp heel, exp toe, boost switch, flags, the 4 starting points, the 52 boosts (127: OFF or none) */
+#define ED_G6_LEN (4u + 5u + 4u + 52u)
+static void ed_g6_put(const px_g6_t *g)
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++) ed_b(g->choc[i]);
+    ed_b(g->exp_cc); ed_b(g->exp_lo); ed_b(g->exp_hi); ed_b(g->boost_sw); ed_b(g->flags);
+    for (i = 0; i < 4u; i++) ed_b(g->start[i]);
+    for (i = 0; i < 52u; i++) ed_b(g->boost[i]);
+}
+static int ed_g6_take(const uint8_t *a, px_g6_t *g)
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++) g->choc[i] = a[i] == 127u ? 0xFFu : a[i];
+    g->exp_cc = a[4] == 127u ? 0xFFu : a[4]; g->exp_lo = a[5]; g->exp_hi = a[6]; g->boost_sw = a[7]; g->flags = a[8];
+    for (i = 0; i < 4u; i++) g->start[i] = a[9u + i] == 127u ? 0xFFu : a[9u + i];
+    for (i = 0; i < 52u; i++) g->boost[i] = a[13u + i];
+    return px_g6_valid(g);
 }
 #endif
 static void ed_state_frame(void)
@@ -218,6 +341,10 @@ static void ed_state_frame(void)
     ed_b((ed_dirty() ? 1u : 0u) | (st_saved(cur_preset) ? 2u : 0u));
     ed_b(ui_blk);
     ed_preset(&PRESET);
+#if PX_OWN_FX
+    ed_bpm10(ed_bpm10_now()); ed_bpm10(st_tempo(cur_preset) * 10u);   /* (protocol 9: the tempo playing, the slot's own) */
+    ed_b(px_boost); ed_b(px_boost_db(cur_preset));    /* (protocol 10: the boost on, this preset's amount in dB) */
+#endif
 }
 static void ed_ui_fix(void)                       /* the block page after a type change, a new preset... */
 {
@@ -246,11 +373,23 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                  * "v42 FX6" since test build 48 (PRESET LVL down to -INF); "v42 FX7" since test build 51 (a two-job pedal: PL's
                  * mode bit 6, px_midi.h PXM_PL_DUAL; MAP's last byte bit 4, VOL PEDAL); "v42 FX8" since test build 53 (the GT
                  * page's GTR TONE + PICKUP and INPUT, engine/px_dsp.c PN_GATE) */
-        ed_b(ED_PROTO); ed_str(OP_VERSION " FX8", 15); ed_str(FELUCCA_ID_PTR, 27);
+#if !PX_AMP_FIT
+        ed_b(ED_PROTO); ed_str(OP_VERSION " FX15", 15);   /* (ettorebox beta 57: "FX12", the catalogue without the fitted amps;
+                                                        * beta 58: "FX13", SYN's RHODES; beta 59: "FX14", PITCH's 12-STRING,
+                                                        * "~" before a model left out of the lists; beta 60: "FX15", FEEDBACKER's
+                                                        * FIFTH, and the fingerprint after the name's length) */
+#else
+        ed_b(ED_PROTO); ed_str(OP_VERSION " FX11", 15);
+#endif
+        ed_str(FELUCCA_ID_PTR, 27);                    /* ("v42 FX11": ettorebox beta 56) */   /* ("v42 FX9": ettorebox beta 55, TIME's
+                                                       * and RATE's note values; "v42 FX10": the WAH's AUTO OFF, its fifth setting) */
 #else
         ed_b(ED_PROTO); ed_str(OP_VERSION, 15); ed_str(FELUCCA_ID_PTR, 27);
 #endif
         ed_b(PX_NBLK); ed_b(PX_NPAR); ed_b(ST_NSLOT); ed_b(ED_NAME_MAX);
+#if PX_OWN_FX
+        { const uint32_t h = ed_cat_sum(); ed_b(h); ed_b(h >> 7); ed_b(h >> 14); }   /* (protocol 12: the catalogue's fingerprint) */
+#endif
         break;
     case ED_CAT_BLOCK:
         if (n < 1u || a[0] >= PX_NBLK) return;
@@ -265,7 +404,13 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         for (k = 0; k < (uint32_t)np; k++)
             for (i = 0; i <= 100u && !(mask >> k & 1u); i++)
                 if (ED_PARAM_TEXT(a[0], a[1], (int)k, (int)i, t)) mask |= 1u << k;
+#if PX_OWN_FX   /* (ettorebox beta 59: a model left out of the lists that still plays where a preset has it: "~" and its name) */
+        { char nm[33]; const char *s = px_type_name(a[0], a[1]);
+          if (s[0] && !px_type_listed(a[0], a[1])) { nm[0] = '~'; for (i = 0; i < 31u && s[i]; i++) nm[i + 1u] = s[i]; nm[i + 1u] = 0; s = nm; }
+          ed_b(a[0]); ed_b(a[1]); ed_str(s, 31); ed_b((uint32_t)np); ed_b(mask); }
+#else
         ed_b(a[0]); ed_b(a[1]); ed_str(px_type_name(a[0], a[1]), 31); ed_b((uint32_t)np); ed_b(mask);
+#endif
         for (k = 0; k < (uint32_t)np; k++) ed_str(px_param_name(a[0], a[1], (int)k), 15);
         break;
     }
@@ -287,13 +432,22 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         uint32_t b = a[0], v = a[3];
         if (a[1] == 0u) {
             if (a[2] >= PX_NPAR) return;
+#if PX_OWN_FX
+            {   const uint32_t top = (uint32_t)px_sync_top((int)b, PRESET.type[b], (int)a[2]);   /* (protocol 9: a note value) */
+                PRESET.p[b][a[2]] = (uint8_t)(v > top ? top : v); }
+#else
             PRESET.p[b][a[2]] = (uint8_t)(v > 100u ? 100u : v);
+#endif
             v = PRESET.p[b][a[2]];
         } else if (a[1] == 1u) {
             PRESET.on[b] = (uint8_t)(v ? 1u : 0u);
             v = PRESET.on[b];
         } else if (a[1] == 2u) {
             uint32_t nt = (uint32_t)px_ntypes((int)b);
+#if PX_OWN_FX
+            if (v < nt && !px_type_listed((int)b, (int)v)) v = PRESET.type[b];   /* (beta 57: a hidden fitted amp: refused; beta 59:
+                                                        * and a model left out of the lists) */
+#endif
             PRESET.type[b] = (uint8_t)(v < nt ? v : nt - 1u);
             v = PRESET.type[b];
             ed_ui_fix();
@@ -317,6 +471,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         if (n < ED_P_SIZE) return;
         rc = ed_take_preset(a, &q) ? 0 : 1;
         if (!rc) { PRESET = q; ed_ui_fix(); }
+#if PX_OWN_FX
+        if (!rc && n >= ED_P_SIZE + 2u && ed_bpm10_of(a + ED_P_SIZE)) pxt_set(600000.0f / (float)ed_bpm10_of(a + ED_P_SIZE), 0, 0u);
+#endif                                                 /* (protocol 9: its tempo, a file's) */
         ed_b((uint32_t)rc);
         break;
     case ED_SELECT:
@@ -347,13 +504,23 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         if (n < 1u || a[0] >= ST_NSLOT) return;
         st_get(a[0], &q);
         ed_b(a[0]); ed_b(st_saved(a[0]) ? 1u : 0u); ed_preset(&q);
+#if PX_OWN_FX
+        ed_bpm10(st_tempo(a[0]) * 10u);                /* (protocol 9: the slot's own tempo, 0 none) */
+#endif
         break;
     case ED_SLOT_PUT:
         if (n < 2u || a[0] >= ST_NSLOT) return;
         rc = 0;
         if (a[1] & 1u) {
             if (n < 2u + ED_P_SIZE || !ed_take_preset(a + 2, &q)) rc = 1;
-            else { memset(st_slot[a[0]], 0xFF, ST_SLOT); memcpy(st_slot[a[0]], &q, sizeof q); st_slot[a[0]][sizeof q] = ST_MARK; }
+            else {
+                memset(st_slot[a[0]], 0xFF, ST_SLOT); memcpy(st_slot[a[0]], &q, sizeof q); st_slot[a[0]][sizeof q] = ST_MARK;
+#if PX_OWN_FX   /* (protocol 9: its tempo, the tail after the preset: BPM x 10; none, or an older editor's, 0xFF) */
+                if (n >= 2u + ED_P_SIZE + 2u && ed_bpm10_of(a + 2u + ED_P_SIZE))
+                    st_slot[a[0]][ST_TEMPO_AT] = (uint8_t)((ed_bpm10_of(a + 2u + ED_P_SIZE) + 5u) / 10u > 254u ? 254u
+                                                           : (ed_bpm10_of(a + 2u + ED_P_SIZE) + 5u) / 10u);
+#endif
+            }
         } else memset(st_slot[a[0]], 0xFF, ST_SLOT);
         if (!rc && (a[1] & 2u)) rc = st_commit() ? 2 : 0;
         st_gen++;
@@ -367,7 +534,6 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
     case ED_SAVE:
         if (n < 1u || a[0] >= ST_NSLOT) return;
 #if PX_OWN_FX
-        if (a[0] != cur_preset) (void)px_midi_pl_copy(cur_preset, a[0]);   /* (test build 46: its learned controls go with it) */
         sc_fold(); px_sc_tab[a[0]] = px_sc;            /* (test build 49: and its scenes) */
         px_si_put(a[0], px_si);                        /* (test build 53: and their INPUT steps) */
 #endif
@@ -428,23 +594,35 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
     }
 #endif
     case ED_IR_LIST: {                                 /* v38: the cabinet IR slots */
+#if PX_OWN_FX   /* (ettorebox beta 56: no IR in this image: none) */
+        ed_b(0u);
+#else
         char nm[12];
         ed_b(PX_IR_N);
         for (k = 0; k < PX_IR_N; k++) { rc = px_ir_name((int)k, nm); ed_b(rc ? 1u : 0u); ed_str(nm, 11); }
+#endif
         break;
     }
     case ED_IR_WRITE:                                  /* piece (2 bytes, 7 bits each), then 128 packed bytes */
         if (n < 2u) return;
+#if PX_OWN_FX
+        ed_b(a[0]); ed_b(a[1]); ed_b(1u);              /* (beta 56: no IR in this image) */
+#else
         i = a[0] | (uint32_t)a[1] << 7;
         rc = ir_write_piece(i, a + 2, n - 2u);
         ed_b(a[0]); ed_b(a[1]); ed_b((uint32_t)rc);
+#endif
         break;
     case ED_IR_COMMIT:
     case ED_IR_ERASE:
         if (n < 1u) return;
+#if PX_OWN_FX
+        ed_b(a[0]); ed_b(1u);
+#else
         rc = cmd == ED_IR_COMMIT ? ir_commit(a[0]) : ir_erase(a[0]);
         ir_changed(a[0]);                              /* a sound playing that slot reloads it */
         ed_b(a[0]); ed_b((uint32_t)rc);
+#endif
         break;
     case ED_USB_AUDIO:                                 /* v42: the USB AUDIO setting (no argument: read), its streams */
 #if OP_UAUDIO
@@ -481,17 +659,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
             if (!rc && n > want + 2u && ed_more_bad(a[want + 1u], a[want + 2u])) rc = 1;   /* (protocol 6) */
             if (!rc && n >= want + 3u + PX_EQ_N)       /* (ettorebox beta 53, protocol 8: then SETTINGS' EQ, each from 0) */
                 for (k = 0; k < PX_EQ_N; k++) if ((int)a[want + 3u + k] > PX_EQ_MAX[k] - px_eq_min(k)) rc = 1;
-            for (k = 0; !rc && k < PXM_MAP_N; k++) {
-                const uint8_t *e = a + 4u + k * 4u;
-                mq[k].src = e[0] ? e[1] : 0xFFu; mq[k].dst = e[2]; mq[k].mode = e[3];
-                if (!e[0]) mq[k].dst = mq[k].mode = 0xFFu;
-                if (!px_midi_map_valid(&mq[k])) rc = 1;
-            }
-            for (k = 0; !rc && k < PXM_MAP_N; k++)     /* one controller number, one meaning */
-                for (i = k + 1u; !rc && i < PXM_MAP_N; i++)
-                    if (mq[k].src != 0xFFu && mq[k].src == mq[i].src) rc = 1;
+            (void)mq;                                  /* (ettorebox beta 56: nothing is learned any more: the entries are read
+                                                        * past and the reply has none; the scenes' switches instead) */
             if (!rc) {
-                memcpy(mid_map, mq, sizeof mid_map);
                 mid_cfg.each = a[1] ? 1u : 0u;
                 px_in_db = (int8_t)((int)a[2] + PX_IN_DB_MIN);
                 a_in_gain_apply();                     /* (heard at once) */
@@ -522,11 +692,7 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         ed_b((uint32_t)rc); ed_b(mid_cfg.each); ed_b((uint32_t)(px_in_db - PX_IN_DB_MIN));
         ed_b(px_tails | (uint32_t)px_bt_pwr << 1 | (uint32_t)px_out_mode << 3);
         ed_b(PXM_MAP_N);
-        for (k = 0; k < PXM_MAP_N; k++) {
-            const px_map_t *e = &mid_map[k];
-            const int on = e->src != 0xFFu;
-            ed_b(on ? 1u : 0u); ed_b(on ? e->src : 0u); ed_b(on ? e->dst : 0u); ed_b(on ? e->mode : 0u);
-        }
+        for (k = 0; k < PXM_MAP_N * 4u; k++) ed_b(0u);   /* (beta 56: 8 empty entries) */
 #if OP_UAUDIO
         ed_b(px_ua_route);                             /* (test build 43: after the entries, where builds 39 to 42 ended) */
 #else
@@ -539,24 +705,12 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
     }
     case ED_PL: {                                      /* protocol 6: a preset's own controls (px_midi.h mid_pl): slot (read);
                                                         * slot, 1, src, dst, mode, lo, hi, clo, chi (learn one, in place of the
-                                                        * preset's for the same control or the same row); slot, 2, src (forget) */
-        const uint32_t s = n ? a[0] : PXM_PL_SLOTS;
+                                                        * preset's for the same control or the same row); slot, 2, src (forget;
+                                                        * beta 55: then 1 its HOLD only, 0 its other only) */
+        const uint32_t s = n ? a[0] : PXM_PL_SLOTS;   /* (ettorebox beta 56: none learned any more: a learn or a forget is
+                                                        * refused, 1; the list is empty) */
         if (s >= PXM_PL_SLOTS) return;
-        rc = 0;
-        if (n >= 9u && a[1] == 1u) {
-            const px_pl_t e = { (uint8_t)s, a[2], a[3], a[4], a[5], a[6], a[7], a[8] };
-            const uint32_t d = e.dst, o = d >= PXM_CC_TOGGLE0 && d < PXM_CC_ON0 ? d + PX_NBLK      /* (a block's ON: its flip */
-                                     : d >= PXM_CC_ON0 && d < PXM_CC_ON0 + PX_NBLK ? d - PX_NBLK : d;   /* and its on/off number) */
-            if (!px_midi_pl_valid(&e)) rc = 1;
-            else if (px_midi_pl_put(s, e.src, d, e.mode, o, e.lo, e.hi) < 0) rc = 3;
-            else for (k = 0; k < PXM_PL_N; k++) if (mid_pl[k].slot == s && mid_pl[k].src == e.src) { mid_pl[k].clo = e.clo; mid_pl[k].chi = e.chi; }
-        } else if (n >= 3u && a[1] == 2u) {
-            for (k = 0; k < PXM_PL_N; k++) if (mid_pl[k].slot == s && mid_pl[k].src == a[2]) memset(&mid_pl[k], 0xFF, sizeof mid_pl[k]);
-        } else if (n >= 2u) rc = 1;
-        if (n >= 2u && !rc) { if (st_commit()) rc = 2; st_gen++; }   /* (as a save: an unsaved sound stays as it is) */
-        ed_b((uint32_t)rc); ed_b(s); ed_b(px_midi_pl_count(PXM_PL_SLOTS)); ed_b(PXM_PL_N); ed_b(px_midi_pl_count(s));
-        for (k = 0; k < PXM_PL_N; k++)
-            if (mid_pl[k].slot == s) { const uint8_t *b = &mid_pl[k].src; for (i = 0; i < 7u; i++) ed_b(b[i]); }
+        ed_b(n >= 2u ? 1u : 0u); ed_b(s); ed_b(0u); ed_b(PXM_PL_N); ed_b(0u);
         break;
     }
     case ED_SCENE:                                     /* protocol 6: the playing preset's scenes (px_midi.h px_sc): nothing
@@ -575,23 +729,93 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                 const uint32_t tn = (px_sc.set >> sn & 1u) ? px_sc.mask[sn] & ~PX_SC_BLOCKS : 0u;   /* (53: its tone kept) */
                 px_sc.mask[sn] = (uint16_t)(tn | a[2] | (uint32_t)a[3] << 7); px_sc.set |= (uint8_t)(1u << sn);
                 if (sn == px_sc.cur) for (k = 0; k < PX_NBLK; k++) PRESET.on[k] = (uint8_t)(px_sc.mask[sn] >> k & 1u);
-            } else if (a[0] == 3u) px_sc.set &= (uint8_t)~(1u << sn);
+            } else if (a[0] == 3u) {
+                px_sc.set &= (uint8_t)~(1u << sn);
+                px_sr.flags &= (uint8_t)~(0x11u << sn);    /* (protocol 10: its sound and its switches too) */
+            }
             else if ((a[0] == 5u && n >= 3u && a[2] <= PX_INZ_N) || (a[0] == 6u && n >= 3u && a[2] < 8u)) {   /* (test build 53) */
                 if (!(px_sc.set >> sn & 1u)) { px_sc.mask[sn] = (uint16_t)sc_now(); px_sc.set |= (uint8_t)(1u << sn); }
                 if (a[0] == 5u) px_sc.mask[sn] = (uint16_t)((px_sc.mask[sn] & PX_SC_BLOCKS) | (uint32_t)a[2] << PX_SC_TONE_SH);
                 else px_si = (uint16_t)px_si_with(px_si, sn, a[2]);
             }
-            else if (a[0] == 4u && n >= 2u + PX_SCN_LEN && ed_scn_ok(a + 2)) memcpy(px_scn[sn], a + 2, PX_SCN_LEN);   /* (a change
+            else if (a[0] == 4u && n >= 2u + PX_SCN_HEAD && ed_scn_ok(a + 2, ed_scn_n(n))) {
+                memset(px_scn[sn], 0, PX_SCN_LEN); memcpy(px_scn[sn], a + 2, ed_scn_n(n));
+            }   /* (a change
                                                                                                      * until SAVE: ui_dirty) */
+            else if (a[0] == 7u && n >= 2u + PX_SNAP_LEN && ed_snap_ok(a + 2)) ed_snap_set(sn, a + 2);   /* (protocol 10) */
+            else if (a[0] == 8u && n >= 2u + PX_SR_SW && ed_sw_ok(a + 2)) ed_sw_set(sn, a + 2);
             else rc = 1;
         }
         ed_b((uint32_t)rc); ed_sc(&px_sc); ed_sc(&px_sc_tab[cur_preset < 52u ? cur_preset : 0u]);
-        ed_scn(px_scn); ed_scn(px_scn_saved);          /* (test build 50: the names as they play and as saved, after what 49 sent,
+        ed_scn(px_scn, 0, PX_SCN_HEAD); ed_scn(px_scn_saved, 0, PX_SCN_HEAD);   /* (test build 50: the names as they play and as
+                                                        * saved, their first 3 letters, after what 49 sent,
                                                         * so its editor reads on) */
         for (k = 0; k < PX_SC_N; k++) ed_b(px_sc_tone(px_sc.mask[k]));   /* (test build 53: the tones, as they play and as saved) */
         for (k = 0; k < PX_SC_N; k++) ed_b(px_sc_tone(px_sc_tab[cur_preset < 52u ? cur_preset : 0u].mask[k]));
         for (k = 0; k < PX_SC_N; k++) ed_b(px_si_step(px_si, k));   /* (the INPUT steps, as they play and as saved) */
         for (k = 0; k < PX_SC_N; k++) ed_b(px_si_step(px_si_get(cur_preset), k));
+        ed_b(px_sr.flags);                             /* (protocol 10: which scenes have a sound and switches of their own, */
+        for (k = 0; k < PX_SC_N; k++) { uint8_t q[PX_SNAP_LEN]; if (k == px_sc.cur) px_snap_of(&PRESET, q); else memcpy(q, &px_sr.snap[k][0][0], PX_SNAP_LEN);
+                                        for (i = 0; i < PX_SNAP_LEN; i++) ed_b(q[i] == 0xFFu ? 127u : q[i]); }   /* then each scene's
+                                                        * sound, the one playing as it is now (127: none kept), then its switches */
+        for (k = 0; k < PX_SC_N; k++) for (i = 0; i < PX_SR_SW; i++) ed_b(ed_sw_byte(px_sr.sw[k], i));
+        ed_scn(px_scn, PX_SCN_HEAD, PX_SCN_LEN); ed_scn(px_scn_saved, PX_SCN_HEAD, PX_SCN_LEN);   /* (protocol 11: letters 4 to 8) */
+        break;
+#endif
+#if PX_OWN_FX
+    case ED_TEMPO:                                     /* protocol 9: the tempo (px_midi.h pxt): nothing, the one playing; BPM x 10
+                                                        * (2 bytes, 30.0 .. 300.0), and bit 0 of a third: the downbeat now (the
+                                                        * editor's TAP), set it. Reply: 0 or 1 (out of range), the tempo playing,
+                                                        * the preset's own as its slot has it (0 none: SAVE keeps the one playing) */
+        rc = 0;
+        if (n >= 2u) {
+            const uint32_t v = ed_bpm10_of(a);
+            if (v) pxt_set(600000.0f / (float)v, n >= 3u && (a[2] & 1u), ul.now); else rc = 1;
+        }
+        ed_b((uint32_t)rc); ed_bpm10(ed_bpm10_now()); ed_bpm10(st_tempo(cur_preset) * 10u);
+        break;
+    case ED_GLOBALS:                                   /* protocol 10 (ettorebox beta 56): SETTINGS' controller and boost, the
+                                                        * starting points, every preset's boost (px_midi.h px_g6), the boost on.
+                                                        * Nothing (read), or the whole of it (ED_G6_LEN + 1 bytes, as the reply's):
+                                                        * set, and written to the flash. One byte: the boost on or off alone,
+                                                        * nothing written (the LIVE page's BOOST, as CC 69) */
+        rc = 0;
+        if (n >= ED_G6_LEN + 1u) {
+            px_g6_t g;
+            uint32_t i;
+            for (i = 0; i < 4u; i++)                   /* (protocol 12: the long presses after the boost's byte; an editor before
+                                                        * it sends none, and they stay) */
+                g.lng[i] = n >= ED_G6_LEN + 5u ? (a[ED_G6_LEN + 1u + i] == 127u ? 0xFFu : a[ED_G6_LEN + 1u + i]) : px_g6.lng[i];
+            if (!ed_g6_take(a, &g)) rc = 1;
+            else {
+                px_g6 = g; px_boost = (uint8_t)(a[ED_G6_LEN] & 1u);
+                rc = st_commit() ? 2 : 0;
+            }
+        } else if (n == 1u) px_boost = (uint8_t)(a[0] & 1u);
+        else if (n) rc = 1;
+        ed_b((uint32_t)rc); ed_g6_put(&px_g6); ed_b(px_boost);
+        for (uint32_t i = 0; i < 4u; i++) ed_b(px_g6.lng[i]);   /* (protocol 12) */
+        break;
+    case ED_PATH:                                      /* protocol 10 (ettorebox beta 56): the playing preset's parallel section,
+                                                        * path B (px_midi.h px_path_*): nothing (read), or split, merge, path B's
+                                                        * blocks (2 bytes: bits 0-6, 7-11), path A's level, path B's level. A
+                                                        * change until SAVE; the split 127: none */
+        rc = 0;
+        if (n >= 6u) {
+            const uint32_t sp = a[0], mg = a[1], bm = (a[2] | (uint32_t)a[3] << 7) & ~(1u << PX_B_AMP);
+            if (sp == 127u) px_path_clear();
+            else if (sp >= PX_NBLK || mg <= sp || mg > PX_NBLK || sp / 6u != (mg - 1u) / 6u || bm >= 1u << PX_NBLK ||
+                     a[4] > PX_PL_MAX || a[5] > PX_PL_MAX) rc = 1;
+            else {
+                px_sr.path[0] = (uint8_t)sp; px_sr.path[1] = (uint8_t)mg; px_sr.path[2] = (uint8_t)bm; px_sr.path[3] = (uint8_t)(bm >> 8);
+                px_sr.path[4] = a[4]; px_sr.path[5] = a[5];
+            }
+        } else if (n) rc = 1;
+        {
+            const uint32_t bm = px_path_bm();
+            ed_b((uint32_t)rc); ed_b(px_path_on() ? px_sr.path[0] : 127u); ed_b(px_path_on() ? px_sr.path[1] : 127u);
+            ed_b(bm & 0x7Fu); ed_b(bm >> 7); ed_b(px_path_lvl(0)); ed_b(px_path_lvl(1));
+        }
         break;
 #endif
 #ifdef ED_DIAG_LINES

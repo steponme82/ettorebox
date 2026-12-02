@@ -47,7 +47,8 @@ enum { PX_B_GATE, PX_B_COMP, PX_B_PITCH, PX_B_SFX, PX_B_DRIVE, PX_B_AMP, PX_B_CA
 
 enum { PX_CMP_SQUASH, PX_CMP_STUDIO, PX_CMP_OPTO, PX_CMP_SWELL, PX_CMP_COUNT };
 #if PX_OWN_FX
-enum { PX_PIT_OCTAVER, PX_PIT_POLYOCT, PX_PIT_WHAMMY, PX_PIT_HARMONY, PX_PIT_DETUNE, PX_PIT_LOWOCT, PX_PIT_COUNT };
+enum { PX_PIT_OCTAVER, PX_PIT_POLYOCT, PX_PIT_WHAMMY, PX_PIT_HARMONY, PX_PIT_DETUNE, PX_PIT_LOWOCT, PX_PIT_12STR,
+       PX_PIT_SHARM, PX_PIT_COUNT };   /* (ettorebox beta 59: 12-STRING, moved here from SYN; SMART HARM) */
 #else
 enum { PX_PIT_OCTAVER, PX_PIT_POLYOCT, PX_PIT_WHAMMY, PX_PIT_HARMONY, PX_PIT_DETUNE, PX_PIT_COUNT };
 #endif
@@ -68,6 +69,13 @@ enum { PX_AMP_TWIN, PX_AMP_AC15, PX_AMP_JCM900, PX_AMP_JCM2000, PX_AMP_MARK4, PX
  * slots the web editor fills with A2 captures (.nam files, e.g. from TONE3000). */
 #define PX_AMP_NAM    PX_AMP_COUNT
 #define PX_AMP_NTYPES (PX_AMP_COUNT + 1)
+/* ettorebox beta 57: the 8 fitted amps (TWIN .. 5150) left out of the Bluetooth image (firmware/build.sh: PX_AMP_FIT 0). The
+ * AMP there is NAM alone: types 0 to 7 stay numbers a preset may hold (NAM stays type 8, so a preset goes back to beta 56 as
+ * it is), named "" (hidden: the pedal's lists and the editor skip them), and a preset that has one is made a NAM amp when it
+ * is loaded (px_amp_fix, through px_usb_fix). Elsewhere (the release, the host tests) they are there as always */
+#ifndef PX_AMP_FIT
+#define PX_AMP_FIT 1
+#endif
 #define PX_NAM_NFACT  12
 #define PX_NAM_NUSER  16
 #define PX_NAM_N      (PX_NAM_NFACT + PX_NAM_NUSER)
@@ -80,14 +88,22 @@ enum { PX_CAB_112JN, PX_CAB_212BLUE, PX_CAB_412GB, PX_CAB_412T75, PX_CAB_412V30,
 #define PX_IR_LEN 1024
 #if PX_OWN_FX
 enum { PX_SYN_ORGAN, PX_SYN_CHURCH, PX_SYN_STRINGS, PX_SYN_CHOIR, PX_SYN_MONO, PX_SYN_PWM, PX_SYN_BASS,
-       PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_PAD, PX_SYN_FLUTE, PX_SYN_COUNT };   /* (test build 44: FLUTE) */
+       PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_PAD, PX_SYN_FLUTE, PX_SYN_RHODES, PX_SYN_ACOU,
+       PX_SYN_FDBK, PX_SYN_COUNT };   /* (test build 44: FLUTE; ettorebox beta 58: RHODES; beta 59: ACOU, the acoustic bodies,
+                          * named ACOUSTIC: the one before it, from a magnetic pickup, is OLD ACOUSTIC, left out of the lists;
+                          * FDBK, FEEDBACKER) */
 #else
 enum { PX_SYN_ORGAN, PX_SYN_CHURCH, PX_SYN_STRINGS, PX_SYN_CHOIR, PX_SYN_MONO, PX_SYN_PWM, PX_SYN_BASS,
        PX_SYN_12STR, PX_SYN_ACOUSTIC, PX_SYN_SITAR, PX_SYN_BARI, PX_SYN_COUNT };
 #endif
 enum { PX_EQ_5BAND, PX_EQ_GEQ, PX_EQ_PARAM, PX_EQ_COUNT };
+#if PX_OWN_FX   /* (ettorebox beta 59: 80S RACK, last) */
+enum { PX_MOD_CHORUS, PX_MOD_DIMENSION, PX_MOD_FLANGER, PX_MOD_PHASE90, PX_MOD_STONE, PX_MOD_UNIVIBE,
+       PX_MOD_OPTOTREM, PX_MOD_BIASTREM, PX_MOD_HARMTREM, PX_MOD_ROTARY, PX_MOD_VIBRATO, PX_MOD_RACK, PX_MOD_COUNT };
+#else
 enum { PX_MOD_CHORUS, PX_MOD_DIMENSION, PX_MOD_FLANGER, PX_MOD_PHASE90, PX_MOD_STONE, PX_MOD_UNIVIBE,
        PX_MOD_OPTOTREM, PX_MOD_BIASTREM, PX_MOD_HARMTREM, PX_MOD_ROTARY, PX_MOD_VIBRATO, PX_MOD_COUNT };
+#endif
 enum { PX_DLY_DIGITAL, PX_DLY_ANALOG, PX_DLY_MEMORY, PX_DLY_TAPE, PX_DLY_SPACE, PX_DLY_REVERSE, PX_DLY_LOFI,
        PX_DLY_DUAL, PX_DLY_COUNT };
 enum { PX_REV_ROOM, PX_REV_HALL, PX_REV_CATHEDRAL, PX_REV_PLATE, PX_REV_SPRING, PX_REV_SHIMMER, PX_REV_GATED,
@@ -110,6 +126,16 @@ const char *px_block_label(int blk);
 const char *px_block_name(int blk);
 int         px_ntypes(int blk);
 const char *px_type_name(int blk, int type);
+#if PX_OWN_FX
+int         px_type_listed(int blk, int type);  /* (ettorebox beta 59: 1 = the block's lists offer it; a hidden one still plays) */
+#define PX_AC_GUITARS 9                         /* (beta 59: SYN ACOUSTIC's GUITAR, a list on the pedal: its place from the */
+int         px_ac_guitar(int v);                /*  setting, a place's setting, its full name; the setting's text is 7 letters) */
+int         px_ac_knob(int i);
+const char *px_ac_name(int i);
+int         px_hm_key(void);                    /* (beta 59: SMART HARM's key heard on AUTO, -1 none yet, else 0..11 C..B, */
+void        px_hm_key_text(char *buf);          /*  + 12 a minor one; as "A MIN", "C# MAJ", "-"; 1 if KEY's setting v is */
+int         px_hm_auto(int v);                  /*  AUTO) */
+#endif
 int         px_nparams(int blk, int type);
 const char *px_param_name(int blk, int type, int k);
 /* text for a knob value when a bare 0..100 says little ("+5TH", "440" ms...); returns 0 = show the number */
@@ -162,6 +188,48 @@ int         px_ir_name(int slot, char *buf12);          /* 1 = the slot holds an
 typedef struct { float b0, b1, b2, a1, a2, z1, z2; } px_bq;
 typedef struct { float b0, b1, a1, z; } px_op;      /* first-order section (RC) */
 typedef struct { float x[6], y[6]; } px_hb;           /* v38: a half-band filter's all-pass sections (x2 up or down) */
+#if PX_OWN_FX
+/* ettorebox beta 58: RHODES (SYN), an electric piano played by the guitar's chords (engine/px_dsp.c syn_rhodes). What it hears
+ * lies over the SYN block's shifter buffer (syn_buf), its voices over the ensemble buffer (syn_cb): one SYN model at a time */
+#define PX_RH_NB   65                                  /* the semitone bands, C2 to E7 (MIDI 36 to 100) */
+#define PX_RH_LO   36
+#define PX_RH_NV   8                                   /* the voices */
+#define PX_RH_HIST 8                                   /* the bands' last blocks, for the rise since just before a pick */
+#define PX_RH_DEC  4                                   /* the bands run at a quarter of the rate (11 kHz: to 2.6 kHz) */
+typedef struct {
+    float c0[PX_RH_NB], c1[PX_RH_NB], c2[PX_RH_NB];    /* each band's band-pass (b0, a1, a2), twice in a row */
+    float s[PX_RH_NB][4];
+    float acc[PX_RH_NB], e[PX_RH_NB], pk[PX_RH_NB], before[PX_RH_NB];
+    float hist[PX_RH_HIST][PX_RH_NB];                  /* (log2 of the energies) */
+    float D[PX_RH_NB], D0[PX_RH_NB], q[PX_RH_NB];      /* (rh_look's work: here, not on the second core's 2.8 KB stack) */
+    px_bq aa;                                          /* the low-pass before the bands' quarter rate */
+    float ref, kref, flm, fx0, fx1, fx2, trem, tinc, lp, lpk, td0, bark, nl, bell, tdep;
+    float katt, k1, ki1, ki2, kt, krel;                /* (the voices' shared decays, per sample) */
+    int16_t sb[PX_RH_NB];                              /* the block each band's note was struck in */
+    int8_t vo[PX_RH_NB];                               /* the voice that plays each band's note, -1 none */
+    int8_t got1[6], ng1;                               /* the notes the first look struck (the second adds to them) */
+    int n4, nb, blk, pick, look, look2, strikes;
+} px_rh_t;
+typedef struct {
+    float inc, ph, pt, tinc, att, d1, d2, k2, i1, i2, tamp, rel, va, vb, vc, g;
+    int8_t m, on, live;
+} px_rh_voice_t;
+/* ettorebox beta 59: ACOUSTIC (SYN), the body of an acoustic guitar for a piezo (engine/px_dsp.c ac_run): a 512-tap image
+ * (engine/px_acoustic.h) by uniform partitioned convolution, as v38's USER IR. Its spectra lie over the shifter buffer
+ * (syn_buf, exactly), its blocks and the rest over the ensemble buffer (syn_cb): one SYN model at a time */
+#define PX_AC_P 8                                      /* 512 taps: 8 partitions of 64 */
+typedef struct { float H[PX_AC_P][128], X[PX_AC_P][128]; } px_ac_t;   /* the image's spectra; the last 8 input blocks' */
+typedef struct {
+    float in[128], Y[128];                             /* the last two input blocks; the sum of the products */
+    float gd, gw, e1, ref, ka, kr, kref, ms, pk, kms, kpr;   /* MIX (the piezo's gain, the body's); NYLON's soft pick (the top's
+                                                         level, its mean); FLAMENCO's notes */
+    float rx1, rx2, ry[5][2], rc[5][2], rg[5];         /* RESO's cone: its five modes (state, 2 r cos w and r^2, gain) */
+    int pos, cur;                                      /* the ring's newest block; the image loaded (piezo x 16 + guitar) */
+    uint8_t soft, shorter, reso, spare;
+    float tw[64], tc[33], ts[33];                      /* the FFT's tables (px_dsp.c fft_init: here, not in the main RAM) */
+    uint8_t rev[64];
+} px_ac2_t;
+#endif
 
 #define PX_PS_N 2048                   /* pitch shifter buffer (46 ms) */
 #if PX_OWN_FX
@@ -173,7 +241,8 @@ typedef struct { float x[6], y[6]; } px_hb;           /* v38: a half-band filter
 #endif
 #endif
 #define PX_SYN_CB 1024                 /* SYN: ensemble / doubler / body reflections (23 ms) */
-/* PX_DLY_SHORT (test build 24, the Bluetooth audio image: firmware/build.sh): the longest delay 780 ms, as M-VAVE's V21 cut its
+/* PX_DLY_SHORT (test build 24, the Bluetooth audio image: firmware/build.sh): the longest delay 780 ms (1 s since ettorebox beta 56, in
+ * the user IR's memory), as M-VAVE's V21 cut its
  * delays (Analog 1000 -> 781 ms, dTape 790...), the ring 18,176 ticks (36 KB) instead of 45,056 (88 KB): 53,760 bytes of the
  * pool for the radio's RAM (BLE MIDI, the music's buffers). Both sides of tests/ownfx_equiv.sh build with it, and rc_delay cuts
  * TIME at PX_DLY_MAX_TICKS on both, so PX_OWN_FX stays bit for bit with it too */
@@ -181,9 +250,9 @@ typedef struct { float x[6], y[6]; } px_hb;           /* v38: a half-band filter
 #define PX_DLY_SHORT 0
 #endif
 #if PX_DLY_SHORT
-#define PX_DLY_RING 18176
-#define PX_DLY_MAX_TICKS 17199                         /* 780 ms at 22.05 kHz (TAPE's wow and flutter read up to 364 further) */
-#define PX_DLY_REV_MAX_TICKS 8600                      /* REVERSE: 390 ms. It reads a window as long as TIME back from where the head
+#define PX_DLY_RING 23040                              /* (ettorebox beta 56: 1 s, the ring grown into the IR's room) */
+#define PX_DLY_MAX_TICKS 22050                         /* 1000 ms at 22.05 kHz (TAPE's wow and flutter read up to 364 further) */
+#define PX_DLY_REV_MAX_TICKS 11025                     /* REVERSE: 500 ms. It reads a window as long as TIME back from where the head
                                                    * was while the head writes the next one: 2 x TIME must fit the ring (17,720) */
 #else
 #define PX_DLY_RING 45056                              /* v40: 2.04 s of delay at half rate (22.05 kHz, 16-bit: 88 KB), as the stock */
@@ -203,6 +272,9 @@ typedef struct {                       /* cabinet detail: its taps, breakup reso
 } px_cabd;
 #define PX_GL_MAX 64                   /* v38: the most settings that glide (px_dsp.c: GL_F) */
 
+#if PX_OWN_FX
+typedef struct { uint8_t sp, mg; uint16_t bm; float ga, gb; } px_path_t;
+#endif
 typedef struct {
     float sr;
     px_preset_t cur;
@@ -232,9 +304,11 @@ typedef struct {
     uint8_t ord[PX_NBLK];
     /* synth / instrument block (v29) */
 #if PX_OWN_FX
-    union { float syn_buf[PX_PS_N]; int16_t syn_pad[2 * PX_PS_N]; };   /* shifter source (organ, strings...); */
+    union { float syn_buf[PX_PS_N]; int16_t syn_pad[2 * PX_PS_N]; px_rh_t syn_rh; px_ac_t syn_ac; };   /* shifter source (organ,
+                                                         * strings...); RHODES; ACOUSTIC's spectra (beta 59) */
     int syn_w;                                        /* sitar: string combs; PAD: two of its three slices */
-    union { float syn_cb[PX_SYN_CB]; int16_t syn_pad2[2 * PX_SYN_CB]; };   /* PAD: its third slice */
+    union { float syn_cb[PX_SYN_CB]; int16_t syn_pad2[2 * PX_SYN_CB]; px_rh_voice_t syn_rhv[PX_RH_NV]; px_ac2_t syn_ac2; };   /* PAD:
+                                                         * its third slice; RHODES; ACOUSTIC's blocks */
     int syn_cw;
 #else
     float syn_buf[PX_PS_N]; int syn_w;                 /* shifter source (organ, strings...); sitar: string combs */
@@ -274,6 +348,10 @@ typedef struct {
     /* fine structure (v27: same response as v25's 128-tap FIR, ~4x cheaper): sparse taps + breakup resonators */
     float cab_rb[64], cab_ms[PX_CABM][2];
     px_cabd cd; int cab_rw, cab_firon;
+#if PX_OWN_FX
+    float usb_sg, usb_rg, usb_mx;                      /* ettorebox beta 56: the USB block's send, return and mix (rc_usb) */
+    px_path_t path; float pga, pgb;                    /* ettorebox beta 56: the parallel section playing, the merge's gains now */
+#endif
     int   ir_slot;                                     /* v38: the IR loaded (-1: none; its spectra: px_dsp.c) */
     px_bq ir_lo, ir_hi;                                /* its LOW CUT and HIGH CUT */
     /* eq */
@@ -387,6 +465,19 @@ int  px_engine_change(const px_engine *e, const px_preset_t *p);
 void px_engine_knobs(px_engine *e, const px_preset_t *p);
 void px_engine_prepare(const px_engine *e, const px_preset_t *p);
 #if PX_OWN_FX
+/* ettorebox beta 55: tempo sync (px_dsp.c, docs/MANUAL.md "Tempo"). TIME (every delay) and RATE (CE CHORUS, FLANGER, PHASE 90,
+ * SMALL STONE, UNI-VIBE, the three tremolos, VIBRATO, LFO WAH, SLICER's step) go on past 100 into note values: 101 = 1/16,
+ * 1/8T, 1/8, 1/4T, 1/8., 1/4, 1/4., 1/2, 1 BAR, 2 BARS, 111 = 4 BARS, against one beat of the tempo */
+#define PX_NV_N 11
+#define PX_NV_DLY 8                    /* TIME: 1/16 .. 1/2 */
+#define PX_NV_SLICE 6                  /* SLICER's step: 1/16 .. 1/4 */
+int  px_sync_top(int blk, int type, int k);   /* the setting's top: 100, or 100 + the note values it takes */
+int  px_sync_uses(const px_preset_t *p);      /* 1: the preset has a note value its model plays */
+/* the tempo: one beat (a quarter note) in ms, 200..2000; ago_ms >= 0: the beat's downbeat was ago_ms back (a tap, MIDI Start),
+ * else the bar goes on where it was. Between two blocks, as px_engine_knobs (firmware/px_audio.h a_commit) */
+void px_tempo(px_engine *e, float beat_ms, float ago_ms);
+void px_tempo_block(px_engine *e, int n);     /* every block before it runs: a synced LFO pulled into phase with the beat */
+float px_tempo_ms(void);                       /* the beat the engine plays (the tests) */
 void px_pad_press(px_engine *e);   /* PAD: catch the chord being played (the left footswitch, MIDI CC 64: firmware/ui.h) */
 void px_pad_stop(px_engine *e);    /* PAD: fade it out over RELEASE (the left footswitch held 0.7 s) */
 /* test build 25: the expression pedal (MIDI CC 117: firmware/px_midi_io.h), 0..127; -1 forgets it (the engine then plays as
@@ -402,6 +493,10 @@ void px_exp_dual(int b);
  * guitar's own volume knob), 1 before the first DELAY or REVERB (else the chain's end): the tone kept. The tails ring on in
  * both */
 void px_exp_place(int at);
+/* ettorebox beta 55: the WAH's AUTO OFF (its fifth setting): 1 while the playing preset's WAH is switched on with AUTO OFF set.
+ * The pedal is then the WAH's even while the firmware has it resting (firmware/px_audio.h ui_to_px hands it over off): never
+ * the volume, so the heel does not silence the guitar before the wah comes back in */
+void px_exp_auto(int on);
 #endif
 void px_engine_process(px_engine *e, const float *in, float *out, int n);
 enum { PX_PART_ALL, PX_PART_PRE, PX_PART_NAM, PX_PART_POST };   /* v37: px_engine_part's stages (see px_dsp.c) */
@@ -447,6 +542,31 @@ void px_engine_out(px_engine *e, int mode, float *r);
  * with the computer's sound alone (LOW OCTAVE's octave and STEREO's side made before that point go with the guitar) */
 enum { PX_RT_NONE = -1, PX_RT_IN = PX_NBLK, PX_RT_END };
 void px_engine_ret(px_engine *e, int part, const float *x, int at, int cut);
+/* ettorebox beta 56: the CAB's place in the chain is the USB block (block PX_B_CAB, label USB): no cabinet and no IR in this
+ * image any more. Where it sits, the send to the computer taps the chain and the computer's sound comes back:
+ *   USB LOOP    the send, and the return mixed in: MIX 0 the guitar alone, 100 the computer's sound alone (an insert)
+ *   USB SEND    the send only
+ *   USB RETURN  the computer's sound added
+ * Its settings: SEND and RETURN levels (80 = 0 dB, half a dB a step, 0 off), MIX in %. With no sound from the computer (USB
+ * AUDIO off, nothing playing) the guitar goes on as it is. px_engine_snd(e, part, x), before each px_engine_part as
+ * px_engine_ret: x[0..n) takes the send where the block runs in that part, at the recording's scale (16 bits, the input's
+ * full scale, the output's soft knee; 0: none); the return is px_engine_ret's x, given
+ * with at PX_RT_NONE while the block takes it. A preset from before 56 has a cabinet there (its fifth setting is not
+ * PX_USB_MARK): px_usb_fix turns it into the block, off */
+enum { PX_USB_LOOP, PX_USB_SEND, PX_USB_RET, PX_USB_COUNT };
+/* ettorebox beta 56: one parallel section, as Helix's path B (firmware/ui.h draws and sets it). In the preset's order, from
+ * column sp to column mg - 1, the blocks in bm (a bit a block; never the AMP) run on path B, the others in those columns on
+ * path A: at the split both paths start from the same sound, at the merge they add, path A times ga and path B times gb (a
+ * change glides over a block). sp 0xFF: none. px_engine_path gives the one wanted: px_engine_change then says FULL when sp,
+ * mg or bm differ from the one playing (the chain's shape, as an order), KNOBS for the gains; px_engine_set and
+ * px_engine_knobs take it. A section across a NAM amp on two cores carries path B from PRE to POST (px_pb_q) */
+void px_engine_path(const px_path_t *pt);
+#define PX_USB_MARK 1u
+void px_usb_fix(px_preset_t *p);
+#if !PX_AMP_FIT
+void px_amp_fix(uint8_t *type, uint8_t *q);                       /* (a fitted amp: a NAM one on the player's first profile, its knobs kept) */
+#endif
+void px_engine_snd(px_engine *e, int part, int16_t *x);
 #endif
 void px_wet_swap(px_engine *e);
 int  px_wet_run(px_engine *e, uint32_t deadline, volatile const uint8_t *stop);

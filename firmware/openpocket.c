@@ -18,7 +18,7 @@
 #endif
 #define FELUCCA_ID "FM-1_900"
 /* the Bluetooth audio test build (docs/BT-AUDIO-TEST.md): its boot text and its id for the second core's bar (app_main) */
-#define BT_TEST_BUILD 54
+#define BT_TEST_BUILD 61
 #define BT_STR_(x) #x
 #define BT_STR(x) BT_STR_(x)
 #define BT_TEST_BUILD_TEXT BT_STR(BT_TEST_BUILD)
@@ -235,6 +235,13 @@ static void lcd_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t rg
 /* palette (RGB565) matching the simulator: dark background + orange accent */
 enum { UI_BG=0x0841, UI_PANEL=0x18E3, UI_SEL=0xFB00, UI_ACC=0xFD20,
        UI_TXT=0xEF7D, UI_DIM=0x8410, UI_OK=0x4E6B, UI_OFF=0x2124 };
+#if PX_OWN_FX
+/* ettorebox beta 56: the background as a variable, dark red while the boost is on (ui.h ui_render), at a glance */
+#define UI_BG0 0x0841u
+#define UI_BOOST_BG 0x5800u
+static uint16_t ui_bg_now = UI_BG0;
+#define UI_BG ui_bg_now
+#endif
 
 /* write window + pixel stream (CS stays low between pixels) */
 static void lcd_win(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
@@ -292,6 +299,8 @@ static void lcd_text(uint32_t x, uint32_t y, const char *str, uint16_t fg, uint1
 #if PX_OWN_FX   /* test build 51: px_midi.h tells the engine the two-job pedal's block and SETTINGS' VOL PEDAL */
 #define PX_EXP_DUAL(b) px_exp_dual((int)(b))
 #define PX_EXP_PLACE(at) px_exp_place((int)(at))
+static uint32_t pxm_ms(void);                          /* ettorebox beta 55: MIDI's clock (px_midi.h PXM_MS; below px_usb.h) */
+#define PXM_MS() pxm_ms()
 #endif
 #include "px_midi.h"                    /* MIDI map and settings (docs/MIDI.md) */
 static px_preset_t PRESET;
@@ -624,6 +633,13 @@ static uint32_t px_uh_note(void);   /* test build 41: the USB footswitch's note 
 #include "px_lights.h"      /* the button lights follow the blocks (issue #8; px_leds.h drives them) */
 #define PX_LIGHTS_OFF() lights_off()
 #include "px_usb.h"         /* USB-MIDI + update entry (web installer) */
+#if PX_OWN_FX
+#if FELUCCA_USB_HOST
+static uint32_t pxm_ms(void) { return fm1_ms; }       /* (usb.c's: milliseconds since power-on, the USB ring's stamps) */
+#else
+static uint32_t pxm_ms(void) { return ms_now(); }
+#endif
+#endif
 #include "px_store.h"       /* the user's presets in flash */
 #include "px_models.h"      /* v37: the NAM user models in flash */
 #include "px_irs.h"         /* v38: the user cabinet IRs in flash */
@@ -694,11 +710,11 @@ static void ir_changed(uint32_t s)   /* v38: a user IR was written or erased: th
 #if OP_BLE_TEST             /* the log channel (firmware/ble/ble_diag.h): only this image answers DIAG, the normal firmware does not change */
 #define ED_STATS 8u         /* PING also gives the Bluetooth heap's and tasks' lowest free bytes */
 #if OP_BT_AUDIO
-#define ED_DIAG_LINES 12u   /* (the Bluetooth audio image: the HCI conversation, the music's FIFO, the interrupts' times
+#define ED_DIAG_LINES 13u   /* (ettorebox beta 56: the thirteenth, the sound change's gap, snd_line; the Bluetooth audio image: the HCI conversation, the music's FIFO, the interrupts' times
                              * against the audio's, the second core, test build 19 its registers at a fault and its revivals,
                              * bt/bt_a2dp.c; test build 28 the LE links and the editor, test build 33 the central role on a
                              * line of its own, bt/bt_le_midi.c; tools/log.mjs reads them by position) */
-#define ED_OUT_BYTES 2754u  /* (its twelve lines of up to 223 characters: 12 x 225 and the reply's head; px_editor.h's is 1,024;
+#define ED_OUT_BYTES 2979u  /* (beta 56: thirteen lines of up to 223 characters, 13 x 225 and the reply's head; 2,754 for twelve; px_editor.h's is 1,024;
                              * test build 33: 2,529 for eleven) */
 #else
 #define ED_DIAG_LINES 5u
@@ -744,6 +760,26 @@ static void ed_diag_line(uint32_t i, char *out);
 #else
 #define BT_OFF_BY_KEY 0
 #endif
+#if OP_BT_AUDIO
+/* ettorebox beta 56: the sound change's line (tools/log.mjs sndWords): the last full change's gap, from the change to the
+ * sound back, its fades included (ms, "-" while it fades in), the longest since power-on, the engine's set with the audio
+ * held, the last NAM model's loading and how many since power-on */
+static void snd_ms(char *l, uint32_t t)               /* ticks as ms with a tenth */
+{
+    const uint32_t d = t / (FM1_TICKS_PER_US * 100u);
+    b_num(l, d / 10u); b_str(l, "."); b_num(l, d % 10u);
+}
+static void snd_line(char *l)
+{
+    l[0] = 0;
+    b_str(l, "SND GAP ");
+    if (a_swin) b_str(l, "-"); else snd_ms(l, a_sw1 - a_swc);
+    b_str(l, " MAX "); snd_ms(l, a_gapmax);
+    b_str(l, " SET "); snd_ms(l, a_swset);
+    b_str(l, " LOAD "); b_num(l, a_ldms);
+    b_str(l, " N "); b_num(l, a_ldn);
+}
+#endif
 static void ed_diag_line(uint32_t i, char *out)
 {
     if (i == 0u) ble_boot_text(out, ms_now(), op_diag.safe, op_diag.stage, op_pwr.rst, guard.failed);
@@ -759,6 +795,7 @@ static void ed_diag_line(uint32_t i, char *out)
     else if (i == 9u) bt_c1r_line(out);   /* (test build 19) */
     else if (i == 10u) bt_le_line(out);   /* (test build 28: the LE links, the editor; up to 32 the central role too) */
     else if (i == 11u) bt_le_cen_line(out);   /* (test build 33: the central role for the footswitch) */
+    else if (i == 12u) snd_line(out);     /* (ettorebox beta 56: the gap at a sound change) */
 #endif
     else ble_trace_line(out);
 }
@@ -986,7 +1023,9 @@ static void app_main(void)
     px_store_boot();                     /* the saved presets and the settings; start on the last one saved */
     px_usb_start();                      /* USB-MIDI device + update entry (web installer); v42: USB audio when set */
     nm_scan();                           /* v37: the NAM user models (names, levels) */
+#if !PX_OWN_FX
     ir_scan();                           /* v38: the user cabinet IRs (names) */
+#endif
 #if DSP_CPU1
     px_nam_helper(a_hrun, a_hwait);      /* v37: CPU1 can take a part of the NAM network */
 #endif
@@ -1056,6 +1095,8 @@ static void app_main(void)
         a_in_sync(now, &PRESET, px_scene_tone(), px_scene_in_db());   /* test build 53: the input the preset and the scene
                                                                         * ask for, glided */
         a_eq_sync();                     /* ettorebox beta 53: SETTINGS' EQ, designed here, run by the audio (px_audio.h) */
+        a_tp_sync(PXM_MS());             /* ettorebox beta 55: the tempo, to the audio (px_audio.h), on MIDI's clock */
+        px_aw_tick(PXM_MS(), cur_preset, &PRESET);   /* ettorebox beta 55: the WAH's AUTO OFF, still long enough (px_midi.h) */
 #endif
         if (ui_mode != M_TUNER) {        /* DSP load in the status corner: "DSP 42%", "PEAK 150%" (bypassed), "SAFE 42%" */
             static uint32_t t_cpu;
@@ -1186,7 +1227,13 @@ static void app_main(void)
             if (dv >= 2 || (nv == 0u && master_vol != 0u) || (nv == 100u && master_vol != 100u)) master_vol = nv;
         }
 #if !AUDIO_PROBE
+#if PX_OWN_FX
+        audio_poll(now, preset_new | aw_kick);   /* the sound follows the UI (preset, settings, volume), before the screen
+                                                  * redraws; beta 55: a WAH with AUTO OFF comes in at once, not 40 ms late */
+        aw_kick = 0;
+#else
         audio_poll(now, preset_new);     /* the sound follows the UI (preset, settings, volume), before the screen redraws */
+#endif
         preset_new = 0;
         ui_render();                     /* redraws only what changed */
 #endif

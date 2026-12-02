@@ -1738,8 +1738,367 @@ start-up screen says `BETA 54`. The release image is unchanged.
 11. COMP 100 with RANGE at D3: notes above D3 stay without an octave.
 12. A D major triad at the 10th fret with LOWEST: does its octave sound wrong? (the one case that got worse on the computer)
 
+## Test build 55 (ettorebox beta 55): tempo and note values, the WAH's AUTO OFF, a switch held
+
+Beta 54 with three changes: the delay, the modulation, LFO WAH and SLICER can play note values against a tempo; the WAH's
+AUTO OFF (heard only while the pedal moves); and a controller's switch held does a second job (a scene, for example).
+
+- **Note values.** TIME (every delay) goes on past its top into `1/16`, `1/8T`, `1/8`, `1/4T`, `1/8.`, `1/4`, `1/4.`, `1/2`;
+  RATE (CE CHORUS, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, the three tremolos, VIBRATO, LFO WAH) into the same and `1 BAR`,
+  `2 BARS`, `4 BARS`; SLICER's step `1/16` to `1/4`. They are the setting's own values, 101 to 111, so they go wherever the
+  preset goes (scenes, the editor, files). A delay longer than its 780 ms (REVERSE 390) plays half the note, a rate past its
+  model's range twice or half as fast: still on the beat. TIME's 38 values that all play 780 ms are passed by when turning
+  into the notes. Up to 100 every model plays as before, bit for bit (`tests/ownfx_equiv.sh`).
+- **The tempo**, one for the pedal: a tap (CC 116; new, a switch learned on TIME or RATE, `TAP SWITCH` on the guided page,
+  the pedal's footswitches included, in STOMP), MIDI clock (SETTINGS' row renamed CLOCK > TEMPO; Start puts the beat there),
+  a preset's own, the editor (TEMPO, TAP). A tap no longer rewrites a TIME in ms. The footer says `TEMPO 120 BPM`; STOMP's
+  SWITCHES view shows a TAP tile with the tempo.
+- **A preset's own tempo:** SAVE writes it into the slot's last byte (written 0xFF and never read until now) when the preset
+  has a note value; loading the preset brings it back; one without leaves the tempo as it is. A tap is no edit (no EDITED).
+- **On the beat:** the engine counts the beat from the last tap and pulls a synced LFO into phase with it each block, by its
+  speed only (at most twice as fast or stopped for a moment: never a jump, so no click); a tremolo is loudest on the beat;
+  an effect off is put on the beat at once.
+- **Editor protocol 9** (`INFO` "v42 FX9"): `TEMPO` (34), the tempo after `STATE`'s and `SLOT_GET`'s preset and as `PUT`'s and
+  `SLOT_PUT`'s tail, note values in `SET` and in presets; the Sound section's NOTE and TEMPO rows, a Tap tempo learn button.
+- **The WAH's AUTO OFF**, its fifth setting: `OFF`, or `0.1 S` to `10 S`. Switched on with it set, the WAH is heard only while
+  the pedal moves (CC 117, or a pedal learned on its PEDAL, plain or two-job): still for that long, it fades out with the
+  block's own 23 ms fade, and the next move (3 or more of the pedal's value) brings it back at once. The preset keeps the WAH
+  on: no EDITED, SAVE as switched; the engine is handed the WAH off while it rests, and keeps the pedal the wah's (never the
+  volume). Switched off, the pedal is the volume as before. `INFO` says "v42 FX10", so the editor reads the catalogue again.
+- **A switch held** (MIDI.md, "Held"): a learned control's fourth kind, HOLD (mode 3). A momentary switch held 0.6 s acts on
+  its held row once (a scene, a block, the next preset...); let go sooner, its pressed row acts, on the release. Learned on the
+  pedal by holding the switch down more than 0.6 s at PRESS THE SWITCH (`LEARNED: CC 20 HELD`), or set in the editor's table
+  for every preset. The MIDI table says `HOLD`.
+- **One clock for MIDI's times:** the taps, the tempo's beat, AUTO OFF and a held switch all count on the USB ring's
+  milliseconds (usb.c `fm1_ms`). Bluetooth's messages had the main loop's, which wraps every 178.9 s: a tap by USB cable after
+  the first three minutes put the beat in the wrong place.
+- **Room:** the screen's two biggest functions (`ui_render`, `ui_action`) and the Bluetooth status lines are compiled for size,
+  as the pages already were; the MIDI handling too, out of line.
+
+The room it takes: flash 708 bytes free (beta 54: 4,176; with the screen's `ui_render` and `ui_action`, the Bluetooth status
+lines and the MIDI handling compiled for size), RAM code 176 (296), RAM 832 (928); the engine's new state is static (the
+engine's layout is unchanged). The next feature needs something trimmed first. The start-up screen says `BETA 55`. The
+release image is unchanged.
+
+### What to check
+
+1. A preset with DIGITAL delay on: on DLY's page edit TIME and turn it up: from `780 MS` the next detent is `1/16`; turn on
+   to `1/8.`. The row shows `1/8.` and the note's place under it.
+2. On TIME (not editing) hold FX: the learn page. Turn the knob to `TAP SWITCH`, PUSH, press the left footswitch:
+   `LEARNED: FOOT L` after about a second, and TIME's row says `FOOT L`.
+3. Press both footswitches and let go to STOMP: a TAP tile, `FOOT L`, `120 BPM`. Tap the left footswitch in time with a
+   metronome app at 100 BPM: the footer says `TEMPO 100 BPM`, the tile too, and the repeats fall on the dotted eighth
+   (450 ms). The preset is not EDITED.
+4. Tap at 60 BPM with TIME on `1/4`: the repeats come every 500 ms, half the beat (the delay stops at 780 ms).
+5. MOD: OPTO TREMOLO, RATE on `1/8`: it pulses twice a beat, the loudest on your taps. Tap a different tempo: it catches up
+   within a beat or two, smoothly, no click. BIAS TREMOLO the same (it was the one that could click).
+6. FLANGER on `1 BAR`, then `2 BARS`: one sweep a bar. SFX's SLICER on `1/16`: the pattern is a bar long, in time.
+7. SAVE the preset. Load another, tap a different tempo, load this one again: `TEMPO` back to the one saved. A preset with
+   no note value leaves the tempo as it is.
+8. A DAW sending MIDI clock at 128 BPM, SETTINGS' CLOCK > TEMPO on: the synced delay follows it; press play (Start) and the
+   tremolo's pulses fall on the DAW's beats.
+9. A TIME in ms (not a note value): taps do not change it.
+10. The web editor: DLY's NOTE list and TEMPO field (type 97, or click TAP in time): the pedal follows. The MIDI page's
+    Tap tempo button learns a Chocolate switch: it taps.
+11. Heavy presets (a NAM amp, STEREO): no dropouts or glitches with a synced tremolo and delay.
+12. The WAH's AUTO OFF: SFX on WAH, switched on, AUTO OFF on `1.0 S` (ten detents from `OFF`), the expression pedal on
+    CC 117 or learned on PEDAL. Rock the pedal: the wah is there at once. Leave it still: about a second later the sound is
+    dry, with no click. Rock again: the wah is back. The preset never says EDITED.
+13. Leave the pedal alone for a minute (resting on the floor, or under a foot without moving): the wah never flickers in.
+    A very slow sweep keeps it on.
+14. Switch the WAH off (its button, or a Chocolate switch): moving the pedal does nothing to the wah; with a two-job pedal
+    (VOLUME at its step 5) it is the volume. Switch it on again: the wah rests until the next move.
+15. The web editor: the WAH's fifth row, AUTO OFF, and under it a line saying how it plays.
+16. A switch held: in PLAY's SCENES view (hold CAB to turn PLAY's view) select SCENE 1's tile and hold FX: `PRESS THE SWITCH`
+    at once (a scene that has a switch already says `CC n CLEARED`: hold FX again). Press and **hold** Chocolate button A for
+    about a second and let go: `LEARNED: CC n HELD`. Learn A's short press on SFX's ON row as usual (a quick press). Now a tap
+    of A flips SFX (when let go), and holding A recalls scene 1 at 0.6 s, the release doing nothing more. On a block page hold
+    FX on MODEL: the table shows `CC n  SCENE 1 HOLD` and `CC n  SFX ON/OFF`.
+17. The Chocolate in its CC mode with momentary buttons (a message when let go). A button that alternates 127 and 0 can't
+    hold: it would read every other press as held.
+18. Taps by USB cable (Chocolate on the H port) after the pedal has been on for more than three minutes: the tremolo still
+    pulses on the taps.
+
+## Test build 56 (ettorebox beta 56): whole scenes, each scene's switches, the boost, path B, the USB block
+
+Beta 55 with the room made and spent on one preset per song: four scenes that are four whole sounds, each with its own
+switches (MANUAL.md, 5 and 6.3).
+
+- **Room:** no factory presets (a slot never saved is `USER 01` to `USER 52`, a NAM amp on your first capture place and a
+  room), no factory NAM models (your 16 places stay), the fonts at four grey levels, the controls learned on the pedal gone
+  (MAP and PL learn nothing; SWITCH WINS gone).
+- **Whole scenes:** each scene keeps every block on or off, its model and its five settings. A setting or a block switched
+  glides; another model for a block, a NAM profile or the amp switched on or off is a full change (a short gap). The log's
+  thirteenth line measures it: `SND GAP 23.4 MAX 41.0 SET 12.3 LOAD 210 N 3` (ms: the last change's gap, the longest since
+  power-on, the engine's set, the last NAM model's loading).
+- **Each scene's switches:** FOOT L and FOOT R (PLAY's SWITCHES view), the Chocolate's A to D (CC 1 to 4 by default: its mode
+  4, Press-Release; held 0.6 s, scenes 1 to 4 in every preset; a tap, the scene's job when let go) and the expression pedal
+  (CC 117: the pedal's own, nothing, or a block's setting with heel, toe and VOLUME while the block is off). The SWITCHES
+  page sets them; SETTINGS has CHOC A to CHOC D, EXP CC, EXP HEEL, EXP TOE (hold FX on a row: it takes the number it heard).
+- **The boost:** SETTINGS' BOOST SWITCH, BOOST STAYS, BOOST HERE (+0 to +12 dB, +6 at first), CC 69; the screen dark red and
+  `BOOST +6` at the top while on.
+- **The USB block** in the CAB's place (USB LOOP, USB SEND, USB RETURN); the cabinets and the IRs are gone, and a preset from
+  before loads with the block off.
+- **The delay to 1 s** (REVERSE 500 ms) at 16 bits, in the IRs' room.
+- **Path B and the chain as Helix draws it:** two rows of six, path B a third row with its split and merge; the knob stops on
+  them, PUSH twice is MOVE (the left footswitch puts the block on path B, the right one back on A), PUSH on a dot opens path
+  B's page, PUSH held and the knob turned changes the block's model in place.
+- **Editor protocol 10** (`INFO` "v42 FX11"): the scenes' sounds and switches, the controller and the boost (GLOBALS), path B
+  (PATH), the boost in STATE. The web editor: the scenes' grid (models, Take it, Switches), the Sound section's Boost and
+  Path B, the MIDI section's Controller, the phone's LIVE page on the scene's switches with a BOOST button, Copy and Move with
+  the scenes, starting points and New….
+
+The room it takes: flash 74,372 bytes free (beta 55: 708; the factory models and presets, the fonts and the learned
+controls gone), main RAM 3,136 free (832), the RAM code window 4,104 free, the low RAM 540 of 24,576 free (path B's
+queue is there, 2 KB). The start-up screen says `BETA 56`. The release image is unchanged (`d96b2adf`). The package:
+`build/bt/BlackBox_942.fwsc`, SHA-256 `9e456711…`. The first one, `6c797b00…`, stopped at every start in ENGINE INIT: the
+compiler kept a register across a call it took for the empty default of `px_nam_user`, which the firmware's own replaces
+(fixed in `d9d1474`: no such default in the Bluetooth image; the ROM rescue, RESCUE.md, brought beta 55 back meanwhile).
+
+### What to check
+
+1. The start-up screen says `BETA 56`. Your presets saved with beta 55 load as they were; a slot never saved is `USER nn`.
+2. The Chocolate in CubeSuite: mode 4, A to D on Press-Release, CC 1 to 4, 127 on press and 0 on release. On the pedal hold
+   FX 0.8 s (SETTINGS): CHOC A to CHOC D say CC 1 to 4, EXP CC 117.
+3. In any preset hold A for about a second: scene 1; B, scene 2. A quick tap does nothing until a scene gives A a job.
+4. Hold CAB until PLAY shows SWITCHES. PUSH: the SWITCHES page. FOOT L: DLY ON/OFF; CHOC A: REV A/B, HALL and PLATE; EXP:
+   DLY's MIX, heel 0, toe 100, VOLUME while off. HOME twice. The tiles say what you set; the footer the pedal's job. Press
+   the left footswitch: the delay on and off. Tap A: the reverb goes from HALL to PLATE (a short gap of the whole sound
+   for now). Rock the pedal: DLY's MIX with the delay on, the volume with it off. SAVE.
+5. Four scenes, four sounds: scene 1 a clean NAM capture, scene 2 another capture with another EQ, scene 3 a drive into the
+   amp, scene 4 the amp off with SYN's ACOUSTIC. Change each while it plays, SAVE, then hold A to D in turn: each comes back
+   as you left it. A scene change between two captures is a short gap: how long? Read the log, step 14.
+6. The boost: SETTINGS' BOOST SWITCH on FOOT R (or D), BOOST HERE +6. Press it: the whole screen goes dark red, `BOOST +6`
+   at the top, the sound 6 dB louder and the same, no click. Press again: back. Change preset with BOOST STAYS OFF: the
+   boost goes off; with ON it stays. A scene change never touches it.
+7. Path B: on PLAY select DLY, press PUSH twice (MOVE) and the left footswitch: DLY goes down on its own row, a dot before and
+   after it. PUSH. Turn the knob onto the merge's dot and PUSH: PATH A LEVEL, PATH B LEVEL, REMOVE PATH B. With DLY on B and
+   REV on A (move the merge past REV: select it, PUSH twice, turn), the repeats are dry while the guitar has its reverb.
+   A level change glides. SAVE, load another preset and back: path B is there.
+8. Helix's shortcut: on PLAY select a block, hold PUSH and turn the knob: its model changes in place, no page.
+9. The USB block (USB AUDIO on, a DAW open): the CAB button's block on USB LOOP, MIX 50, a plug-in on the DAW's input track
+   monitored back: you hear the plug-in mixed in at that place. With the DAW closed the guitar goes on as it is.
+10. The delay: DLY's TIME up to `1000 MS`, then the note values; REVERSE up to 500 ms. The repeats at 1 s are as clean as at
+    300 ms.
+11. The fonts: every page, the small grey footers too: no blotches or broken letters.
+12. The web editor (protocol 10): MIDI, Controller: change CHOC A, reload the page, it is still there. Sound, Edit scenes:
+    each block's model per scene, Take it, Switches. On a phone, LIVE: BOOST turns the boost on and the screen goes red; a
+    tile changes the scene's job. A preset's menu: Copy to… and Move to… take the scenes along (Undo); Starting point, then
+    New….
+13. Unplug the power and plug it back: the scenes' sounds and switches, path B, the boost's amounts and switch, the
+    starting points, the SETTINGS rows: all as before.
+14. The log, after a few scene changes between two NAM captures:
+
+    ```bash
+    node tools/op.mjs log
+    ```
+
+    The `snd` line: the last gap, the longest, the engine's set and the capture's loading, in ms. Please send it.
+15. A heavy preset (a NAM amp, path B, STEREO, the delay at 1 s, a synced tremolo): no dropouts, the DSP figure under 90 %.
+
+## Test build 57 (ettorebox beta 57): the AMP is NAM only
+
+Beta 56 without the eight fitted amps (TWIN, AC15 TB, JCM900, JCM2000, MARK IV, SHIRLEY, PRO MOD, 5150): the AMP plays your
+NAM profiles, nothing else (MANUAL.md, "Empty slots").
+
+- **Your presets and scenes:** one saved with a fitted amp plays the NAM amp on your first place, `U01`, with the same GAIN,
+  BASS, MID and TREBLE (PRESENCE has no NAM row); with `U01` empty the amp plays the guitar dry. A scene is turned as its
+  preset loads, so it is not EDITED. Until you SAVE, the flash keeps the fitted amp (beta 56 plays it again).
+- **The AMP's MODEL** says NAM: its row, and PUSH held with the knob on PLAY, stay there. A switch's A/B leaves the AMP out.
+- **Editor:** `INFO` "v42 FX12", so the catalogue is read again: the fitted amps have empty names and the editor lists none. A
+  preset file, or an older editor (the site's, until the new one is published), that sends a fitted amp gets the NAM amp.
+
+The room it gives: flash 80,516 bytes free (beta 56: 74,372), the RAM code window 6,568 free (4,104), main RAM
+3,136 free (3,136), the low RAM 540 of 24,576 free (540). The start-up screen says `BETA 57`. The release image is
+unchanged (`d96b2adf`). The package: `build/bt/BlackBox_942.fwsc`, SHA-256 `8727694a…`.
+
+### What to check
+
+1. The start-up screen says `BETA 57`.
+2. A preset that had a fitted amp: its AMP says NAM and plays `U01`'s profile, its gain and EQ as before. Choose another
+   profile on MODEL if you like, SAVE. A preset that had NAM plays as it did.
+3. On the AMP's page turn MODEL both ways: it stays NAM. On PLAY select the AMP, hold PUSH and turn the knob: NAM.
+4. A preset whose scenes had different fitted amps: each scene plays NAM with its own gain and EQ, and the preset does not
+   say EDITED until you change something.
+5. The DSP figure on a heavy preset (a NAM amp, path B, the delay at 1 s): as with beta 56.
+6. The log once, to see it start clean:
+
+    ```bash
+    node tools/op.mjs log --count 1
+    ```
+
+## Test build 58 (ettorebox beta 58): RHODES, an electric piano from your chords
+
+Beta 57 with a 14th SYN model, RHODES (MANUAL.md, "RHODES"; OWN-FX.md, "RHODES"): at each pick it hears the notes you
+played, chords included (six at most, 50 ms after the pick, the later strings of a strum 90 ms), and strikes them on a
+two-operator FM electric piano with its tine, its bark and the suitcase's tremolo. Its settings: DECAY, BARK, BELL,
+TREMOLO, DRY. Also: `px_ir_user`'s empty stand-in left out of the pedal's image, as `px_nam_user`'s was (beta 56's crash).
+
+The room it takes: flash 74,968 bytes free (beta 57: 80,516), the RAM code window 4,840 free (6,568), main RAM
+3,136 free (3,136), the low RAM 540 of 24,576 free (540). `INFO` says "v42 FX13" (the editor reads the catalogue
+again). The start-up screen says `BETA 58`. The release image is unchanged (`d96b2adf`). The package:
+`build/bt/BlackBox_942.fwsc`, SHA-256 `47f28afb…`. The first one, `d5ef3d4d…`, froze both cores as soon as RHODES played:
+without a NAM amp the second core runs the chain on a 2,816-byte stack its usual path fills to about 1,600, and `rh_look`
+kept 868 bytes of arrays there. They live in RHODES' state now (its frame 84 bytes), and `firmware/build.sh` fails a
+build where one of RHODES' functions takes over 256 bytes. On a computer RHODES costs about what MONO SYNTH does (4.5 µs
+for 64 samples against 4.9, TAPE FLUTE 5.4, without vector instructions): the CPU was not the cause.
+
+### What to check
+
+1. The start-up screen says `BETA 58`.
+2. A preset with SYN on RHODES (its MODEL row), DRY 0, the AMP off, a little ROOM. Single notes up and down the neck: each
+   one rings on its semitone, a hair after the pick.
+3. Chords, strummed: C, A minor 7, E from the low E, G, a barre F, a jazz chord or two. Which ones play a wrong note? A
+   wrong note is worth a line: the chord and the note.
+4. An arpeggio over a held chord: the notes ring together, as with the sustain pedal down; a new chord lets the old notes go.
+5. The settings: DECAY from `1.0 S` to `8.0 S`, BARK mellow to barking, BELL, TREMOLO (none at 0, deep at 100), DRY.
+6. The DSP figure (bottom right) with RHODES on: alone, then with a NAM amp after it. And once the log, after playing chords
+   for a minute:
+
+    ```bash
+    node tools/op.mjs log --count 1
+    ```
+
+7. The editor (reload the page): SYN lists RHODES with its five settings.
+
+## Test build 61 (ettorebox beta 61): two Bluetooth names, and the web editor's diary
+
+Beta 60 with (MANUAL.md, section 7):
+- **Two Bluetooth names.** The music is **ettorebox audio** (Settings > Bluetooth); the editor and the MIDI apps see
+  **ettorebox MIDI** (MIDIWeb's Bluetooth MIDI panel, GarageBand, AUM). Up to beta 60 both were **ettorebox**, two entries of
+  the same name on a phone. A phone paired before reconnects by itself, and may keep the old name until the pedal is forgotten
+  and paired again.
+- **The web editor** (on the site, with any firmware): MIDIWeb's black screen is fixed.
+  - A log taken during the black screen showed the phone's link up the whole time, every request answered, and the page
+    stopped right as the editor was first drawn.
+  - The editor's new diary then named the loop. MIDIWeb 2.5 reports each port opened as a change of the ports, and the editor
+    opened its own "MIDIWeb Out" again at each change, for ever: as the editor was first drawn, as its MIDI section was shown,
+    and as a device came.
+  - The diary stays. A page that stopped shows, at its next opening, **Last time the editor stopped** and its last steps:
+    each message to and from the pedal, each part of the page drawn (its file and line), each device opened.
+  - Over Bluetooth the editor pings every 3 s.
+
+The room it takes: flash 36,004 bytes free (beta 60: 36,020). Main RAM 2,016 free and the RAM code window 1,256 free, both as
+in beta 60. `INFO` says "v42 FX15". The start-up screen says `BETA 61`. The release image is unchanged (`d96b2adf`).
+
+### What to check
+
+1. The start-up screen says `BETA 61`.
+2. On the iPhone, forget **ettorebox** in Settings > Bluetooth, then pair **ettorebox audio**: music plays as before.
+3. In MIDIWeb's Bluetooth MIDI panel, connect **ettorebox MIDI**, then open the editor and its MIDI section: it stays up, and
+   MIDIWeb's own ports are listed among the controllers.
+4. If the editor goes black: open it again and send a screenshot of the box at the top. Then run
+   `node tools/op.mjs log --count 1`.
+
+## Test build 60 (ettorebox beta 60): the Chocolate's long presses, no MIDI numbers of the pedal's own, SCENES' live view
+
+Beta 59 with (MANUAL.md, sections 5 and 6):
+- **The Chocolate tells a long press itself.** SETTINGS' **CHOC A** to **CHOC D** (CC 1 to 4 at first) are the short
+  presses: the button's job in the scene playing, at once (nothing is timed on the pedal any more). The new rows **LONG A**
+  to **LONG D** (CC 51 to 54 at first) are the long presses: scene 1 to 4 in every preset.
+- **Nothing else is read from a controller.** The pedal's own numbers are gone (CC 7, 8 to 31, 33 to 115, 64 to 69, 116 to
+  119 do nothing); the expression pedal has no number until **EXP CC** is set (OFF at first; a pedal that had the old CC 117
+  gets OFF). Program Change and the clock as before. A message that does nothing is still shown on SETTINGS and in the editor.
+- **SCENES' view for playing live:** the number and the name in one row (EDITED, else the amp, at the right), then what A to D
+  do in the scene playing, in their colours, the expression pedal's job, and the four scenes with the button whose long
+  press recalls each (`LONG A`).
+- **The web editor** (protocol 12): the long presses' numbers in the MIDI section, the LIVE page's `LONG` line, the controls
+  table empty until something is learned; it keeps the catalogue under a fingerprint of it (a phone kept beta 59's first
+  catalogue, FEEDBACKER without FIFTH), and looks for a pedal that stopped answering again every 4 s.
+
+The room it takes: flash 36,020 bytes free (beta 59: 38,384), main RAM 2,016 free (2,048), the RAM code window 1,256 free
+(1,272). `INFO` says "v42 FX15". The start-up screen says `BETA 60`. The release image is unchanged (`d96b2adf`).
+
+### What to check
+
+1. The start-up screen says `BETA 60`; SETTINGS shows CHOC A to D on CC 1 to 4, LONG A to D on CC 51 to 54, EXP CC OFF.
+2. The Chocolate set to short presses on CC 1 to 4 and long ones on CC 51 to 54: a short press does the scene's job at once,
+   a long press recalls its scene, and no long press changes a model or a setting any more.
+3. PLAY VIEW SCENES: the compact top; a block switched by A lights its line in the block's colour; the scene playing amber.
+4. The editor on the phone (MIDIWeb), the Chocolate linked to the pedal: send a few presses; the editor stays up. If it goes
+   black, `node tools/op.mjs log --count 1` right after, before anything else.
+
+## Test build 59 (ettorebox beta 59): ACOUSTIC, SMART HARM, FEEDBACKER, 80S RACK, HOLD, 8-letter scene names
+
+Beta 58 with (MANUAL.md, section 4; OWN-FX.md):
+- SYN's **ACOUSTIC**, an acoustic guitar's body for a piezo (nine bodies, STEEL or NYLON strings, MIX, BASS, TREBLE);
+- **12-STRING** moved to PIT, steadier;
+- PIT's **SMART HARM**, a harmony that keeps to the key (KEY AUTO finds it);
+- SYN's **FEEDBACKER**, a tone that grows on a held note;
+- MOD's **80S RACK**, a compressor, a three-voice stereo chorus and a detune;
+- a switch's **HOLD** job (a block on only while the switch is held), and scene names of up to 8 letters (editor protocol 11);
+- out of the lists, still playing in a preset that has them: PWM SYNTH, TAPE FLUTE, SYN's 12-STRING, the old ACOUSTIC.
+
+The web editor draws each model as the gear it stands for. The room it takes: flash 38,384 bytes free (beta 58: 74,952),
+main RAM 2,048 free (3,136), the RAM code window 1,272 free (4,840). `INFO` says "v42 FX14" (the editor reads the catalogue
+again). The start-up screen says `BETA 59`. The release image is unchanged (`d96b2adf`). The package:
+`build/bt/BlackBox_942.fwsc`, SHA-256 `86fcc300…`. The first one, `a152054c…`, had the first FEEDBACKER: it fell in 120 ms
+whenever the tracker lost the note, and followed the tracker's octave slips; this one holds the tone while the string sounds
+(a tail of 1.5 s once let go), goes back past a slip, adds FIFTH, and runs FEEDBACKER from the flash (the RAM code window had
+472 bytes left).
+
+### What to check
+
+1. The start-up screen says `BETA 59`.
+2. ACOUSTIC, with each guitar that has a piezo: SYN on ACOUSTIC, PIEZO as its strings (STEEL or NYLON), the AMP off, a
+   little ROOM. Step GUITAR through the nine bodies: which sound like their name, which do not? MIX 0, 70 and 100: the level
+   should hold. BASS and TREBLE.
+3. The DSP figure (bottom right) with ACOUSTIC alone, then with a NAM amp on as well.
+4. PIT's 12-STRING with ACOUSTIC after it, on chords: does the octave still wobble?
+5. SMART HARM: KEY A, SCALE MINOR, VOICE 1 +3RD, MIX 70: the A minor scale up and down (each note gets its own third), then a
+   chord (the voice goes away). KEY AUTO: play a melody for a few seconds; the SCALE row shows the key it heard.
+6. FEEDBACKER (DELAY 0.4 s, RISE 0.6 s, OCTAVE) before a driven NAM profile: hold a note; bend it; let it ring down (the tone
+   should hold, then fade over a second or so); damp it. FIFTH 60: the fifth blooming in over it. Then give FOOT L the job
+   **SYN HOLD** (PUSH in SWITCHES' view): the SYN only while FOOT L is down.
+7. HOLD on the Chocolate: B's job **DLY HOLD**: the delay while B is down, off when you let go; held long, no scene.
+8. 80S RACK in STEREO (OUTPUT STEREO, headphones): wide; COMP 0 says OFF; with a delay and a long reverb after it.
+9. Scene names: type `RITORNELLO` in the web editor's scenes: the pedal shows `RITORNEL`; SAVE, power off and on: still there.
+10. The web editor (reload the page): the drawings above the settings; SYN no longer lists PWM SYNTH and TAPE FLUTE.
+11. And once the log, after playing for a minute:
+
+    ```bash
+    node tools/op.mjs log --count 1
+    ```
+
 ## Checked on a computer
 
+- Beta 59: `tests/engine/acoustic.c` (MIX 0 the piezo, each body's shape, no latency, the level across MIX and bodies, full
+  changes, the texts and lists), `synfix.c` 10 (PIT's 12-STRING: 1.1 dB/s on a strummed chord), `rack.c` (at 0 the guitar as
+  it came in, the stereo sum the mono sound, DETUNE 100 at +-25.0 cents, COMP 24 dB into 3), `sharm.c` (A minor and C major, 22
+  of 22 notes right; -OCT; a chord silences the voices; 25 ms after a pick; AUTO on an E minor melody), `fdbk.c` (DELAY, RISE,
+  a 12th at 660 Hz, a bend followed, a damped string with no cut and 100 dB down in a second, the tone held through a noise
+  that loses the tracker, an octave slip kept at 439.7 Hz, FIFTH 1.9 dB under the tone); `test_store.c` (8-letter names through a power
+  cycle and 1,455 power cuts); `midiio.c` and `uisim.c` (HOLD on the Chocolate and FOOT L); `test_editor.mjs` (protocol 11);
+  `ownfx_equiv` leaving the new models out (5,320 runs identical); the release image `d96b2adf`.
+- Beta 58: `tests/engine/rhodes.c` (as the image builds the engine and with the host's defaults): one note (A3, E2, E5) struck
+  once on its semitone 53 ms after the pick; C major, A minor 7 and E major strummed a string every 15 ms: only the chord's
+  notes, the root among them, three or more, never two semitones side by side; a chord after a chord lets the first one's
+  notes go; silence, a hum and hiss strike nothing; the five loops: strikes, never more than six at a pick, the output
+  finite; an A3 in tune within 3 cents, its harmonics falling faster than its fundamental, TREMOLO 18 dB at 100.
+  `tests/uisim.c`: RHODES' page. `tests/engine/ownfx_equiv.c`: RHODES is the image's own (left out of the comparison).
+  Not covered: the CPU it takes on the pedal and how it plays your guitar and your chords.
+
+- Beta 57 (`-DPX_AMP_FIT=0`, as `firmware/build.sh` builds the image; the release and the host defaults keep the fitted
+  amps): `tests/engine/nam_keep.c` (the eight amps hidden, one becomes a NAM amp with its knobs, twice the same, the engine
+  plays it); `tests/uisim.c` built a third time (every page; the AMP's MODEL row and PUSH held with the knob stay on NAM; the
+  switches' lists skip the AMP's A/B); `tests/test_store.c` (an old store's amps as NAM ones; a scene kept with a fitted amp
+  loads as NAM and is not EDITED); `tests/test_editor.mjs` against the image as built (`INFO` FX12, NAM the AMP's only
+  named model, `PUT` and `SCENE` 7 with a fitted amp, a preset file's, an AMP type that does not exist still refused). Not
+  covered: how your presets sound on `U01`'s profile.
+
+- Beta 56 (the host tests in `tests/run_tests.sh`): `tests/engine/paths.c` (path B: without it, or empty at level 0, the
+  chain bit for bit; a DELAY on B beside a REVERB on A, the two alone added; either level 0, the other path alone; a shape
+  change a full change, a level a glide; across a NAM amp on two cores bit for bit, a block later; never the AMP on B);
+  `tests/engine/usbret.c` (the USB block: SEND leaves the sound as it is, RETURN at 0 dB is build 43's return bit for bit,
+  LOOP at MIX 0 and 100, nothing from the computer); `tests/ownfx_equiv.sh` (5,320 runs, the CAB's place off on both sides);
+  `tests/nam_keep.c` (no factory models: the places empty, the knob's arithmetic kept); `tests/test_store.c` (the scene
+  records at 0xE5000: their 396 bytes, a stale or foreign header, a power cut at every step of a save, the old formats' CAB
+  as the USB block); `tests/uisim.c` (the Helix grid and its gestures, path B's page, the SWITCHES view and page, the boost's
+  screen, SETTINGS' controller rows); `tests/midiio.c` (A to D held and tapped, the scene's pedal, the boost at a tap's
+  release); `tests/test_editor.mjs` (protocol 10: GLOBALS, the boost alone, PATH, SCENE 7 and 8, a scene not stored given
+  switches, forgetting, the pushes, a whole preset read and put back), plain, over BLE and as the Bluetooth image. Not
+  covered: the gap's length, the DSP load, the fonts on the real screen and the Chocolate under the feet: only the pedal
+  can tell.
 - `tests/test_bt_ring.c`: a phone at 44.1 kHz with 15 ms of jitter, the pedal at its real 44,117.6 Hz, 60 s: no underrun, the rate
   settles at the clocks' ratio, a 1 kHz sine comes out 52 dB clean, the pitch wanders 0.7 cents; a 300 ms pause stops it once,
   without a click, and it starts again.
@@ -1809,6 +2168,36 @@ start-up screen says `BETA 54`. The release image is unchanged.
   masks the blocks alone, the GT catalogue's names and texts, SET on GT's 4th and 5th, no controller learned there, SAVE
   keeping the tone and INPUT); `tests/test_store.c` (the filter given the tone and the pickup). The release image is v42's byte
   for byte (`d96b2adf`). Not covered: the glide by ear, and the sound of the tones on a real guitar: only the pedal can tell.
+- Test build 55, tempo and note values: `tests/engine/tempo.c` (free settings play the same samples with a tempo handed over
+  and taps every block as without; the texts 1/16 to 4 BARS where a setting takes them, 100's elsewhere; 1/8. at 100 BPM 450
+  ms to the tick and its echo within 3 samples; 1/4 at 60 BPM halved to 500 ms; REVERSE kept in 250..390 ms; FLANGER 1 BAR
+  0.5 Hz, OPTO TREMOLO 4 Hz and 6.67 Hz with its release positive, BIAS TREMOLO 4 BARS doubled to 1 Hz, SLICER a bar a
+  pattern, LFO WAH 1.5 Hz; a tempo change moving the synced rate and TIME, MIX and FDBK left gliding; OPTO's LFO on the beat
+  within a cycle after a tap, never backwards nor faster than twice; off, on the beat at once); `tests/ownfx_equiv.sh` (5,400
+  runs: PX_OWN_FX identical); `tests/midiio.c` (CC 116 taps the tempo, TIME in ms untouched; a pause starts over; a switch
+  learned as TAP; the clock's tempo, the same one changing nothing, Start the beat; a note value sent as CC 127);
+  `tests/uisim.c` `tempo_notes` (TIME past its top into the notes and back, one a detent; RATE to 4 BARS, ROTARY none; the
+  guided learn's TAP SWITCH, the footswitch learned at once; STOMP's TAP tile and TEMPO note, taps at 120 and 150 BPM, no
+  EDITED; SAVE keeping the tempo, another preset leaving it); `tests/test_editor.mjs` (protocol 9: SET's tops, TEMPO, SAVE,
+  SELECT, SLOT_GET and SLOT_PUT's tail, PUT's tempo, a file, a power cycle); `tests/test_editor_logic.mjs` (the tops, the
+  bytes per protocol, Tap tempo learned in the page). The release image is v42's byte for byte (`d96b2adf`). Not covered:
+  the beat by ear, the DSP load on the pedal, a real DAW's clock: only the pedal can tell.
+- Test build 55, the WAH's AUTO OFF: `tests/engine/exp.c` (the WAH resting with AUTO OFF: the pedal at the heel leaves the
+  guitar at unity, where without it the volume silences it; handed over on again it sounds as if it had stayed on, within 2%;
+  the texts OFF, 0.1 S, 1.0 S, 9.9 S, 10 S); `tests/midiio.c` (a move brings it in at once, a jitter of 2 does not hold it,
+  1.0 S still rests it and 999 ms does not; a slow sweep holds it; switched off, on OFF, or with a WHAMMY on, nothing; a pedal
+  learned on PEDAL, plain or two-job, brings it in, a two-job pedal on another block does not; never a change to the preset);
+  `tests/uisim.c` `wah_auto_off` (five rows, OFF in a factory preset, ten detents 1.0 S); `tests/test_editor.mjs` (INFO "v39
+  FX10", the catalogue's AUTO OFF with its texts). In the browser, against the simulated pedal: the editor's fifth row and its
+  note. Not covered: the sound's handover on the pedal (`firmware/px_audio.h` runs only there): only the pedal can tell.
+- Test build 55, a switch held: `tests/midiio.c` (CC 20 with a press and a HOLD: the press waits, let go in 200 ms it flips
+  SFX on the release, held 600 ms scene 1 once and its release nothing, 599 ms not yet; CC 21 with only a HOLD: a tap
+  nothing, held scene 2; a preset's own HOLD before the editor's; valid in MAP and PL, not with two jobs, mode 4 not; a
+  switch's press kept beside its HOLD, a new HOLD in the old one's place; the learn: held 700 ms a HOLD, a tap a PRESS, a
+  switch not let go in 3 s EACH, the pedal's own footswitch at once as before); `tests/uisim.c` (the MIDI table's `HOLD` rows);
+  `tests/test_editor.mjs` (MAP: a HOLD beside a press, two HOLDs or mode 4 refused; PL: a HOLD beside a press, with two jobs
+  refused, forget's 4th byte the HOLD only). Not covered: a real Chocolate's timing, and the simulated pedal's CC path (its
+  own, without the hold): only the pedal can tell.
 - Test build 54, the footswitches' three modes: `tests/uisim.c` `feet_modes` (a preset with nothing learned: all three in
   turn, the empty two in amber, stepping the presets there and making no scene, the first footswitch's step taken back; the
   guided learn on ON taking the left footswitch, two rows for it, the preset kept; STOMP switching both blocks together and

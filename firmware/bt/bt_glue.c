@@ -87,7 +87,9 @@ static void bt_mac_make(void)
     bt_mac[4] = 0x4F; bt_mac[5] = 0x02;                          /* (the library keeps addresses least significant byte first) */
 }
 uint8_t *bt_get_mac_addr(void) { BT_CRUMB("bt_get_mac_addr"); return bt_mac; }               /* the library's is weak (hci_vendor.c) */
-const char *bt_get_local_name(void) { BT_CRUMB("bt_get_local_name"); return "ettorebox"; }   /* the library's is weak: the name a phone lists (ettorebox since beta 52) */
+const char *bt_get_local_name(void) { BT_CRUMB("bt_get_local_name"); return "ettorebox audio"; }   /* the library's is weak: the name a phone lists
+                                                                 * for the music (ettorebox since beta 52; "ettorebox audio" since beta 61,
+                                                                 * beside the LE side's "ettorebox MIDI", ble/ble_adv.h) */
 
 /* the host's task calls the hook ble_profile_loop on each pass (a weak reference: left undefined it would be a call to address 0,
  * out of the call range, which the linker refuses). Test build 27: bt_le_midi.c's sends the web editor's replies there (up to

@@ -1,6 +1,7 @@
 #!/bin/sh
 # The engine as WebAssembly, for the simulated pedal's sound: tools/sim/px_engine.wasm and, next to it, the SHA-256 of the
 # sources it was built from (tests/test_audio.mjs fails when they differ). In the container: tools/op.mjs wasm.
+# Then the web editor's demo pedal, docs/eddemo.wasm (engine/eddemo.sh).
 set -e
 cd "$(dirname "$0")/.."
 SRC="engine/px_wasm.c engine/px_dsp.c firmware/px_math.c"
@@ -12,3 +13,4 @@ wasm-ld --no-entry --strip-all -z stack-size=65536 "$O"/*.o -o tools/sim/px_engi
 cat $SRC engine/px_dsp.h engine/px_trim.h engine/px_nam.c engine/px_nam.h engine/px_nam_factory.h | sha256sum | cut -d' ' -f1 > tools/sim/px_engine.wasm.sources
 chmod 644 tools/sim/px_engine.wasm
 ls -l tools/sim/px_engine.wasm
+sh engine/eddemo.sh

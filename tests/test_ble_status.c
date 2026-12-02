@@ -96,7 +96,8 @@ int main(void)
     /* the advertisement against the Core Specification (ble_adv.h) */
     { static const uint8_t uuid_le[16] = { 0x00,0xC7,0xC4,0x4E,0xE3,0x6C,0x51,0xA7,0x33,0x4B,0xE8,0xED,0x5A,0x0E,0xB8,0x03 };
 #if OP_BT_AUDIO
-      static const char name[] = "ettorebox";                        /* (the Bluetooth audio image: ettorebox since beta 52) */
+      static const char name[] = "ettorebox MIDI";                   /* (the Bluetooth audio image: ettorebox since beta 52, its LE
+                                                                      * side "ettorebox MIDI" since beta 61) */
 #else
       static const char name[] = "OpenPocket";
 #endif

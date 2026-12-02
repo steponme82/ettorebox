@@ -18,7 +18,8 @@
 #pragma once
 /* PXN_KEEP: the factory models built in, one bit each (bit i: PXN_FNAME[i]), all by default. A model left out keeps its
  * place and its name's slot: the engine plays a kept one for it (engine/px_dsp.c pxn_fact), so presets and the MODEL
- * knob stay where they were (test build 28: the Bluetooth audio image keeps 4, firmware/build.sh) */
+ * knob stay where they were (test build 28: the Bluetooth audio image keeps 4, firmware/build.sh). ettorebox beta 56: it keeps
+ * none (PXN_KEEP 0): no weights at all, the 12 places stay, empty (px_dsp.c pxn_fact -1, px_nam_name "NO MODEL") */
 #ifndef PXN_KEEP
 #define PXN_KEEP 0xFFFu
 #endif
@@ -27,6 +28,7 @@
                    PXN_KB(8) + PXN_KB(9) + PXN_KB(10) + PXN_KB(11))
 static const char *const PXN_FNAME[PX_NAM_NFACT] = {"TWIN", "AC15", "SUPER 59", "SHIRL CL", "JCM900", "SHIRLEY", "JCM2000", "MARK IV", "JVM OD2", "PRO MOD", "5150", "6505 RED"};
 static const float PXN_FLVL[PX_NAM_NFACT] = {15.52f, 4.40f, 16.54f, -1.64f, 8.43f, -7.97f, -6.51f, -10.75f, 0.15f, -3.39f, 5.11f, 2.29f};
+#if PXN_NROWS
 static const float PXN_FW[PXN_NROWS][PXN_NW] = {
 #if PXN_KB(0)
   {0.320002794f, 0.727935612f, 0.238266841f, -0.294501394f, 0.221699819f, 0.104392655f, -0.128418848f, 0.144016638f, 0.101290569f, 0.0822667405f,
@@ -2309,3 +2311,4 @@ static const float PXN_FW[PXN_NROWS][PXN_NW] = {
    0.0199999996f},
 #endif
 };
+#endif

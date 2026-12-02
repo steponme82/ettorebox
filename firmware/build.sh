@@ -69,9 +69,14 @@ HOTRAM=1; [ -n "$OP_BT" ] && HOTRAM=0
 # paid for by the drive and delay code no model reaches (left out: the same sound) and by the delay ring (456 ticks shorter).
 # In DSPDEF, so that openpocket.c (g_eng, px_audio.h) and px_dsp.c see one px_engine
 [ -n "$OP_BT" ] && DSPDEF="$DSPDEF -DPX_OWN_FX=1"
-# test build 28: the Bluetooth audio image builds in 4 of the 12 factory NAM models (TWIN, AC15, JCM900, MARK IV: bits 0, 1, 4,
-# 7, engine/px_nam_factory.h PXN_KEEP), 59,872 bytes of flash for the LE central role; the others play the closest kept one
-[ -n "$OP_BT" ] && DSPDEF="$DSPDEF -DPXN_KEEP=0x93u"
+# test build 28: the Bluetooth audio image built in 4 of the 12 factory NAM models (59,872 bytes of flash for the LE central
+# role). ettorebox beta 56: none (engine/px_nam_factory.h PXN_KEEP 0, 29,936 bytes more: the 12 places stay, empty; the
+# player's own models fill the 16 user slots), and no factory presets (engine/px_dsp.c PX_FACTORY 0: a slot never saved is
+# USER nn, a plain amp), for the scenes' whole sounds, the switches' page and the boost
+[ -n "$OP_BT" ] && DSPDEF="$DSPDEF -DPXN_KEEP=0u -DPX_FACTORY=0"
+# ettorebox beta 57: and no fitted amps (TWIN .. 5150): the AMP is NAM alone, an old preset's fitted amp made a NAM one at its
+# load (engine/px_dsp.h PX_AMP_FIT, px_amp_fix)
+[ -n "$OP_BT" ] && DSPDEF="$DSPDEF -DPX_AMP_FIT=0"
 INC="-I$HERE/inc -I$HERE/../engine"
 $CC $FP -Os -ffunction-sections -fno-builtin -Wall -Wno-unused-function $DSPDEF $BLEDEF -DOP_GUARD_STACK=$GUARD_STACK $INC \
     -I"$BSP/chip" -I"$BSP/boards/fm1" -include "$O/channel.h" -c "$HERE/openpocket.c" -o "$O/openpocket.o"
@@ -135,6 +140,14 @@ RAM_DSP="px_engine_process px_engine_part px_wet_run px_wet_swap dly_block rv_bl
 # SHIMMER, BARITONE and STRINGS, ox_voice, every sample. Its search, ox_align, MONO's tracker, mono_est, and STRINGS' and TAPE
 # FLUTE's samples, syn_strings and syn_flute, stay in the flash: the window is full)
 [ -n "$OP_BT" ] && RAM_DSP="$RAM_DSP px_rt_mix ox_voice"
+# ettorebox beta 58: RHODES' sample, syn_rhodes (its bands at a quarter of the rate, its voices), in the room beta 57 made; its
+# block (rh_block: the bands' energies, a pick) and its look at the notes (rh_look) stay in the flash
+[ -n "$OP_BT" ] && RAM_DSP="$RAM_DSP syn_rhodes"
+# ettorebox beta 59: 12-STRING's four-tap shifter, every sample (PITCH's and SYN's); its searches (ox_align) stay in the flash.
+# ACOUSTIC's block (ac_run: the image's products and its extras, irfft128 inlined into it). Its FFTs (fft64, rfft128: the list
+# above names them for the release's USER IR) stay in the flash here: they ran 2.8 KB of the window, and ACOUSTIC plays with the
+# NAM amp off, the CPU to spare. Its image's loading (ac_load) stays in the flash
+[ -n "$OP_BT" ] && RAM_DSP="$(printf ' %s ' $RAM_DSP | sed 's/ fft64 / /; s/ rfft128 / /') tw_voice ac_run"
 # v40.2: the layer split's path (pxn_lp_*, lp_job, dsp_lp_run) in RAM; out of it, to make the room: the frame split's serving
 # (now the fallback when the layer split cannot run), the vector unit's paths (never chosen: slower) and the C versions
 # of the hand routines (used only if a hand one fails its start-up check: the network is then too slow anyway)
@@ -181,6 +194,16 @@ PY
   # test build 13: the compiler's own assembly of px_dsp.o (the same flags): rv_block's loop heads, their shared cut path and
   # its frame (engine/px_dsp.c PX_LOOP_CAP; test build 12's crash had n at [sp+128], k at [sp+88], wo at [sp+132])
   $CC $FP -O2 -ffunction-sections -fno-builtin $DSPDEF $INC -S "$HERE/../engine/px_dsp.c" -o "$O/listings/px_dsp.s" 2>/dev/null || true
+  # ettorebox beta 58: without a NAM amp the second core runs the whole chain on a 2,816-byte stack its usual path fills to
+  # about 1,600 (the log's c1 line, K); RHODES' first image kept 868 bytes of arrays there in rh_look and crashed both cores at
+  # the first pick. A frame over 256 bytes in one of RHODES' functions fails the build (this check can). Beta 59: and in
+  # 12-STRING's shifter (tw_voice), ACOUSTIC's block (ac_run, ac_load), 80S RACK's sample (rk_run) and FEEDBACKER's (fb_run)
+  if [ -n "$OP_BT" ] && [ -s "$O/listings/px_dsp.s" ]; then
+    awk '/^[A-Za-z_][A-Za-z0-9_]*:/ {f = $1 ~ /^(syn_rhodes|rh_block|rh_look|rh_out|tw_voice|ac_run|ac_load|rk_run|fb_run):$/ ? $1 : ""; next}
+         f != "" && /sp \+= -[0-9]+/ {n = $0; sub(/.*sp \+= -/, "", n); n += 0; print "stack frame " f " " n " bytes";
+                                       if (n > 256) bad = 1; f = ""}
+         END {exit bad}' "$O/listings/px_dsp.s" || { echo "a RHODES, 12-STRING, ACOUSTIC, 80S RACK or FEEDBACKER function's frame is over 256 bytes: the second core's stack (engine/px_dsp.c)"; exit 1; }
+  fi
   for b in btctrler/lmp.c btstack/a2dp_media_codec.c btstack/a2dp_sink.c; do
     $CC -Os -S -x ir "$HERE/../third_party/jieli-bt/$b.bc" -o "$O/listings/$(basename "$b").s" 2>/dev/null || true
   done

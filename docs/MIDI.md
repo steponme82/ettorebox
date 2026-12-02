@@ -8,6 +8,13 @@ checklist for the first test is [MIDI-TEST.md](MIDI-TEST.md).
 as a separate test package (OpenPocket v37 MIDI TEST), not in the normal installer. **Bluetooth MIDI is only in the separate
 Bluetooth test image** ([BLE-TEST.md](BLE-TEST.md)).
 
+**Ettorebox (the Bluetooth image) since beta 60:** the pedal reads **none** of the Control Change numbers below from a
+controller. It reads only the numbers SETTINGS names: the Chocolate's A to D (CHOC A to CHOC D, CC 1 to 4 at first: a press,
+the button's job in the scene playing, at once), their long presses (LONG A to LONG D, CC 51 to 54 at first: the Chocolate
+tells a long press itself; scenes 1 to 4) and the expression pedal (EXP CC, OFF at first); Program Change and the clock as
+below. Every other message is only shown (the MIDI page, the web editor's monitor). With SEND on it still sends the numbers
+below for what you change on it. [MANUAL.md](MANUAL.md), "6. Controllers".
+
 ## What the pedal does
 
 **Receives** (USB, from the host):
@@ -16,8 +23,8 @@ Bluetooth test image** ([BLE-TEST.md](BLE-TEST.md)).
 | --- | --- |
 | Program Change 0 to 51 | Loads preset slot 1 to 52, as the footswitches do (unsaved changes are dropped). 52 and above are ignored |
 | Control Change, the map below | Switches or flips a block on or off, picks a block's model, sets one of its 5 settings, or sets the MASTER volume |
-| MIDI clock (24 per quarter note), when CLOCK > DELAY is on | Sets the delay TIME to one quarter note |
-| Start, Continue, Stop | Restart the tempo measurement |
+| MIDI clock (24 per quarter note), when CLOCK > DELAY is on | Sets the delay TIME to one quarter note (ettorebox beta 55: CLOCK > TEMPO, sets the tempo that note values follow; [Tempo](#tempo-ettorebox-beta-55)) |
+| Start, Continue, Stop | Restart the tempo measurement (ettorebox beta 55: Start also puts the beat there) |
 | Everything else | Ignored: notes, pitch bend, bank select (0 and 32), modulation, sustain, "all notes off", system messages |
 
 **Sends** (when SEND is on and a host is connected):
@@ -97,9 +104,33 @@ The editor's **MIDI** section ([`docs/editor.html`](editor.html), `docs/edmidi.j
 - **Monitor.** What the controllers send and what it did, and the pedal's own messages (with SEND on), each named. A
   setting turned on the pedal lights its cell in the table, which is the quick way to find its number.
 
-CHANNEL, SEND and CLOCK > DELAY stay on the pedal's MIDI page: the editor protocol has no command for them.
+CHANNEL, SEND and CLOCK > DELAY (CLOCK > TEMPO in ettorebox) stay on the pedal's MIDI page: the editor protocol has no command
+for them.
 
-## Learned on the pedal (the Bluetooth test image, test build 40)
+## Each scene's switches (ettorebox beta 56)
+
+Since beta 56 the Bluetooth image learns no controls: the sections below, from "Learned on the pedal" to "PLAY VIEW", tell
+how test builds 40 to beta 55 worked. In their place each scene of a preset says what each switch does (MANUAL.md, 6.3):
+
+- **The Chocolate's A to D** send CC 1 to 4 by default; SETTINGS' CHOC A to CHOC D, or the editor's MIDI section, Controller,
+  change the numbers (OFF: none). A press does its job in the scene playing, at once (beta 60; before, when it was let go):
+  nothing, a block on and off, a block's two models in turn, a scene, TAP, the next or the previous preset, HOLD.
+- **Their long presses** (beta 60): the Chocolate tells a long press from a short one itself and sends its own numbers for
+  it, CC 51 to 54 by default (SETTINGS' LONG A to LONG D); they recall scenes 1 to 4 in every preset. Until beta 59 the pedal
+  timed a hold of A to D itself (0.6 s, the Chocolate in its mode 4, Press-Release).
+- **The expression pedal** has no number until SETTINGS' EXP CC is set (beta 60; CC 117 before), with EXP HEEL and EXP TOE for its travel. In each
+  scene it is the pedal's own (as CC 117 always was: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else the
+  volume), nothing, or a block's setting from heel to toe, with the volume while that block is off (two jobs).
+- **The pedal's FOOT L and FOOT R** do their scene's job in PLAY's SWITCHES view.
+- **CC 69: the boost**, on at 64 and up, off below, from any controller. SETTINGS' BOOST SWITCH can make one of the six
+  switches the boost's in every scene.
+- **The other numbers** are the pedal's own, as in the map above, for any controller, the Chocolate's other buttons too.
+
+The jobs are set in the web editor (the scenes' grid, Switches; the phone's LIVE page) or on the pedal (PLAY's SWITCHES
+view, PUSH). They are part of the preset: a change until SAVE. The monitor in the editor's MIDI section names what a
+message does.
+
+## Learned on the pedal (the Bluetooth test image, test build 40; until beta 55)
 
 A footswitch linked to the pedal over Bluetooth (the M-VAVE Chocolate) talks to the pedal, not to the computer or phone that
 runs the editor, so the editor's learned controls above never hear it, and they would work only while the page is open anyway.
@@ -122,8 +153,8 @@ Also in this image:
 | Number | What it does |
 | --- | --- |
 | 64 | at 64 and up: a SYN PAD catches the chord (test build 22) |
-| 116 | at 64 and up: a tap of the delay's tempo (test build 24) |
-| 117 | the expression pedal: WHAMMY (the note to SHIFT's interval), else WAH or AUTO WAH, else the volume (test build 25; WAH and the ends 4 values wide: test build 45) |
+| 116 | at 64 and up: a tap of the tempo (test build 24; ettorebox beta 55: the tempo note values follow, no longer the delay's TIME) |
+| 117 | the expression pedal: WHAMMY (the note to SHIFT's interval), else WAH or AUTO WAH, else the volume (test build 25; WAH and the ends 4 values wide: test build 45; a WAH with AUTO OFF: a move brings it in, ettorebox beta 55) |
 | 118, 119 | at 64 and up: the next, the previous preset, as the footswitches (test build 40) |
 | 65, 66, 67, 68 | any value: SCENE 1, 2, 3, 4 of the preset playing (test build 49; below) |
 
@@ -136,7 +167,28 @@ to +10 dB, the guitar's level into the chain, as the official firmware's Input G
 value 0, for a switch that sends 127, then 0 when let go; LATCH flips at every message, for a switch that alternates 127 and 0
 (the Chocolate's CC mode does). The page's USB line also counts the controls learned on the pedal ("LEARNED 2").
 
-## Learned live, one preset's own (the Bluetooth test image, test build 46)
+### Held (ettorebox beta 55)
+
+A controller's momentary switch can do a second job when held: its own learned entry, of a fourth kind, **hold** (mode 3,
+`firmware/px_midi.h` `PXM_MAP_HOLD`), beside its pressed one. Holding Chocolate button A recalls scene 1, for example, while
+a short press still switches a block.
+
+- **Held 0.6 s:** the held entry's row acts once, as a press (65 to 68 recall a scene, a flip number flips its block, 118 and
+  119 step, 116 taps), at that moment; letting go does nothing more.
+- **Let go sooner:** the switch's other entry acts, the press and the release as they came, on the release. So a switch that
+  has a held entry acts a moment later than one without; switches without one act at once, as before.
+- **Only a held entry:** a short press does nothing.
+- **Where:** the editor's table (every preset) and a preset's own, the preset's first, as for the others. One controller
+  number may have one held entry and one other in each.
+- **Learned on the pedal:** hold the switch down for more than 0.6 s at PRESS THE SWITCH and let go (`LEARNED: CC 20 HELD`).
+  The learn waits up to 3 s for a switch still held (one that sends one message a press is told apart then).
+- **A momentary switch only** (a message when let go): the Chocolate's CC mode with its buttons momentary. A switch that
+  alternates 127 and 0 would be read as held at every other press.
+- **Where it is kept:** mode 3 in the same tables as the others (no more room taken). Firmware before beta 55 drops a
+  preset's held entry alone, but the editor's whole table (its 8) if one of them is held: take held entries out of the
+  editor's table before going back.
+
+## Learned live, one preset's own (the Bluetooth test image, test build 46; until beta 55)
 
 The same idea without the editor, and kept per preset: on the pedal itself, a controller's switch or pedal is taught to a row of
 a block page, and drives it in that preset only.
@@ -240,6 +292,11 @@ effect on and off (a Chocolate switch learned on its ON row, a scene, its button
   multi-effect's pedal: **green** the volume, **red** the effect. None in a preset without a two-job pedal.
 - **Scenes**: a scene sets the effect on or off, so the pedal's job follows it (a solo scene with the wah on: red). If the effect
   also has its own switch, SETTINGS' SCENE+SWITCH on SCENE WINS lets the scenes set it too.
+- **A WAH with AUTO OFF** (ettorebox beta 55, its fifth setting): switched on, the wah is heard only while the pedal moves, and
+  rests after that many tenths of a second still; the pedal stays the wah's while it rests (the line red), so a move brings it
+  back. Switched off, the volume as above. It acts on CC 117 and on a pedal learned on the WAH's PEDAL, plain or two-job; it
+  waits while a WHAMMY that is on has the pedal, or a two-job pedal is another block's. A move is 3 or more of the pedal's own
+  value: a jitter of 1 or 2 does not hold it on.
 - **Where the volume acts**: SETTINGS' **VOL PEDAL**, for every preset. **AT INPUT** (the default; right after the input, after
   the gate when it comes first) works as the guitar's own volume knob: a drive or a high-gain amp cleans up as the pedal goes
   back, and the level falls mostly near the heel (through a saturated drive, half way is only 0.3 dB down). **BEFORE DLY**
@@ -311,6 +368,22 @@ notes shorter than 200 ms or longer than 2 s (above 300 or below 30 BPM) are ign
 nearest TIME step is chosen: 12.25 ms steps up to 1 s, 50 ms steps above it. REVERSE has its own range (250 ms to 1 s). To
 follow a tempo with another note value, set the delay's own TIME; this is not a division setting.
 
+## Tempo (ettorebox beta 55)
+
+The Bluetooth image has a tempo instead (engine/px_dsp.h, firmware/px_midi.h `pxt`; [MANUAL.md](MANUAL.md), "Tempo and note
+values"). TIME (every delay) and RATE (CE CHORUS, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, the three tremolos, VIBRATO, LFO
+WAH; SLICER's step) go on past 100 into note values: 101 = 1/16, 1/8T, 1/8, 1/4T, 1/8., 1/4, 1/4., 1/2 (108, TIME's last),
+1 BAR, 2 BARS, 111 = 4 BARS (SLICER: up to 106, 1/4). They follow the tempo; a TIME or RATE up to 100 is as before.
+
+- **CLOCK > TEMPO** (the same setting bit as CLOCK > DELAY): the quarter note measured as above sets the tempo; the same one
+  again changes nothing. **Start** puts the beat there. A TIME in ms is no longer touched.
+- **CC 116** at 64 and up, a controller's switch learned on TIME or RATE (the pedal's number 116, PRESS or EACH), a pedal's
+  footswitch learned so (STOMP): a tap. Two taps 200 ms to 2 s apart set the tempo, the last three intervals averaged; the
+  beat on the last tap. 30 to 300 BPM.
+- **What is sent** (SEND on): a note value as 127, the setting's number as for any value.
+- **A preset's own tempo**: SAVE keeps the one playing in the slot's last byte (BPM 30 to 254, 0xFF none; px_store.h
+  `st_tempo`) when the preset has a note value; loading it sets the tempo, one without leaves it.
+
 ## Settings and the screen
 
 **Hold the FX button for 0.8 s** (a short press still cycles the effects, now when you release it) to open the **MIDI page**:
@@ -319,7 +392,7 @@ follow a tempo with another note value, set the delay's own TIME; this is not a 
 | --- | --- | --- |
 | CHANNEL | OMNI, 1 to 16 | OMNI |
 | SEND | ON, OFF | ON |
-| CLOCK > DELAY | ON, OFF | OFF |
+| CLOCK > DELAY (ettorebox: CLOCK > TEMPO) | ON, OFF | OFF |
 | USB AUDIO | ON, OFF | OFF |
 | SWITCH (the Bluetooth test image, test build 40) | MOMENT, LATCH | MOMENT |
 | INPUT (the Bluetooth test image, test build 40) | -10 DB to +10 DB, steps of 1 dB | 0 DB |

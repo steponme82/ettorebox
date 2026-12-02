@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Generates firmware/fonts_caps.h from firmware/fonts.h: the same fonts without the lowercase letters (a-z), for the
 Bluetooth audio image (PX_OWN_FX), whose flash is full: its screen draws a lowercase letter as the capital (ui_text.h
-ft_glyph). The glyphs kept are the same bytes; nothing is drawn anew.
+ft_glyph). Nothing is drawn anew.
+
+ettorebox beta 56: each glyph's pixels (fonts.h: 4 bits each, 16 levels) as 4 levels (0, 5, 10, 15 sixteenths) in a
+run-length stream, most significant bit first, from a byte of its own: 00 and 4 bits n = n + 1 blank pixels (1..16), 01, 10,
+11 = one pixel of 5, 10, 15. The rows run on from one to the next. A byte 0 ends each font (ui_text.h ft_bits reads two
+bytes). 50,366 bytes of glyphs become about 14,600.
 
    python3 tools/mkfont_caps.py
 
@@ -18,6 +23,41 @@ def c_string(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def level(a):
+    """a 16-level pixel (0..15) as one of 4 (0, 5, 10, 15 sixteenths), the nearest"""
+    return (a * 3 + 7) // 15
+
+
+def encode(pix):
+    """a glyph's pixels (4 levels each) as the run-length stream's bits (a list of 0 and 1)"""
+    out, i = [], 0
+    while i < len(pix):
+        if pix[i] == 0:
+            j = i
+            while j < len(pix) and pix[j] == 0 and j - i < 16:
+                j += 1
+            n = j - i - 1
+            out += [0, 0, n >> 3 & 1, n >> 2 & 1, n >> 1 & 1, n & 1]
+            i = j
+        else:
+            out += [pix[i] >> 1 & 1, pix[i] & 1]
+            i += 1
+    return out
+
+
+def decode(bits, count):
+    """the stream back to count pixels (the generator checks itself)"""
+    pix, p = [], 0
+    while len(pix) < count:
+        v = bits[p] << 1 | bits[p + 1]; p += 2
+        if v == 0:
+            n = bits[p] << 3 | bits[p + 1] << 2 | bits[p + 2] << 1 | bits[p + 3]; p += 4
+            pix += [0] * (n + 1)
+        else:
+            pix.append(v)
+    return pix[:count]
+
+
 def main():
     text = open(SRC).read()
     names = re.findall(r"static const op_font (FT_[A-Z]+) = ", text)
@@ -26,7 +66,8 @@ def main():
            " * (Rasmus Andersson), SIL Open Font License 1.1, see firmware/fonts/LICENSE-Inter.txt. */",
            "#pragma once",
            "#include <stdint.h>",
-           "typedef struct { uint8_t h; const char *chars; uint8_t n; const uint8_t *adv; const uint32_t *off; const uint8_t *bits; } op_font;",
+           "/* ettorebox beta 56: each glyph 4 levels in a run-length stream (tools/mkfont_caps.py, ui_text.h ft_box) */",
+           "typedef struct { uint8_t h; const char *chars; uint8_t n; const uint8_t *adv; const uint16_t *off; const uint8_t *bits; } op_font;",
            ""]
     total_in = total_out = 0
     for name in names:
@@ -39,19 +80,28 @@ def main():
         bits = [int(x, 0) for x in re.search(r"%s_bits\[\d+\] = \{([^}]*)\}" % name, text).group(1).split(",") if x.strip()]
         keep = [i for i, c in enumerate(chars) if not ("a" <= c <= "z")]
         k_chars, k_adv, k_off, k_bits = "", [], [], []
+        size_in = 0
         for i in keep:
             size = (h * adv[i] + 1) // 2
+            raw = bits[off[i]:off[i] + size]
+            pix = [level(raw[p >> 1] >> (0 if p & 1 else 4) & 15) for p in range(h * adv[i])]
+            stream = encode(pix)
+            assert decode(stream, len(pix)) == pix, (name, chars[i])
+            stream += [0] * (-len(stream) % 8)
             k_chars += chars[i]; k_adv.append(adv[i]); k_off.append(len(k_bits))
-            k_bits.extend(bits[off[i]:off[i] + size])
-        total_in += len(bits); total_out += len(k_bits)
-        out.append("/* %s: %d chars of %d (no a-z), %d bytes */" % (name, len(keep), n, len(k_bits)))
+            k_bits.extend(int("".join(str(b) for b in stream[q:q + 8]), 2) for q in range(0, len(stream), 8))
+            size_in += size
+        k_bits.append(0)                                   # (ft_bits reads two bytes: the last glyph's stream ends before it)
+        assert len(k_bits) * 8 < 65536                   # (ui_text.h ft_box keeps each glyph's place in 16 bits)
+        total_in += size_in; total_out += len(k_bits)
+        out.append("/* %s: %d chars of %d (no a-z), %d bytes (4 levels, run-length) */" % (name, len(keep), n, len(k_bits)))
         out.append("static const uint8_t %s_adv[%d] = {%s};" % (name, len(k_adv), ", ".join(str(a) for a in k_adv)))
-        out.append("static const uint32_t %s_off[%d] = {%s};" % (name, len(k_off), ", ".join(str(o) for o in k_off)))
+        out.append("static const uint16_t %s_off[%d] = {%s};" % (name, len(k_off), ", ".join(str(o) for o in k_off)))
         out.append("static const uint8_t %s_bits[%d] = {%s};" % (name, len(k_bits), ", ".join("0x%02X" % b for b in k_bits)))
         out.append("static const op_font %s = { %d, %s, %d, %s_adv, %s_off, %s_bits };" % (name, h, c_string(k_chars), len(keep), name, name, name))
         out.append("")
     open(OUT, "w").write("\n".join(out))
-    print("fonts_caps.h: %d bytes of glyphs (fonts.h: %d)" % (total_out, total_in))
+    print("fonts_caps.h: %d bytes of glyphs (the same glyphs at 16 levels: %d)" % (total_out, total_in))
 
 
 if __name__ == "__main__":

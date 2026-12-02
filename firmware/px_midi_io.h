@@ -8,7 +8,7 @@
  * messages in the same ring, so a Chocolate by cable is read as a computer is; nothing is sent back to it then (px_usbhost.h).
  * The including file provides px_midi.h, usb.c's rings, PRESET, cur_preset, load_preset, master_vol, ui_mode / ui_item /
  * ui_nitems (ui.h), st_midi, st_usb and st_commit (px_store.h), and ms_now; in the Bluetooth audio image (PX_OWN_FX) also
- * ui_pad_on (ui.h) and PX_PAD_PRESS (openpocket.c), for CC 64; CC 116 is a tap of the delay's tempo; PX_EXP_SET (openpocket.c)
+ * ui_pad_on (ui.h) and PX_PAD_PRESS (openpocket.c), for CC 64; CC 116 is a tap of the tempo (px_midi.h); PX_EXP_SET (openpocket.c)
  * for CC 117, the expression pedal.
  *
  * The ring must be emptied: usb.c leaves the host's USB packet unread (NAK) while the ring is nearly full, and the
@@ -21,6 +21,12 @@
 #endif
 #if PX_OWN_FX && !defined(PXM_SCENE)
 #define PXM_SCENE(n) ui_scene_recall(n)    /* test build 49: CC 65 to 68, a scene (ui.h) */
+#endif
+#if PX_OWN_FX && !defined(PX_SW_DO)
+#define PX_SW_DO(i, ms) ui_sw_do(i, ms)    /* ettorebox beta 56: a switch's job in the scene playing (ui.h) */
+#endif
+#if PX_OWN_FX && !defined(PX_SW_HOLD)
+#define PX_SW_HOLD(i, d) ui_sw_hold(i, d)  /* ettorebox beta 59: HOLD, a switch down (d 1) or let go (0) (ui.h) */
 #endif
 
 static px_midi_tx_t mid_tx;
@@ -77,52 +83,67 @@ static void px_midi_ble_write(const uint8_t *p, uint32_t n) { px_midi_ble_write_
 #endif
 #endif
 
-#if PX_OWN_FX
-/* test build 24: tap tempo for the delay, from a controller's footswitch (the M-VAVE Chocolate over Bluetooth, or USB). CC 116
- * at 64 and up is a tap (a footswitch's release, value 0, is not). Two taps 200 ms to 2 s apart set the delay's TIME to their
- * interval, the nearest TIME step as MIDI clock does; from the third tap on, to the mean of the last three intervals. A pause
- * of more than 2 s starts over. In this image TIME stops at 780 ms (REVERSE 390): a slower tap gives 780 */
-#define PXM_CC_TAP 116u                                /* (117, PXM_CC_EXP: px_midi.h) */
-static uint32_t tap_ms, tap_n, tap_iv[3];
-static void px_midi_tap(uint32_t ms, int *touched)
-{
-    const uint32_t d = ms - tap_ms;
-    uint32_t k, s = 0u, i;
-    int v;
-    if (!tap_n || d > 2000u) { tap_n = 1u; tap_ms = ms; return; }
-    if (d < 200u) return;                                       /* (a bounce, or a second message of one press) */
-    tap_ms = ms;
-    tap_iv[(tap_n - 1u) % 3u] = d;
-    tap_n++;
-    k = tap_n - 1u < 3u ? tap_n - 1u : 3u;
-    for (i = 0; i < k; i++) s += tap_iv[i];
-    v = px_dly_value_for_ms(PRESET.type[PX_B_DELAY], (float)s / (float)k);
-    if (PRESET.p[PX_B_DELAY][0] != v) { PRESET.p[PX_B_DELAY][0] = (uint8_t)v; *touched = 1; }
-}
-#endif
-
 /* one received event packet, from either road; *touched: the sound changed */
-static void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)
+#if PX_OWN_FX
+/* ettorebox beta 56: the Chocolate's A-D (px_midi.h px_g6.choc): a press, its job in the scene playing (px_midi.h px_sr.sw), or
+ * the boost if it is the boost's switch. Beta 59: a button whose job is HOLD acts at its press and again at its release. Beta 60:
+ * at once, nothing timed here: the Chocolate tells a long press itself, with numbers of its own (px_g6.lng, CC 51-54 by default),
+ * and a long press recalls scene 1-4 in every preset. A press is a value of 64 and up, the release one below it; with SETTINGS'
+ * SWITCH on EACH (a button that alternates 127 and 0), every message is a press */
+#endif
+static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)   /* (beta 55: out of line, PXM_SMALL) */
 {
     px_midi_msg_t m = px_midi_decode(&mid_cfg, pkt);
     if (m.type == PXM_IGNORE) return;
     if (m.type == PXM_CLOCK) {
         uint32_t q = mid_cfg.clock && free_ui ? px_midi_clock_tick(&mid_clk, ms) : 0u;
+#if PX_OWN_FX
+        if (q && (float)q != pxt.ms) pxt_set((float)q, 0, 0u);   /* (beta 55: CLOCK > TEMPO, the note values follow it) */
+#else
         if (q) {
             int v = px_dly_value_for_ms(PRESET.type[PX_B_DELAY], (float)q);
             if (PRESET.p[PX_B_DELAY][0] != v) { PRESET.p[PX_B_DELAY][0] = (uint8_t)v; *touched = 1; }
         }
+#endif
         return;
     }
-    if (m.type == PXM_START || m.type == PXM_STOP) { px_midi_clock_reset(&mid_clk); return; }
-    mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2;
 #if PX_OWN_FX
-    mid_in_n++;                                        /* (the controller's own number: the MIDI page and the editor show it) */
+    if (m.type == PXM_START || m.type == PXM_STOP) {   /* (beta 55: Start is the downbeat, bar 1's) */
+        px_midi_clock_reset(&mid_clk);
+        if (m.type == PXM_START && mid_cfg.clock && free_ui) pxt_set(pxt.ms, 1, ms);
+        return;
+    }
+#else
+    if (m.type == PXM_START || m.type == PXM_STOP) { px_midi_clock_reset(&mid_clk); return; }
+#endif
+#if !PX_OWN_FX
+    mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2;
+#else
+    { mid_last[0] = m.type; mid_last[1] = m.d1; mid_last[2] = m.d2; mid_in_n++; }   /* (the controller's own number:
+                                                        * the MIDI page and the editor show it; beta 55: once, not a replay) */
     if (m.type == PXM_CC) {                            /* test build 39: a control learned on the pedal, as the pedal's own */
         uint32_t c = m.d1, v = m.d2;
         if (c >= PXM_CC_FSL) return;                   /* (beta 54: 126 and 127 are the pedal's own footswitches, px_midi.h) */
-        if (px_learn_feed(c, v)) return;               /* (test build 46: a learn on a block page takes it, not played) */
-        if (!px_midi_map_in(&c, &v, cur_preset, &PRESET)) return;   /* (a switch's release; 51: the sound, a two-job pedal's job) */
+        const int bt = px_choc(c), lg = bt < 0 ? px_choc_long(c) : -1, down = v >= 64u || mid_cfg.each;
+        if (bt >= 0) {                                 /* ettorebox beta 56: the Chocolate's A-D, its job in the scene playing, or
+                                                        * the boost if it is its switch. Beta 60: at the press, at once */
+            const uint32_t i = PX_SW_A + (uint32_t)bt;
+            if (!down) { PX_SW_HOLD(i, 0); *touched = 1; return; }   /* (a release: a HOLD's block back, else nothing) */
+            if (!free_ui) return;
+            if (px_g6.boost_sw == 3u + (uint32_t)bt) px_boost ^= 1u;
+            else if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) { PX_SW_HOLD(i, 1); *touched = 1; } }   /* (beta 59:
+                                                        * HOLD, until the release; a button that latches cannot hold) */
+            else { PX_SW_DO(i, ms); *touched = 1; }
+            return;
+        }
+        if (lg >= 0) {                                 /* beta 60: its long press, as the Chocolate sends it: scene 1-4 */
+            if (down && free_ui) { PXM_SCENE((uint32_t)lg); *touched = 1; }
+            return;
+        }
+        if (c != px_g6.exp_cc || !px_sw_exp_in(&c, &v, &PRESET)) return;   /* (beta 56: the expression pedal, as the scene playing
+                                                        * has it. Beta 60: nothing else, no number of the pedal's own: a message
+                                                        * that is none of these is only counted, for the MIDI page and the editor) */
+        px_aw_feed(c, m.d2, ms, cur_preset, &PRESET);  /* (beta 55: the WAH's AUTO OFF, by the pedal's own value) */
         m.d1 = (uint8_t)c; m.d2 = (uint8_t)v;
     }
 #endif
@@ -137,8 +158,10 @@ static void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)
 #if PX_OWN_FX
     } else if (m.d1 == 64u) {                          /* CC 64 (a sustain pedal) at 64 and up: a SYN PAD catches the chord */
         if (m.d2 >= 64u && ui_pad_on()) PX_PAD_PRESS();
-    } else if (m.d1 == PXM_CC_TAP) {                   /* CC 116 at 64 and up: a tap of the delay's tempo (test build 24) */
-        if (m.d2 >= 64u && free_ui) px_midi_tap(ms, touched);
+    } else if (m.d1 == PXM_CC_TAP) {                   /* CC 116 at 64 and up: a tap of the tempo (test build 24; beta 55) */
+        if (m.d2 >= 64u && free_ui) px_midi_tap(ms);
+    } else if (m.d1 == PXM_CC_BOOST) {                 /* CC 69 (beta 56): the boost, on at 64 and up, off below */
+        px_boost = (uint8_t)(m.d2 >= 64u);
     } else if (m.d1 == PXM_CC_EXP) {                   /* CC 117: the expression pedal's position (test build 25). Not a
                                                         * preset change: nothing to save, nothing redrawn, on every page */
         PX_EXP_SET(m.d2);
@@ -181,7 +204,12 @@ static void px_midi_service(void)
                                                 * (a block flipped and flipped back, two presets for one). The editor's SysEx
                                                 * is not in this ring. Cable lost: Bluetooth is read again, the spare */
 #endif
+#if PX_OWN_FX
+    while (ble_in_r != ble_in_w) px_midi_in(ble_in_q[ble_in_r++ % BLE_MQ], PXM_MS(), free_ui, &touched);   /* (beta 55: the
+                                                * USB ring's clock, px_midi.h PXM_MS) */
+#else
     while (ble_in_r != ble_in_w) px_midi_in(ble_in_q[ble_in_r++ % BLE_MQ], ms_now(), free_ui, &touched);
+#endif
 #endif
     if (midi_in_overflow && mi_r == mi_w) midi_in_overflow = 0;   /* usb.c stopped queueing on overflow: start over */
     if (touched) px_midi_tx_sync(&mid_tx, &PRESET, cur_preset);   /* what the host sent is not sent back */

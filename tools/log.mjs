@@ -275,13 +275,24 @@ export function c1Words(c1) {
 // 12: the second core and its fault record, from test build 13 also W, the reverb loop's cuts
 // (test build 19: c1r, the tenth line, "C1R RV n@ms ...": the second core's revivals and its last fault's registers; test build
 // 28: le, the eleventh, "LE ...": the LE links and the editor; test build 33: cen, the twelfth, "CEN ...": the central role for the
-// footswitch, until test build 32 the end of the LE line)
-export function diagFields([boot, last, ble, link, trace, hci, l6, isr, c1, c1r, le, cen]) {
+// footswitch, until test build 32 the end of the LE line; ettorebox beta 56: snd, the thirteenth, "SND ...": the last sound change's
+// gap, the longest since power-on, the engine's set and the NAM model's loading)
+export function diagFields([boot, last, ble, link, trace, hci, l6, isr, c1, c1r, le, cen, snd]) {
   const a2dp = l6 && l6.startsWith("A2") ? l6 : undefined, fifo = l6 && l6.startsWith("FIFO") ? l6 : undefined;
   const hci0 = l6 && !a2dp && !fifo ? l6 : undefined;
   return { boot: parseBoot(boot), lastBoot: parseLast(last), ble: parseBle(ble), link, trace, hci, hci0, a2dp, fifo, isr, c1,
            c1r: c1r && c1r.startsWith("C1R") ? c1r : undefined, le: le && le.startsWith("LE ") ? le : undefined,   // (le: test build 28)
-           cen: cen && cen.startsWith("CEN ") ? cen : undefined };   // (cen: test build 33)
+           cen: cen && cen.startsWith("CEN ") ? cen : undefined,   // (cen: test build 33)
+           snd: snd && snd.startsWith("SND ") ? snd : undefined };   // (snd: ettorebox beta 56)
+}
+// the sound change's line in words (ettorebox beta 56, firmware/openpocket.c snd_line): "SND GAP 23.4 MAX 41.0 SET 12.3 LOAD 210 N 3"
+// (ms; GAP: from the change to the sound back, its fades included; SET: the engine's set with the audio held; LOAD: the last NAM
+// model's loading, N how many since power-on)
+export function sndWords(snd) {
+  const m = /^SND GAP ([\d.]+|-) MAX ([\d.]+) SET ([\d.]+) LOAD (\d+) N (\d+)/.exec(snd || "");
+  if (!m) return null;
+  const gap = m[1] === "-" ? "a change still fading in" : `the last change's gap ${m[1]} ms`;
+  return `${gap}, the longest since power-on ${m[2]} ms; the engine's set ${m[3]} ms; the last NAM model's loading ${m[4]} ms (${m[5]} since power-on)`;
 }
 // the c1 regs line in words (test build 19, firmware/bt/bt_a2dp.c bt_c1r_line)
 export function c1rWords(c1r) {
@@ -332,6 +343,7 @@ export function show(r, prev, say) {
   if (r.link) say(`link       ${r.link}`);
   if (r.le) say(`le         ${r.le}`);   // (test build 28: the LE links, the editor; up to 32 the central role for the footswitch)
   if (r.cen) say(`cen        ${r.cen}`);   // (test build 33: the central role for the footswitch)
+  if (r.snd) say(`sound      ${sndWords(r.snd) || r.snd}`);   // (ettorebox beta 56: the gap at a sound change)
   if (r.trace) say(`trace      ${r.trace}`);
   if (r.hci) say(`hci        ${r.hci}`);
   if (r.hci0) say(`hci0       ${r.hci0}`);

@@ -759,6 +759,9 @@ static char *bt_le_ed_text(char *o)
  * bt_le_watch: count, the last one's time); the editor's words. Up to test build 32 the central role's words followed here: with
  * test build 33's GATT server and filter words the line passed the 223 characters a line holds (its end, the footswitch's
  * outcome, cut off) and, with a phone's updates as well, the 300 of t: they have the twelfth line, bt_le_cen_line */
+#if defined(__clang__)   /* (ettorebox beta 55: a status line's text, compiled for size: the flash is full) */
+__attribute__((minsize))
+#endif
 void bt_le_line(char *out)
 {
     char t[300], *o = t;
@@ -818,6 +821,9 @@ void bt_le_line(char *out)
  * is enough) and RSSI (LF), the addresses connected to that had no BLE MIDI (SK); then the scanner's: reports posted to the host
  * (RH, test build 31, bt_a2dp.c), read (RAW), the scanner opened again (SO); the LE radio entities last (le_hw_text), the first
  * words cut off should a line pass 223 characters. With the role off, "CEN KEY" and the radio entities */
+#if defined(__clang__)   /* (ettorebox beta 55: a status line's text, compiled for size: the flash is full) */
+__attribute__((minsize))
+#endif
 void bt_le_cen_line(char *out)
 {
     static const char *const ST[5] = {"OFF", "SCAN", "INIT", "LINK", "PAUSE"};

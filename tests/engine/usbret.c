@@ -52,6 +52,20 @@ static void run_m(const px_preset_t *p, float *y, float *r, int mode)
     px_engine_ret(&e, PX_PART_ALL, 0, PX_RT_NONE, 0);
 }
 static void run(const px_preset_t *p, float *y) { run_m(p, y, 0, PX_OUT_MONO); }
+static int16_t snd[N];
+static void run_s(const px_preset_t *p, float *y)      /* (beta 56: as run, the USB block's send into snd) */
+{
+    px_engine_init(&e, SR);
+    px_engine_set(&e, p);
+    memset(snd, 0, sizeof snd);
+    for (int k = 0; k < N; k += 64) {
+        px_engine_ret(&e, PX_PART_ALL, rt_x ? xr + k : 0, rt_at, 0);
+        px_engine_snd(&e, PX_PART_ALL, snd + k);
+        px_engine_process(&e, in + k, y + k, 64);
+    }
+    px_engine_ret(&e, PX_PART_ALL, 0, PX_RT_NONE, 0);
+    px_engine_snd(&e, PX_PART_ALL, 0);
+}
 /* the two-core pipeline, as firmware/px_audio.h dsp_pipe_run: POST on the previous block's network output, PRE and NAM on
  * this block; the output one block later. Each part told of the return of the block it works on */
 static void run_pipe(const px_preset_t *p, float *y)
@@ -123,7 +137,7 @@ static void preset(px_preset_t *p, int nam)
     p->on[PX_B_DRIVE] = 1; p->type[PX_B_DRIVE] = PX_DRV_TS9; memset(p->p[PX_B_DRIVE], 50, 5);
     p->on[PX_B_AMP] = 1; p->type[PX_B_AMP] = nam ? PX_AMP_NAM : PX_AMP_TWIN; memset(p->p[PX_B_AMP], 50, 5);
     if (nam) p->p[PX_B_AMP][0] = 0;                    /* (the first factory model) */
-    p->on[PX_B_CAB] = 1; p->type[PX_B_CAB] = 0; memset(p->p[PX_B_CAB], 50, 5);
+    p->on[PX_B_CAB] = 0;                               /* (ettorebox beta 56: no cabinet here; its place, the USB block: 8.) */
     p->on[PX_B_DELAY] = 1; p->type[PX_B_DELAY] = PX_DLY_DIGITAL; memset(p->p[PX_B_DELAY], 50, 5);
     p->on[PX_B_REVERB] = 1; p->type[PX_B_REVERB] = PX_REV_HALL; memset(p->p[PX_B_REVERB], 50, 5);
 }
@@ -261,6 +275,43 @@ int main(void)
                  db(sqrtf(d2 / N)), db(m));
         ok(m < 1e-5f && d2 > 1e-6f, what);
         rt_cut = 0; rt_at = PX_RT_NONE;
+        guitar();
+    }
+
+    {   /* 8. ettorebox beta 56: the USB block in the CAB's place (px_dsp.h). SEND taps the chain there (16 bits, the input's
+         * scale x 2), the sound untouched; RETURN at 0 dB adds the computer's sound there exactly as USB RETURN before that
+         * place did; LOOP's MIX 0 is the guitar alone, 100 the computer's sound alone from there; no sound given: the guitar
+         * as it is */
+        px_preset_t p, q; preset(&p, 0);
+        guitar(); flute();
+        rt_at = PX_RT_NONE; rt_x = 0; run(&p, o_a);
+        q = p; q.on[PX_B_CAB] = 1; q.type[PX_B_CAB] = PX_USB_SEND; memset(q.p[PX_B_CAB], 0, 5); q.p[PX_B_CAB][0] = 80; q.p[PX_B_CAB][4] = PX_USB_MARK;
+        run_s(&q, o_b);
+        const int a0 = (int)(0.1f * SR), a1 = a0 + (int)(0.5f * SR);
+        int lo = 0, hi = 0;
+        for (int k = 0; k < a0 - 64; k++) if (snd[k]) lo = 1;
+        for (int k = a0; k < a1; k++) if (snd[k] > 1000 || snd[k] < -1000) hi = 1;
+        ok(maxdiff(o_a, o_b, 0, N) == 0.0f && !lo && hi, "USB block SEND: the chain's sound into the send where the block sits, the output untouched");
+        q.p[PX_B_CAB][0] = 0; run_s(&q, o_b);
+        lo = 0; for (int k = 0; k < N; k++) if (snd[k]) lo = 1;
+        ok(!lo, "USB block SEND at OFF: nothing sent");
+        rt_x = 1;
+        px_preset_t r = p; rt_at = PX_B_CAB; run(&r, o_c);   /* (USB RETURN before the CAB's place, the build-43 way) */
+        rt_at = PX_RT_NONE;
+        q.type[PX_B_CAB] = PX_USB_RET; q.p[PX_B_CAB][0] = 80; run_s(&q, o_b);
+        ok(maxdiff(o_b, o_c, 0, N) == 0.0f && maxdiff(o_b, o_a, 0, N) > 1e-3f, "USB block RETURN at 0 dB: the computer's sound added there, bit for bit as USB RETURN at that place");
+        q.type[PX_B_CAB] = PX_USB_LOOP; q.p[PX_B_CAB][0] = 80; q.p[PX_B_CAB][1] = 80; q.p[PX_B_CAB][2] = 0; run_s(&q, o_b);
+        ok(maxdiff(o_b, o_a, 0, N) == 0.0f, "USB block LOOP at MIX 0: the guitar alone");
+        q.p[PX_B_CAB][2] = 100; run_s(&q, o_b);
+        const int f0 = (int)(0.3f * SR), f1 = (int)(0.8f * SR);
+        const float g82 = amp_at(o_b, 82.41f, f0, f1), g82a = amp_at(o_a, 82.41f, f0, f1), fl = amp_at(o_b, 880.0f, f0, f1);
+        char what[200];
+        snprintf(what, sizeof what, "USB block LOOP at MIX 100: the computer's sound alone from there (the guitar %.1f dB under, the flute %.1f dB)",
+                 db(g82 / (g82a > 1e-9f ? g82a : 1e-9f)), db(fl));
+        ok(g82 < g82a * 0.01f && fl > 0.01f, what);
+        rt_x = 0; run_s(&q, o_b);
+        ok(maxdiff(o_b, o_a, 0, N) == 0.0f, "USB block LOOP with no sound from the computer: the guitar as it is");
+        rt_x = 1; rt_at = PX_RT_NONE;
         guitar();
     }
 
