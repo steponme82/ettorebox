@@ -1961,6 +1961,35 @@ for 64 samples against 4.9, TAPE FLUTE 5.4, without vector instructions): the CP
 
 7. The editor (reload the page): SYN lists RHODES with its five settings.
 
+## Test build 61 (ettorebox beta 61): two Bluetooth names, and the web editor's diary
+
+Beta 60 with (MANUAL.md, section 7):
+- **Two Bluetooth names.** The music is **ettorebox audio** (Settings > Bluetooth); the editor and the MIDI apps see
+  **ettorebox MIDI** (MIDIWeb's Bluetooth MIDI panel, GarageBand, AUM). Up to beta 60 both were **ettorebox**, two entries of
+  the same name on a phone. A phone paired before reconnects by itself, and may keep the old name until the pedal is forgotten
+  and paired again.
+- **The web editor** (on the site, with any firmware): MIDIWeb's black screen is fixed.
+  - A log taken during the black screen showed the phone's link up the whole time, every request answered, and the page
+    stopped right as the editor was first drawn.
+  - The editor's new diary then named the loop. MIDIWeb 2.5 reports each port opened as a change of the ports, and the editor
+    opened its own "MIDIWeb Out" again at each change, for ever: as the editor was first drawn, as its MIDI section was shown,
+    and as a device came.
+  - The diary stays. A page that stopped shows, at its next opening, **Last time the editor stopped** and its last steps:
+    each message to and from the pedal, each part of the page drawn (its file and line), each device opened.
+  - Over Bluetooth the editor pings every 3 s.
+
+The room it takes: flash 36,004 bytes free (beta 60: 36,020). Main RAM 2,016 free and the RAM code window 1,256 free, both as
+in beta 60. `INFO` says "v42 FX15". The start-up screen says `BETA 61`. The release image is unchanged (`d96b2adf`).
+
+### What to check
+
+1. The start-up screen says `BETA 61`.
+2. On the iPhone, forget **ettorebox** in Settings > Bluetooth, then pair **ettorebox audio**: music plays as before.
+3. In MIDIWeb's Bluetooth MIDI panel, connect **ettorebox MIDI**, then open the editor and its MIDI section: it stays up, and
+   MIDIWeb's own ports are listed among the controllers.
+4. If the editor goes black: open it again and send a screenshot of the box at the top. Then run
+   `node tools/op.mjs log --count 1`.
+
 ## Test build 60 (ettorebox beta 60): the Chocolate's long presses, no MIDI numbers of the pedal's own, SCENES' live view
 
 Beta 59 with (MANUAL.md, sections 5 and 6):

@@ -11,7 +11,8 @@
  *   advertising data   flags (LE general discoverable, BR/EDR not supported) + complete list of 128-bit service UUIDs
  *                      (BLE-MIDI 03B80E5A-EDE8-4B33-A751-6CE34EC4C700, little endian): 21 of the 31 bytes
  *   scan response      complete local name "OpenPocket": 12 bytes (the Bluetooth audio image, ettorebox since beta 52:
- *                      "ettorebox", 11 bytes)
+ *                      "ettorebox", 11 bytes; since beta 61 "ettorebox MIDI", 16 bytes: the classic side, the music, is
+ *                      "ettorebox audio" (bt/bt_glue.c), and a phone listed two "ettorebox" side by side)
  * Transmit power is the library's own power table (no stored trims are read: docs/BLE-TEST.md). */
 #pragma once
 #include <stdint.h>
@@ -24,7 +25,7 @@ static uint8_t ble_adv_data[] = {
     0x00, 0xC7, 0xC4, 0x4E, 0xE3, 0x6C, 0x51, 0xA7, 0x33, 0x4B, 0xE8, 0xED, 0x5A, 0x0E, 0xB8, 0x03,
 };
 #if OP_BT_AUDIO
-static uint8_t ble_scan_rsp[] = { 10, 0x09, 'e','t','t','o','r','e','b','o','x' };
+static uint8_t ble_scan_rsp[] = { 15, 0x09, 'e','t','t','o','r','e','b','o','x',' ','M','I','D','I' };
 #else
 static uint8_t ble_scan_rsp[] = { 11, 0x09, 'O','p','e','n','P','o','c','k','e','t' };
 #endif

@@ -642,7 +642,9 @@ With SETTINGS' SEND on, the pedal sends Program Change and Control Change for wh
 
 ### Music from your phone
 
-1. On the phone, **Settings > Bluetooth**: **ettorebox** appears under other devices. Tap it: it pairs with no PIN.
+1. On the phone, **Settings > Bluetooth**: **ettorebox audio** appears under other devices. Tap it: it pairs with no PIN.
+   (The pedal has two Bluetooth names since beta 61: **ettorebox audio** is the music, **ettorebox MIDI** the editor and the
+   MIDI apps. Up to beta 60 both were **ettorebox**.)
 2. Play music: it comes out of the pedal's output, mixed with your guitar, after the MASTER volume. The phone's own volume
    sets its level. It keeps playing in the tuner.
 3. The pairing is kept across power-offs, and at power-on the pedal calls the last phone back (once the Chocolate has
@@ -651,21 +653,24 @@ With SETTINGS' SEND on, the pedal sends Program Change and Control Change for wh
 The music is mono, unless SETTINGS' **OUTPUT** is on STEREO. **BT POWER** (HIGH, MID, LOW) sets the radio's transmit power.
 Holding REV at power-on starts without Bluetooth. There is no play or pause from the pedal: use the phone.
 
-If you paired the pedal under its old name (OpenPocket, up to beta 51), the phone reconnects by itself but may keep the old
-name until it reads it again: forget the pedal and pair again if you want the new name.
+If you paired the pedal under an old name (OpenPocket up to beta 51, ettorebox up to beta 60), the phone reconnects by itself
+but may keep the old name until it reads it again: forget the pedal and pair again if you want the new name.
 
 ### The editor over Bluetooth
 
 The web editor also reaches the pedal over Bluetooth MIDI, beside the Chocolate and the music:
 
 - **iPhone, iPad:** Safari has no Web MIDI. Open the editor in a Web MIDI browser such as **MIDIWeb**, connect
-  **ettorebox** from its Bluetooth MIDI panel, then press **Connect** on the page.
-- **Android:** the editor in Chrome, **Connect**. If it does not find the pedal, connect **ettorebox** with a BLE MIDI app
-  first, leave it connected, and press Connect again.
+  **ettorebox MIDI** from its Bluetooth MIDI panel, then press **Connect** on the page.
+- **Android:** the editor in Chrome, **Connect**. If it does not find the pedal, connect **ettorebox MIDI** with a BLE MIDI
+  app first, leave it connected, and press Connect again.
 - **Mac:** unplug the pedal's USB cable, then **Audio MIDI Setup**, **Window > Show MIDI Studio**, the Bluetooth button:
-  **ettorebox**, **Connect**. Then the editor in Chrome.
+  **ettorebox MIDI**, **Connect**. Then the editor in Chrome.
 
 The first connection reads the pedal's catalogue: about 20 s over Bluetooth, then the browser keeps it.
+
+If the page stops on the way (on an iPhone MIDIWeb shows a black screen), open the editor again: a box at the top, **Last
+time the editor stopped**, lists its last steps, which say where it stopped. Send a screenshot of it with your report.
 
 ### What runs at once
 
