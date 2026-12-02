@@ -14,8 +14,7 @@ import { initPhone } from "./edphone.js";
 
 let pingTimer = null, connecting = false, progress = 0;
 // (ettorebox, 2026-12-02) a slow link: Bluetooth, told by how long STATE takes (a few ms over USB, a quarter of a second over
-// Bluetooth); editor.html?bt treats any link so, to try it. Over it the ping goes every 3 s (the pedal's watch lasts 5), and
-// the other MIDI devices are opened only in the MIDI section (edmidi.js)
+// Bluetooth); editor.html?bt treats any link so, to try it. Over it the ping goes every 3 s (the pedal's watch lasts 5)
 const FORCE_SLOW = new URLSearchParams(location.search).has("bt");
 // the diary's words for each message to and from the pedal, while a connection is made (eddiary.js); not the 52 presets
 // read after it (SLOT_GET), which would push the steps before them out of the diary

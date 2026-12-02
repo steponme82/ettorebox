@@ -162,7 +162,8 @@ export class Editor {
   // the first OpenPocket port that answers INFO
   async connect() {
     const outs = [...this.access.outputs.values()];
-    for (const input of this.access.inputs.values()) {
+    // (a copy of the list: MIDIWeb 2.5 puts a port it opened back into it, and the loop came round to the same port again)
+    for (const input of [...this.access.inputs.values()]) {
       if (input.state === "disconnected" || !PORT_RE.test(input.name || "")) continue;
       // (ettorebox, 2026-12-02: a phone may list a pedal it met before beside the one there now, both by the same name)
       const output = outs.find((o) => o.name === input.name && o.state !== "disconnected") || outs.find((o) => o.name === input.name) ||

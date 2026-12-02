@@ -86,26 +86,31 @@ function pedalMeaning(m) {
 }
 
 // ---- the other devices ----
-// (ettorebox, 2026-12-02) over a slow link (Bluetooth: a phone) they stay closed until "Listen to them" in the MIDI section:
-// MIDIWeb on an iPhone stopped the page each time they were opened, as the editor was first drawn and again as the MIDI
-// section was shown (its own "MIDIWeb In" among them since its 2.5). Each one opened goes into the diary (eddiary.js) first
+// (ettorebox, 2026-12-02) MIDIWeb 2.5 on an iPhone reports each port opened at once, as a change of the ports, and puts the
+// port back into the list being gone through. Listening again at each change opened its own "MIDIWeb Out" over and over in the
+// same millisecond (the editor's diary), and the page went black: as the editor was first drawn, and as the MIDI section was
+// shown. So listen() goes through a copy of the list and never runs inside itself, and a change of the ports listens again
+// only when a port came or went. Each port opened goes into the diary (eddiary.js) first
 const isPedal = (input) => app.ed && app.ed.link && input === app.ed.link.input;
-let listening = false;
-const listenNow = () => !app.slow;
-const closedOthers = () => (app.access ? [...app.access.inputs.values()] : []).filter((i) => !isPedal(i) && i.state !== "disconnected").map((i) => i.name || "MIDI device");
+let inListen = false, portsSeen = "";
+const portsKey = () => (app.access ? [...app.access.inputs.values()] : []).filter((i) => i.state !== "disconnected")
+  .map((i) => `${i.id || ""}:${i.name || ""}`).sort().join("|");
 function listen() {
-  heard.clear();
-  listening = false;
-  // only once the pedal is known: while it is being looked for, its own port must keep the handler the search gave it
-  if (!app.access || app.conn !== "ready") return;
-  listening = true;
-  for (const input of app.access.inputs.values()) {
-    if (isPedal(input) || input.state === "disconnected") continue;
-    heard.set(input.id || input.name, input.name || "MIDI device");
-    diaryNote(`opening another MIDI device: ${input.name || "unnamed"}`);
-    input.onmidimessage = (ev) => fromController(input, ev.data);
-    if (input.open) Promise.resolve(input.open()).catch(() => { });
-  }
+  if (inListen) return;
+  inListen = true;
+  try {
+    heard.clear();
+    // only once the pedal is known: while it is being looked for, its own port must keep the handler the search gave it
+    if (!app.access || app.conn !== "ready") return;
+    portsSeen = portsKey();
+    for (const input of [...app.access.inputs.values()]) {
+      if (isPedal(input) || input.state === "disconnected") continue;
+      heard.set(input.id || input.name, input.name || "MIDI device");
+      diaryNote(`opening another MIDI device: ${input.name || "unnamed"}`);
+      input.onmidimessage = (ev) => fromController(input, ev.data);
+      if (input.open) Promise.resolve(input.open()).catch(() => { });
+    }
+  } finally { inListen = false; }
 }
 function note(from, m, meaning, kind = "") {
   const what = m.type === "cc" ? `CC ${m.cc} = ${m.value}` : m.type === "pc" ? `Program ${m.program}` : m.type;
@@ -399,16 +404,6 @@ async function uaToggle() {
 }
 
 // ---- the connection ----
-// the other devices: open ones as chips; over Bluetooth, closed ones by name and the button that opens them
-function controllers(others) {
-  if (others.length) return others.map((n) => h("span", { class: "chip ok", text: n }));
-  const closed = listening ? [] : closedOthers();
-  if (!closed.length) return h("span", { class: "dim", text: "None. Plug a MIDI controller into this computer and it shows up here." });
-  return h("div", { class: "midi-closed" },
-    h("div", { class: "chips-row" }, closed.map((n) => h("span", { class: "chip dim", text: n }))),
-    h("button", { type: "button", class: "btn small", id: "midilisten", text: "Listen to them", onclick: () => { listen(); renderAll(); } }),
-    h("p", { class: "dim small", text: "Left closed over Bluetooth: in MIDIWeb on an iPhone, opening them stopped the page. Open them only to play the pedal from one of them through this page." }));
-}
 function renderConn() {
   const el = $("midiconn");
   el.textContent = "";
@@ -420,7 +415,7 @@ function renderConn() {
       h("dt", { text: "Pedal" }), h("dd", { text: `${info.identity.replace(/_9?\d+$/, "")} · ${fwLabel(info.version)}` }),
       h("dt", { text: "USB MIDI port" }), h("dd", { text: info.port }),
       h("dt", { text: "Editor protocol" }), h("dd", { text: `version ${info.proto}` }),
-      h("dt", { text: "Controllers" }), h("dd", { id: "midictl" }, controllers(others)),
+      h("dt", { text: "Controllers" }), h("dd", { id: "midictl" }, others.length ? others.map((n) => h("span", { class: "chip ok", text: n })) : h("span", { class: "dim", text: "None. Plug a MIDI controller into this computer and it shows up here." })),
       ua && h("dt", { text: "USB audio" }),
       ua && h("dd", { id: "uarow" }, h("span", { id: "uastate", text: uaText(ua) }), " ",
         h("button", { type: "button", class: "btn small", id: "uabtn", text: ua.on ? "Turn off" : "Turn on", onclick: uaToggle }))),
@@ -833,19 +828,16 @@ export function initMidi() {
   on("conn", () => {
     learning = null; catching = null;
     g6Failed = false;
-    if (app.conn === "ready") {
-      if (listenNow()) listen(); else { heard.clear(); listening = false; }
-      app.ed.onMidi = fromPedal; app.ed.onMidiIn = fromPedalIn; loadUa(); loadPmap(); loadGlobals();
-    } else { ua = null; pmap = null; plist = null; g6 = null; }
+    if (app.conn === "ready") { listen(); app.ed.onMidi = fromPedal; app.ed.onMidiIn = fromPedalIn; loadUa(); loadPmap(); loadGlobals(); } else { ua = null; pmap = null; plist = null; g6 = null; }
     renderAll();
   });
-  on("ports", () => { if (listening || listenNow()) listen(); if (app.view === "midi") { renderConn(); renderMap(); } });
+  on("ports", () => { if (portsKey() !== portsSeen) listen(); if (app.view === "midi") { renderConn(); renderMap(); } });
   // (protocol 6: another preset, or a change made on the pedal, which may have learned there: its own controls read again)
   on("state", (o) => {
     if (!app.st) return;
     if (plist && (plist.slot !== app.st.slot || (o && o.push && app.view === "midi"))) loadPlist().then(() => { if (app.view === "midi") renderMap(); });
     else if (app.view === "midi") renderMap();
   });
-  on("view", () => { if (app.view === "midi") { if (!listening && listenNow()) listen(); renderAll(); } else { learning = null; learnt = ""; } });
+  on("view", () => { if (app.view === "midi") renderAll(); else { learning = null; learnt = ""; } });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && (learning || catching)) { learning = null; if (catching) { clearTimeout(catching.timer); catching = null; learnt = ""; } renderMap(); } });
 }
