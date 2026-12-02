@@ -3,7 +3,8 @@
 // them, the DSP load, the keyboard. The sections themselves: edsound.js, edpresets.js, edmodels.js, edmidi.js.
 
 import { app, $, h, icon, on, emit, say, busy, fwLabel } from "./edcore.js";
-import { Editor } from "./pxedit.js";
+import { Editor, C } from "./pxedit.js";
+import * as diary from "./eddiary.js";
 import { initPresets, loadBank, refreshSlots, refreshBank, stepPreset, save, comparing, compareSlotChanged, compareBeforeUnload } from "./edpresets.js";
 import { initSound } from "./edsound.js";
 import { initModels, loadAssets } from "./edmodels.js";
@@ -12,6 +13,17 @@ import { initScenes } from "./edscenes.js";
 import { initPhone } from "./edphone.js";
 
 let pingTimer = null, connecting = false, progress = 0;
+// (ettorebox, 2026-12-02) a slow link: Bluetooth, told by how long STATE takes (a few ms over USB, a quarter of a second over
+// Bluetooth); editor.html?bt treats any link so, to try it. Over it the ping goes every 3 s (the pedal's watch lasts 5), and
+// the other MIDI devices are opened only in the MIDI section (edmidi.js)
+const FORCE_SLOW = new URLSearchParams(location.search).has("bt");
+// the diary's words for each message to and from the pedal, while a connection is made (eddiary.js); not the 52 presets
+// read after it (SLOT_GET), which would push the steps before them out of the diary
+const CMD = Object.fromEntries(Object.entries(C).map(([k, v]) => [v, k]));
+const tap = (dir, d) => {
+  if (!diary.traced() || (d[0] === 0xF0 && d[4] === C.SLOT_GET)) return;
+  diary.note(`${dir === "out" ? "→" : "←"} ${d[0] === 0xF0 ? CMD[d[4]] || `command ${d[4]}` : "MIDI"}, ${d.length} B`);
+};
 
 // ---- the connection ----
 function setConn(c) {
@@ -31,34 +43,46 @@ async function connect() {
   if (!app.access && !navigator.requestMIDIAccess) { setConn("unsupported"); return; }   /* (the demo brings its own access) */
   connecting = true;
   const was = app.conn;
+  const run = diary.begin(was === "lost" ? "connecting again (the link was lost)" : app.demo ? "connecting to the demo" : "connecting");
   try {
     if (was !== "lost") setConn("searching");
     try { app.access = app.access || await navigator.requestMIDIAccess({ sysex: true }); }
-    catch (_) { setConn("denied"); return; }
+    catch (_) { diary.settle("MIDI access refused", run); setConn("denied"); return; }
     app.access.onstatechange = onPorts;
+    diary.note(`MIDI inputs: ${[...app.access.inputs.values()].map((i) => `${i.name || "?"}${i.state === "disconnected" ? " (gone)" : ""}`).join(", ") || "none"}`);
     const e = new Editor(app.access);
+    e.tap = tap;
     const info = await e.connect();
-    if (!info) { setConn(was === "lost" ? "lost" : "notfound"); return; }
+    if (!info) { diary.settle("no pedal answered", run); setConn(was === "lost" ? "lost" : "notfound"); return; }
+    diary.note(`the pedal: ${info.identity} ${info.version}, protocol ${info.proto}, on ${info.port}`);
     app.ed = e; app.info = info;
     e.onLost = lost;
     if (was !== "lost") { progress = 0; setConn("loading"); }
     app.cat = await e.catalog((f) => { progress = f; const b = $("gatebar"); if (b) b.style.width = `${Math.round(f * 100)}%`; });
+    const t = performance.now();
     app.st = await e.state();
+    app.slow = FORCE_SLOW || performance.now() - t > 100;
+    diary.note(`STATE in ${Math.round(performance.now() - t)} ms${app.slow ? ": a slow link, Bluetooth" : ""}`);
     app.focus = app.st.focus;
     app.slots = await e.list();
     await loadAssets();
     e.onState = onPush;
     await e.watch(true);
     $("status").textContent = app.demo ? "DEMO" : `${info.identity.replace(/_9?\d+$/, "")} · ${fwLabel(info.version, true)}`;
+    diary.note("ready: drawing the editor");
     setConn("ready");
     emit("slots"); emit("state", {});
+    diary.note("ready: drawn");
     clearInterval(pingTimer);
-    pingTimer = setInterval(ping, 1000);
+    pingTimer = setInterval(ping, app.slow ? 3000 : 1000);
     pinged = Date.now();
     ping();
     loadBank();
+    // (a page that stops while the browser paints it gets no frame: the diary's last word is then "drawn")
+    requestAnimationFrame(() => { diary.note("the first frame painted"); setTimeout(() => diary.settle("running", run), 3000); });
     if (was === "lost") say("The pedal is back.", "ok");
   } catch (e) {
+    diary.settle(`stopped: ${e.message}`, run);
     if (app.ed) app.ed.close();
     app.ed = null;
     setConn(was === "lost" ? "lost" : "notfound");
@@ -97,8 +121,16 @@ async function ping() {
   } catch (_) { }
 }
 
-// a change made on the pedal
+// a change made on the pedal. (ettorebox, 2026-12-02) The first push after a quiet second goes into the diary, and again once
+// drawn: a page that stops on one says so (MIDIWeb went black at a press of the Chocolate, 2026-12-01)
+let pushNoted = 0;
 function onPush(s) {
+  const mark = !diary.traced() && Date.now() - pushNoted > 1000;
+  if (mark) { pushNoted = Date.now(); diary.note(`the pedal pushed its state: preset ${s.slot + 1}`); }
+  showPush(s);
+  if (mark) diary.note("the push drawn");
+}
+function showPush(s) {
   const slotChanged = !app.st || s.slot !== app.st.slot, saved = app.st && app.st.dirty && !s.dirty && !slotChanged;
   if (comparing()) { if (!slotChanged) return; compareSlotChanged(); }
   app.st = s;
@@ -199,7 +231,24 @@ function renderGate() {
   const g = $("gate"), build = GATE[app.conn];
   g.hidden = !build;
   g.textContent = "";
-  if (build) g.append(h("div", { class: "gate-in" }, build()));
+  if (build) g.append(h("div", { class: "gate-in" }, diaryBox(), build()));
+}
+// (ettorebox, 2026-12-02) the page stopped on the way the last time (eddiary.js): its last steps, to send
+function diaryBox() {
+  const r = diary.stopped();
+  if (!r) return null;
+  const text = diary.stopText(r), pre = h("pre", { class: "diary-steps", text });
+  const copy = async (ev) => {
+    try { await navigator.clipboard.writeText(`ettorebox editor, ${new Date(r.t0).toISOString()}\n${diary.stopText(r, 60)}`); ev.target.textContent = "Copied"; }
+    catch (_) { getSelection().selectAllChildren(pre); ev.target.textContent = "Selected: copy it"; }
+  };
+  return h("div", { class: "diary", role: "note" },
+    h("h2", { text: "Last time the editor stopped" }),
+    h("p", { class: "dim small", text: `${new Date(r.t0).toLocaleString()}. Its last steps tell where: send a screenshot of them, or copy them.` }),
+    pre,
+    h("div", { class: "diary-acts" },
+      h("button", { type: "button", class: "btn small", text: "Copy", onclick: copy }),
+      h("button", { type: "button", class: "btn small", text: "Dismiss", onclick: () => { diary.dismiss(); renderGate(); } })));
 }
 
 // ---- the sections ----
