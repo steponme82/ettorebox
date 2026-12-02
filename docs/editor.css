@@ -229,6 +229,10 @@ body[data-view="sound"] #view-sound, body[data-view="models"] #view-models, body
 .diary-steps { margin: 0; max-block-size: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.75rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
 .diary-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .diary-acts .btn { min-block-size: 40px; }
+/* (the MIDI section over Bluetooth: the other devices, closed, and the button that opens them) */
+.midi-closed { display: grid; gap: 8px; justify-items: start; }
+.chips-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.midi-closed .btn { min-block-size: 40px; }
 
 /* ---- the sound: header ---- */
 .phead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-block-end: 18px; }

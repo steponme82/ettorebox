@@ -86,12 +86,13 @@ function pedalMeaning(m) {
 }
 
 // ---- the other devices ----
-// (ettorebox, 2026-12-02) over a slow link (Bluetooth: a phone) they are opened only once the MIDI section is shown, not as the
-// editor is first drawn: MIDIWeb on an iPhone stopped at that moment (its own "MIDIWeb In" among them since its 2.5). Each one
-// opened goes into the diary (eddiary.js) first
+// (ettorebox, 2026-12-02) over a slow link (Bluetooth: a phone) they stay closed until "Listen to them" in the MIDI section:
+// MIDIWeb on an iPhone stopped the page each time they were opened, as the editor was first drawn and again as the MIDI
+// section was shown (its own "MIDIWeb In" among them since its 2.5). Each one opened goes into the diary (eddiary.js) first
 const isPedal = (input) => app.ed && app.ed.link && input === app.ed.link.input;
 let listening = false;
-const listenNow = () => !app.slow || app.view === "midi";
+const listenNow = () => !app.slow;
+const closedOthers = () => (app.access ? [...app.access.inputs.values()] : []).filter((i) => !isPedal(i) && i.state !== "disconnected").map((i) => i.name || "MIDI device");
 function listen() {
   heard.clear();
   listening = false;
@@ -398,6 +399,16 @@ async function uaToggle() {
 }
 
 // ---- the connection ----
+// the other devices: open ones as chips; over Bluetooth, closed ones by name and the button that opens them
+function controllers(others) {
+  if (others.length) return others.map((n) => h("span", { class: "chip ok", text: n }));
+  const closed = listening ? [] : closedOthers();
+  if (!closed.length) return h("span", { class: "dim", text: "None. Plug a MIDI controller into this computer and it shows up here." });
+  return h("div", { class: "midi-closed" },
+    h("div", { class: "chips-row" }, closed.map((n) => h("span", { class: "chip dim", text: n }))),
+    h("button", { type: "button", class: "btn small", id: "midilisten", text: "Listen to them", onclick: () => { listen(); renderAll(); } }),
+    h("p", { class: "dim small", text: "Left closed over Bluetooth: in MIDIWeb on an iPhone, opening them stopped the page. Open them only to play the pedal from one of them through this page." }));
+}
 function renderConn() {
   const el = $("midiconn");
   el.textContent = "";
@@ -409,7 +420,7 @@ function renderConn() {
       h("dt", { text: "Pedal" }), h("dd", { text: `${info.identity.replace(/_9?\d+$/, "")} · ${fwLabel(info.version)}` }),
       h("dt", { text: "USB MIDI port" }), h("dd", { text: info.port }),
       h("dt", { text: "Editor protocol" }), h("dd", { text: `version ${info.proto}` }),
-      h("dt", { text: "Controllers" }), h("dd", { id: "midictl" }, others.length ? others.map((n) => h("span", { class: "chip ok", text: n })) : h("span", { class: "dim", text: "None. Plug a MIDI controller into this computer and it shows up here." })),
+      h("dt", { text: "Controllers" }), h("dd", { id: "midictl" }, controllers(others)),
       ua && h("dt", { text: "USB audio" }),
       ua && h("dd", { id: "uarow" }, h("span", { id: "uastate", text: uaText(ua) }), " ",
         h("button", { type: "button", class: "btn small", id: "uabtn", text: ua.on ? "Turn off" : "Turn on", onclick: uaToggle }))),
@@ -835,6 +846,6 @@ export function initMidi() {
     if (plist && (plist.slot !== app.st.slot || (o && o.push && app.view === "midi"))) loadPlist().then(() => { if (app.view === "midi") renderMap(); });
     else if (app.view === "midi") renderMap();
   });
-  on("view", () => { if (app.view === "midi") { if (!listening) listen(); renderAll(); } else { learning = null; learnt = ""; } });
+  on("view", () => { if (app.view === "midi") { if (!listening && listenNow()) listen(); renderAll(); } else { learning = null; learnt = ""; } });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && (learning || catching)) { learning = null; if (catching) { clearTimeout(catching.timer); catching = null; learnt = ""; } renderMap(); } });
 }
