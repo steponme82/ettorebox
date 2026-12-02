@@ -10,19 +10,41 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const clamp = (v) => Math.max(0, Math.min(100, Number.isFinite(+v) ? +v : 50));
 const ang = (v) => (-135 + 2.7 * clamp(v)) * Math.PI / 180;
 
+// ---- the light (2026-12-02: the gear in three dimensions, as it sits in the chain's grid too): lit from above, a little from
+// the left. Each drawing carries these, under ids of its own (pedalArt numbers them: a page shows many drawings at once)
+const DEFS = `<defs>` +
+  `<linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.32"/><stop offset="0.08" stop-color="#fff" stop-opacity="0.12"/>` +
+  `<stop offset="0.45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.34"/></linearGradient>` +
+  `<linearGradient id="ed" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.24"/><stop offset="0.07" stop-color="#000" stop-opacity="0"/>` +
+  `<stop offset="0.93" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.3"/></linearGradient>` +
+  `<radialGradient id="kn" cx="0.38" cy="0.3" r="0.78"><stop offset="0" stop-color="#fff" stop-opacity="0.6"/><stop offset="0.32" stop-color="#fff" stop-opacity="0.1"/>` +
+  `<stop offset="1" stop-color="#000" stop-opacity="0.5"/></radialGradient>` +
+  `<radialGradient id="ft" cx="0.4" cy="0.34" r="0.72"><stop offset="0" stop-color="#fbfcfd"/><stop offset="0.55" stop-color="#b9bec4"/><stop offset="1" stop-color="#5a6067"/></radialGradient>` +
+  `<radialGradient id="gs"><stop offset="0" stop-color="#000" stop-opacity="0.6"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>` +
+  `</defs>`;
+// a face's light: brighter at its top edge, darker toward its foot and at its sides
+const sheen = (x, y, w, hh, rx) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${rx}" fill="url(#sh)"/><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${rx}" fill="url(#ed)"/>`;
+// a box: its front edge under it (its depth, seen a little from above), its face, the light on the face
+function box(x, y, w, hh, rx, fill, stroke = "#0008", sw = 1.2, d = 4, inner = "") {   // (inner: painted on the face, under the light)
+  return `<rect x="${x}" y="${y + d}" width="${w}" height="${hh}" rx="${rx}" fill="${fill}"/><rect x="${x}" y="${y + d}" width="${w}" height="${hh}" rx="${rx}" fill="#000" opacity="0.5"/>` +
+    `<rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${rx}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>` + inner + sheen(x, y, w, hh, rx);
+}
+
 // ---- parts
 function knob(x, y, r, v, fill = "#111", ptr = "#fff", skirt = null) {
   const a = ang(v), px = x + Math.sin(a) * r * 0.78, py = y - Math.cos(a) * r * 0.78;
-  return `${skirt ? `<circle cx="${x}" cy="${y}" r="${r + 2.5}" fill="${skirt}" stroke="#0006"/>` : ""}` +
-    `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#0008" stroke-width="0.8"/>` +
-    `<circle cx="${x - r * 0.3}" cy="${y - r * 0.35}" r="${r * 0.35}" fill="#fff" opacity="0.10"/>` +
+  return `${skirt ? `<circle cx="${x}" cy="${y + 1.6}" r="${r + 2.5}" fill="#000" opacity="0.45"/><circle cx="${x}" cy="${y}" r="${r + 2.5}" fill="${skirt}" stroke="#0006"/>` +
+      `<circle cx="${x}" cy="${y}" r="${r + 2.5}" fill="url(#kn)" opacity="0.6"/>` : ""}` +
+    `<circle cx="${x}" cy="${(y + r * 0.24).toFixed(1)}" r="${r}" fill="#000" opacity="0.55"/>` +       // (its side, under the cap)
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#0008" stroke-width="0.8"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#kn)"/>` +
     `<line x1="${x}" y1="${y}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="${ptr}" stroke-width="${Math.max(1.4, r / 4.5)}" stroke-linecap="round"/>`;
 }
 const led = (x, y, on, c = "#ff3b30") => on
-  ? `<circle cx="${x}" cy="${y}" r="6" fill="${c}" opacity="0.25"/><circle cx="${x}" cy="${y}" r="3" fill="${c}"/><circle cx="${x - 1}" cy="${y - 1}" r="1" fill="#fff" opacity="0.8"/>`
-  : `<circle cx="${x}" cy="${y}" r="3" fill="#3a1010" stroke="#0008" stroke-width="0.6"/>`;
-const foot = (x, y) => `<circle cx="${x}" cy="${y}" r="10" fill="#b9bec4" stroke="#555" stroke-width="1"/><circle cx="${x}" cy="${y}" r="6.5" fill="#d9dde1" stroke="#888" stroke-width="0.8"/>`;
-const shadow = (cx, cy, rx) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="5" fill="#000" opacity="0.28"/>`;
+  ? `<circle cx="${x}" cy="${y}" r="7" fill="${c}" opacity="0.28"/><circle cx="${x}" cy="${y}" r="3.2" fill="${c}"/><circle cx="${x - 1}" cy="${y - 1}" r="1.1" fill="#fff" opacity="0.85"/>`
+  : `<circle cx="${x}" cy="${y}" r="3" fill="#3a1010" stroke="#0008" stroke-width="0.6"/><circle cx="${x - 0.8}" cy="${y - 0.8}" r="0.9" fill="#fff" opacity="0.25"/>`;
+const foot = (x, y) => `<circle cx="${x}" cy="${y + 2.2}" r="10" fill="#000" opacity="0.5"/><circle cx="${x}" cy="${y}" r="10" fill="url(#ft)" stroke="#555" stroke-width="1"/>` +
+  `<circle cx="${x}" cy="${y}" r="6.5" fill="url(#ft)" stroke="#888" stroke-width="0.8"/>`;
+const shadow = (cx, cy, rx) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="7" fill="url(#gs)"/>`;
 function label(x, y, text, fill, size = 12, max = 100) {
   const t = String(text ?? ""), n = Math.max(1, t.length), s = Math.min(size, (max / n) * 1.7);
   return `<text x="${x}" y="${y}" text-anchor="middle" font-size="${s.toFixed(1)}" font-weight="800" letter-spacing="0.04em" fill="${fill}" font-family="inherit">${esc(t)}</text>`;
@@ -39,9 +61,7 @@ function keyboard(x, y, w, h, n = 14) {                // white keys and their b
 function stomp(o, name, on, vals) {
   const { c = "#777", k = "#111", p = "#fff", t = "#fff", band = null, n = 3, skirt = null, edge = "#0007", w = 112 } = o;
   const x0 = 120 - w / 2;
-  let s = shadow(120, 146, w / 2 + 6) + `<rect x="${x0}" y="6" width="${w}" height="136" rx="9" fill="${c}" stroke="${edge}" stroke-width="1.2"/>`;
-  s += `<rect x="${x0 + 3}" y="9" width="${w - 6}" height="40" rx="6" fill="#fff" opacity="0.07"/>`;
-  if (band) s += `<rect x="${x0}" y="78" width="${w}" height="30" fill="${band}"/>`;
+  let s = shadow(120, 146, w / 2 + 6) + box(x0, 6, w, 132, 9, c, edge, 1.2, 4, band ? `<rect x="${x0}" y="78" width="${w}" height="30" fill="${band}"/>` : "");
   const m = Math.max(0, Math.min(6, n)), row = (cnt, y, r, off) => {
     let q = "";
     for (let i = 0; i < cnt; i++) q += knob(120 + (i - (cnt - 1) / 2) * (cnt > 2 ? 30 : 36), y, r, vals[off + i], k, p, skirt);
@@ -59,10 +79,10 @@ function stomp(o, name, on, vals) {
 function treadle(o, name, on, vals) {
   const { c = "#1d1d1d", top = "#2b2b2b", t = "#ccc", panel = null } = o;
   const tilt = clamp(vals[0]) * 0.06;                  // (the toe down a little with the pedal setting)
-  let s = shadow(120, 128, 104) + `<rect x="10" y="34" width="220" height="86" rx="12" fill="${c}" stroke="#0009" stroke-width="1.2"/>`;
+  let s = shadow(120, 128, 104) + box(10, 34, 220, 82, 12, c, "#0009");
   if (panel) s += `<rect x="16" y="44" width="40" height="66" rx="6" fill="${panel}"/>` + knob(36, 64, 8, vals[1], "#111", "#fff") + knob(36, 92, 8, vals[2], "#111", "#fff");
   const x0 = panel ? 62 : 22;
-  s += `<rect x="${x0}" y="${40 - tilt}" width="${200 - x0 + 2}" height="${74 + 2 * tilt}" rx="9" fill="${top}" stroke="#000a" stroke-width="1"/>`;
+  s += box(x0, 40 - tilt, 200 - x0 + 2, 71 + 2 * tilt, 9, top, "#000a", 1, 3);
   for (let x = x0 + 14; x < 196; x += 9) s += `<rect x="${x}" y="${48 - tilt}" width="4" height="${58 + 2 * tilt}" rx="2" fill="#000" opacity="0.45"/>`;
   s += `<rect x="200" y="${42 - tilt}" width="20" height="${70 + 2 * tilt}" rx="5" fill="#c7ccd1" opacity="0.9"/>`;
   return s + led(222, 28, on) + label(120, 140, name, t, 11, 150);
@@ -88,17 +108,17 @@ function amp(model, name, on, vals, color) {
     else if (L.weave) for (let i = 0; i < h; i += 4) q += `<line x1="${x}" y1="${y + i}" x2="${x + w}" y2="${y + i}" stroke="${L.gl}" stroke-width="1.2" opacity="0.55"/>`;
     else if (L.plate) q += `<rect x="${x}" y="${y + h - 16}" width="${w}" height="16" fill="#8d949a"/>` + Array.from({ length: 24 }, (_, i) => `<path d="M${x + 4 + i * 7.6} ${y + h - 12} l3 3 l-3 3 l-3 -3z" fill="#b9c0c6"/>`).join("");
     else for (let i = 4; i < w; i += 5) q += `<line x1="${x + i}" y1="${y}" x2="${x + i}" y2="${y + h}" stroke="${L.gl}" stroke-width="0.7" opacity="0.5"/>`;
-    return q + "</g>";
+    return q + "</g>" + sheen(x, y, w, h, 3);
   };
   if (L.kind === "combo") {
-    s += `<rect x="20" y="10" width="200" height="132" rx="8" fill="${L.tolex}" stroke="#000" stroke-width="1.2"/>`;
+    s += box(20, 10, 200, 128, 8, L.tolex, "#000");
     s += `<rect x="28" y="16" width="184" height="30" rx="3" fill="${L.panel}"/>` + panelKnobs(40, 31, 130, 4, 7);
     s += led(194, 31, on, "#ff2d2d") + grille(28, 52, 184, 82) + `<rect x="74" y="116" width="92" height="17" rx="3" fill="#000a"/>` + label(120, 128.5, model || name, "#eee", 10.5, 86);
   } else {
-    s += `<rect x="20" y="8" width="200" height="44" rx="6" fill="${L.tolex}" stroke="#000" stroke-width="1.2"/>`;
+    s += box(20, 8, 200, 41, 6, L.tolex, "#000", 1.2, 3);
     s += `<rect x="28" y="16" width="184" height="28" rx="3" fill="${L.panel}"/>` + panelKnobs(36, 30, 136, 5, 6.5);
     s += led(198, 30, on, L.redled ? "#ff2020" : "#ff3b30");
-    s += `<rect x="24" y="56" width="192" height="86" rx="6" fill="${L.tolex}" stroke="#000" stroke-width="1.2"/>` + grille(32, 62, 176, 74);
+    s += box(24, 56, 192, 82, 6, L.tolex, "#000") + grille(32, 62, 176, 72);
     if (L.piping) s += `<rect x="31" y="61" width="178" height="76" rx="3" fill="none" stroke="${L.piping}" stroke-width="1.4"/>`;
     s += `<rect x="78" y="94" width="84" height="18" rx="3" fill="#0009"/>` + label(120, 107, model || name, "#eee", 10.5, 78);
   }
@@ -108,7 +128,7 @@ function amp(model, name, on, vals, color) {
 // ---- keys: an organ (its drawbars are the settings), synths, a string machine, an electric piano
 function keys(o, name, on, vals) {
   const { body = "#6b3f1f", panel = "#151515", t = "#eee", bars = 0, knobs = 4, kc = "#ddd", kp = "#111", cheeks = null } = o;
-  let s = shadow(120, 146, 106) + `<rect x="14" y="30" width="212" height="112" rx="7" fill="${body}" stroke="#000a" stroke-width="1.2"/>`;
+  let s = shadow(120, 146, 106) + box(14, 30, 212, 108, 7, body, "#000a");
   if (cheeks) s += `<rect x="14" y="30" width="14" height="112" rx="5" fill="${cheeks}"/><rect x="212" y="30" width="14" height="112" rx="5" fill="${cheeks}"/>`;
   s += `<rect x="30" y="38" width="180" height="46" rx="4" fill="${panel}"/>`;
   if (bars) {
@@ -122,7 +142,7 @@ function keys(o, name, on, vals) {
   return s;
 }
 function pipes(name, on, vals) {                       // a church organ's front: its pipes
-  let s = shadow(120, 146, 100) + `<rect x="22" y="112" width="196" height="30" rx="4" fill="#5b3a1e" stroke="#000a"/>`;
+  let s = shadow(120, 146, 100) + box(22, 112, 196, 26, 4, "#5b3a1e", "#000a", 1);
   for (let i = 0; i < 15; i++) {
     const d = Math.abs(i - 7), hh = 92 - d * 9 + clamp(vals[0]) * 0.08, x = 32 + i * 12.4;
     s += `<rect x="${x}" y="${112 - hh}" width="9" height="${hh}" rx="2" fill="url(#pp)" stroke="#555" stroke-width="0.5"/>`;
@@ -169,7 +189,7 @@ function guitar(o, name, on, vals, sub) {
   s += `<path d="M${head} 67 l24 -6 l0 28 l-24 -6 z" fill="${B.classic ? "#3a2416" : "#2b1b10"}"/>`;
   if (B.classic) s += `<rect x="${head + 5}" y="68.5" width="15" height="4" rx="2" fill="#0b0b0b"/><rect x="${head + 5}" y="77.5" width="15" height="4" rx="2" fill="#0b0b0b"/>`;
   for (let i = 0; i < pegs; i++) { const x = head + 5 + i * (o.twelve ? 3.4 : 7); s += `<circle cx="${x}" cy="58" r="2.3" fill="#d7d2c4"/><circle cx="${x}" cy="92" r="2.3" fill="#d7d2c4"/>`; }
-  s += `<path d="${bp.d}" fill="${fill}" stroke="#3a2210" stroke-width="2" stroke-linejoin="round"/>`;
+  s += `<path d="${bp.d}" fill="${fill}" stroke="#3a2210" stroke-width="2" stroke-linejoin="round"/><path d="${bp.d}" fill="url(#sh)"/>`;
   const hx = bp.Uc - B.ub * 0.15;                      // (the soundhole, or the cone)
   if (B.reso) s += `<circle cx="${Lc.toFixed(1)}" cy="75" r="${(B.lb * 0.62).toFixed(1)}" fill="#aeb4ba" stroke="#666"/>` +
     Array.from({ length: 10 }, (_, i) => `<circle cx="${(Lc + Math.cos(i * 0.628) * B.lb * 0.45).toFixed(1)}" cy="${(75 + Math.sin(i * 0.628) * B.lb * 0.45).toFixed(1)}" r="1.8" fill="#555"/>`).join("") +
@@ -186,7 +206,7 @@ function rack(o, name, on, vals) {
   let s = shadow(120, 146, 110);
   for (let u = 0; u < units; u++) {
     const y = 22 + u * (o.tall ? 0 : 52), hh = o.tall ? 104 : 46;
-    s += `<rect x="8" y="${y}" width="224" height="${hh}" rx="3" fill="${o.face || "#1b1b1d"}" stroke="#000" stroke-width="1.2"/>`;
+    s += box(8, y, 224, hh - 2, 3, o.face || "#1b1b1d", "#000", 1.2, 2);
     s += `<rect x="8" y="${y}" width="14" height="${hh}" fill="#9aa0a6"/><rect x="218" y="${y}" width="14" height="${hh}" fill="#9aa0a6"/>`;
     s += `<rect x="12" y="${y + 6}" width="6" height="3" rx="1.5" fill="#333"/><rect x="222" y="${y + 6}" width="6" height="3" rx="1.5" fill="#333"/>`;
     if (o.vu && u === 0) {
@@ -207,7 +227,7 @@ function rack(o, name, on, vals) {
 
 // ---- tape echoes, a spring tank, a rotary cabinet, a USB interface, an old radio, an EQ's sliders, the feedback
 function tape(o, name, on, vals) {
-  let s = shadow(120, 146, 104) + `<rect x="16" y="12" width="208" height="128" rx="8" fill="${o.c}" stroke="#000a" stroke-width="1.2"/>`;
+  let s = shadow(120, 146, 104) + box(16, 12, 208, 124, 8, o.c, "#000a");
   s += `<rect x="26" y="20" width="188" height="56" rx="4" fill="${o.panel}"/>`;
   s += `<rect x="34" y="28" width="44" height="34" rx="3" fill="#f3e7bd" stroke="#444"/><path d="M40 56 A 20 20 0 0 1 72 56" fill="none" stroke="#333"/>` +
     `<line x1="56" y1="58" x2="${(56 + Math.sin(ang(vals[1]) * 0.5) * 22).toFixed(1)}" y2="${(58 - Math.cos(ang(vals[1]) * 0.5) * 22).toFixed(1)}" stroke="#c0392b" stroke-width="1.3"/>`;
@@ -217,7 +237,7 @@ function tape(o, name, on, vals) {
   return s + led(206, 30, on) + label(120, 86, name, o.t || "#eee", 10, 150);
 }
 function tank(name, on, vals) {
-  let s = shadow(120, 146, 108) + `<rect x="12" y="34" width="216" height="84" rx="6" fill="#8e959c" stroke="#3d4247" stroke-width="1.4"/>`;
+  let s = shadow(120, 146, 108) + box(12, 34, 216, 80, 6, "#8e959c", "#3d4247", 1.4);
   s += `<rect x="24" y="48" width="192" height="56" rx="4" fill="#2c3136"/>`;
   for (const y of [62, 80]) { let d = `M36 ${y}`; for (let i = 0; i < 34; i++) d += ` l2.5 ${i % 2 ? 6 : -6}`; s += `<path d="${d} L204 ${y}" fill="none" stroke="#c7ccd1" stroke-width="1.6"/>`; }
   s += `<circle cx="30" cy="40" r="4" fill="#c0392b"/><circle cx="210" cy="40" r="4" fill="#111"/>`;
@@ -225,20 +245,20 @@ function tank(name, on, vals) {
 }
 function leslie(name, on, vals) {
   const turn = clamp(vals[0]) / 100;
-  let s = shadow(120, 147, 70) + `<rect x="62" y="6" width="116" height="138" rx="6" fill="#6e4423" stroke="#2b1708" stroke-width="1.4"/>`;
+  let s = shadow(120, 147, 70) + box(62, 6, 116, 134, 6, "#6e4423", "#2b1708", 1.4);
   for (let i = 0; i < 5; i++) s += `<rect x="70" y="${14 + i * 9}" width="100" height="5" rx="2" fill="#2b1708" opacity="${0.55 + 0.3 * Math.abs(Math.sin(i + turn * 6))}"/>`;
   s += `<rect x="70" y="64" width="100" height="6" fill="#4a2c14"/>`;
   for (let i = 0; i < 6; i++) s += `<rect x="70" y="${78 + i * 9}" width="100" height="5" rx="2" fill="#2b1708" opacity="0.65"/>`;
   return s + led(172, 70, on) + label(120, 140, name, "#f3e6c8", 10, 110);
 }
 function iface(name, on, vals) {
-  let s = shadow(120, 140, 96) + `<rect x="26" y="40" width="188" height="86" rx="10" fill="#26292d" stroke="#000" stroke-width="1.2"/>`;
+  let s = shadow(120, 140, 96) + box(26, 40, 188, 82, 10, "#26292d", "#000");
   s += knob(70, 74, 13, vals[0], "#0f1012", "#fff", "#5c6168") + knob(120, 74, 13, vals[1] ?? 50, "#0f1012", "#fff", "#5c6168");
   s += `<rect x="160" y="60" width="34" height="24" rx="3" fill="#0f1012" stroke="#888"/><rect x="168" y="66" width="18" height="12" rx="2" fill="#5c6168"/>`;
   return s + led(178, 106, on, "#2ecc71") + label(120, 32, name, "#ddd", 11, 160);
 }
 function radio(name, on, vals) {
-  let s = shadow(120, 144, 92) + `<rect x="34" y="18" width="172" height="120" rx="26" fill="#c8a777" stroke="#5a4326" stroke-width="1.6"/>`;
+  let s = shadow(120, 144, 92) + box(34, 18, 172, 116, 26, "#c8a777", "#5a4326", 1.6);
   s += `<rect x="50" y="34" width="84" height="88" rx="14" fill="#6b5236"/>`;
   for (let i = 0; i < 8; i++) s += `<line x1="56" y1="${44 + i * 10}" x2="128" y2="${44 + i * 10}" stroke="#c8a777" stroke-width="2" opacity="0.6"/>`;
   s += `<rect x="146" y="38" width="46" height="22" rx="4" fill="#f3e7bd" stroke="#5a4326"/><line x1="${150 + clamp(vals[0]) * 0.38}" y1="40" x2="${150 + clamp(vals[0]) * 0.38}" y2="58" stroke="#c0392b" stroke-width="1.5"/>`;
@@ -247,7 +267,7 @@ function radio(name, on, vals) {
 }
 function sliders(o, name, on, vals, n) {
   const { c = "#f0f0f0", t = "#111", cap = "#111" } = o, w = 150, x0 = 45;
-  let s = shadow(120, 146, w / 2 + 6) + `<rect x="${x0}" y="6" width="${w}" height="136" rx="9" fill="${c}" stroke="#0007" stroke-width="1.2"/>`;
+  let s = shadow(120, 146, w / 2 + 6) + box(x0, 6, w, 132, 9, c, "#0007");
   for (let i = 0; i < n; i++) {
     const x = x0 + 22 + i * ((w - 44) / Math.max(1, n - 1)), y = 64 - (clamp(vals[i]) - 50) * 0.42;
     s += `<rect x="${x - 1.5}" y="20" width="3" height="88" rx="1.5" fill="#0005"/><rect x="${x - 7}" y="${y - 4}" width="14" height="8" rx="2" fill="${cap}"/><line x1="${x - 5}" y1="${y}" x2="${x + 5}" y2="${y}" stroke="#fff" stroke-width="1"/>`;
@@ -262,7 +282,7 @@ function feedback(name, on, vals) {
 }
 function cab(name, on) {                               // (the release's cabinets: their speakers)
   const m = /(\d)\s*X\s*(\d+)/.exec(String(name).toUpperCase()), n = m ? +m[1] : 2;
-  let s = shadow(120, 146, 100) + `<rect x="22" y="10" width="196" height="132" rx="6" fill="#151515" stroke="#000" stroke-width="1.2"/><rect x="30" y="18" width="180" height="116" rx="3" fill="#2a2724"/>`;
+  let s = shadow(120, 146, 100) + box(22, 10, 196, 128, 6, "#151515", "#000", 1.2, 4, `<rect x="30" y="18" width="180" height="112" rx="3" fill="#2a2724"/>`);
   const pos = n === 1 ? [[120, 76]] : n === 2 ? [[80, 76], [160, 76]] : [[80, 48], [160, 48], [80, 104], [160, 104]];
   for (const [x, y] of pos) s += `<circle cx="${x}" cy="${y}" r="${n >= 4 ? 24 : 32}" fill="#1b1b1b" stroke="#444"/><circle cx="${x}" cy="${y}" r="${n >= 4 ? 8 : 11}" fill="#333"/>`;
   return s + `<rect x="78" y="128" width="84" height="12" rx="3" fill="#0009"/>` + label(120, 137.5, name, "#eee", 9, 78) + led(206, 26, on);
@@ -324,5 +344,9 @@ export function pedalArt(label, type, on, vals = [], sub = "", color = "#777") {
     const hit = (MODELS[label] || []).find(([re]) => re.test(up));
     body = hit && hit[1] ? hit[1](name, on, v, sub) : stomp({ c: color, k: "#141414", t: "#111", n: Math.min(5, vals.length || 3) }, name, on, v);
   }
-  return `<svg viewBox="0 0 240 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(name)}${on ? ", on" : ", off"}">${body}</svg>`;
+  // its gradients and clips under ids of its own: the same drawing twice shares them, two different ones never do
+  let k = 5381;
+  for (let i = 0; i < body.length; i++) k = (k * 33 + body.charCodeAt(i)) >>> 0;
+  const u = k.toString(36), art = (DEFS + body).replace(/id="([a-z]+)"/g, `id="$1-${u}"`).replace(/url\(#([a-z]+)\)/g, `url(#$1-${u})`);
+  return `<svg viewBox="0 0 240 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(name)}${on ? ", on" : ", off"}">${art}</svg>`;
 }

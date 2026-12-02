@@ -47,15 +47,20 @@
  * Built with -DOP_BLE_TEST=1 it also answers DIAG, as the Bluetooth test image does, from the real text code (ble_diag.h):
  *   in   "#ble adv I T"          advertising; the counters i and t
  *   in   "#ble failed S C"       FAILED, step S, code C
- *   in   "#ble safe"             the boot after a watchdog reset in the first 6 s: safe mode, Bluetooth off */
+ *   in   "#ble safe"             the boot after a watchdog reset in the first 6 s: safe mode, Bluetooth off
+ * Included with EDSIM_LIB defined (tests/edwasm.c, the web editor's demo pedal in WebAssembly): the pedal alone, without main
+ * and stdio, and without ED_BT or OP_BLE_TEST. The including file then provides ms_now, ota_wire_send and px_midi_io.h's
+ * midi_persist and learn_persist, and may set OP_VERSION and EDSIM_ID (the identity INFO reports) first. */
+#ifndef EDSIM_LIB
 #define _GNU_SOURCE
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/select.h>
 #include <sys/time.h>
 #include <unistd.h>
+#endif
+#include <stdint.h>
+#include <string.h>
 #include <math.h>
 #include "../engine/px_dsp.h"
 #include "../engine/px_nam.h"
@@ -63,15 +68,24 @@
 
 static uint8_t nor[0x100000];
 #define FL_IN(off, n, lo, hi) ((uint32_t)(off) >= (lo) && (uint32_t)(off) <= (hi) && (uint32_t)(n) <= (hi) - (uint32_t)(off))
+#ifndef OP_VERSION
 #define OP_VERSION "v39"
-static const char *FELUCCA_ID_PTR = "PocketX_939";
+#endif
+#ifndef EDSIM_ID
+#define EDSIM_ID "PocketX_939"
+#endif
+static const char *FELUCCA_ID_PTR = EDSIM_ID;
 
+#ifndef EDSIM_LIB
 static uint32_t ms_now(void)
 {
     struct timeval tv;
     gettimeofday(&tv, 0);
     return (uint32_t)(tv.tv_sec * 1000u + tv.tv_usec / 1000u);
 }
+#else
+static uint32_t ms_now(void);                           /* (the including file's clock) */
+#endif
 static uint32_t ota_crc16(const uint8_t *p, uint32_t n, uint32_t c)   /* as ota.c: poly 0x1021, init 0 */
 {
     uint32_t i;
@@ -153,8 +167,10 @@ static void a_tails_apply(void) { a_tails_n++; }
 static int a_inz_n;
 static void a_inz_apply(void) { a_inz_n++; }      /* (test build 46: IN-Z to the input, counted) */
 #endif
+#ifndef EDSIM_LIB                                       /* (EDSIM_LIB: px_midi_io.h's, the pedal's own) */
 static void midi_persist(void) { }
 static void learn_persist(void) { }                  /* (test build 46: ui.h's learn; the store is edsim's own) */
+#endif
 static void b_num(char *d, uint32_t v) { char t[12]; int n = 0; while (*d) d++; do { t[n++] = (char)('0' + v % 10u); v /= 10u; } while (v); while (n) *d++ = t[--n]; *d = 0; }
 static void b_str(char *d, const char *s) { while (*d) d++; while (*s) *d++ = *s++; *d = 0; }
 #if PX_OWN_FX && OP_UAUDIO
@@ -174,6 +190,7 @@ static uint8_t frame[2048];
 static uint32_t frame_len, frame_full;
 static int ota_frame_get(const uint8_t **p, uint32_t *n) { if (!frame_full) return 0; *p = frame; *n = frame_len; return 1; }
 static void ota_frame_done(void) { frame_full = 0; }
+#ifndef EDSIM_LIB
 static int ota_wire_send(const uint8_t *p, uint32_t n)
 {
     for (uint32_t i = 0; i < n; i++) printf("%02x", p[i]);
@@ -181,6 +198,9 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)
     fflush(stdout);
     return 0;
 }
+#else
+static int ota_wire_send(const uint8_t *p, uint32_t n);   /* (the including file's: the bytes to the host) */
+#endif
 
 #include "../firmware/px_midi.h"
 #include "../firmware/px_store.h"
@@ -252,6 +272,19 @@ static void sim_bt(const char *l)                      /* "#bt drop [LINK]", "#b
 }
 #endif
 
+static void frame_draw(void)                           /* what the main loop does after each pass */
+{
+    ui_render();
+    char c[12];
+    ui_dg.load = ui_dg.peak = dsp_load; ui_dg.cores = 2; ui_dg.split = 1; ui_dg.guard = 93; ui_dg.bypass = (uint8_t)dsp_bypass;
+    ui_dg.cl[0] = dsp_load; ui_dg.cl[1] = dsp_load * 9u / 10u;
+    ui_load_text(c, dsp_load, 0, dsp_bypass, 0);
+    ui_status(c, ui_load_kind(dsp_load, 0, dsp_bypass, 0, 0));
+    if (ui_mode == M_TUNER) tuner_draw(tuner_hz);
+    if (ui_mode == M_DIAG) diag_draw();
+}
+
+#ifndef EDSIM_LIB                                       /* ---- the harness: stdin / stdout, main ---- */
 static int hexv(int c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
 static int closed;
 static void pedal(const char *l)
@@ -323,17 +356,6 @@ static const char *button_set(const char *n, int down, uint32_t now)
 static void buttons_service(uint32_t now) { buttons_at(now); }
 
 /* ---- what the host asks for ---- */
-static void frame_draw(void)                           /* what the main loop does after each pass */
-{
-    ui_render();
-    char c[12];
-    ui_dg.load = ui_dg.peak = dsp_load; ui_dg.cores = 2; ui_dg.split = 1; ui_dg.guard = 93; ui_dg.bypass = (uint8_t)dsp_bypass;
-    ui_dg.cl[0] = dsp_load; ui_dg.cl[1] = dsp_load * 9u / 10u;
-    ui_load_text(c, dsp_load, 0, dsp_bypass, 0);
-    ui_status(c, ui_load_kind(dsp_load, 0, dsp_bypass, 0, 0));
-    if (ui_mode == M_TUNER) tuner_draw(tuner_hz);
-    if (ui_mode == M_DIAG) diag_draw();
-}
 static void json_str(const char *s)
 {
     putchar('"');
@@ -563,3 +585,4 @@ int main(int argc, char **argv)
     if (dump) { FILE *f = fopen(dump, "wb"); if (f) { fwrite(nor, 1, sizeof nor, f); fclose(f); } }
     return 0;
 }
+#endif

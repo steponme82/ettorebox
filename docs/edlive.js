@@ -13,6 +13,7 @@
 // expression pedal, a tile opening the scene's job (edscenes.js), and a BOOST button.
 
 import { app, h, fill, on, blk, typeOf, slotName, say } from "./edcore.js";
+import { pedalArt } from "./edpedal.js";
 import { scenesNow, sceneShort, switchWords, expWords, openSwitch } from "./edscenes.js";
 import { learnTables, writeMap, writePl, forgetPl, DOWNGRADE, globalsNow } from "./edmidi.js";
 import { refreshState } from "./edpresets.js";
@@ -150,9 +151,20 @@ export function livePage(paints, goTo) {
 }
 function liveKey() {
   const st = app.st, p = st.preset, sc = scenesNow(), { pmap, plist } = tables();
-  return JSON.stringify([st.slot, p.name, st.dirty, Math.round((st.tempo || 0) * 10), p.on, p.type, p.order, p.p[3], sc && [sc.cur, sc.names],
+  return JSON.stringify([st.slot, p.name, st.dirty, Math.round((st.tempo || 0) * 10), p.on, p.type, p.order, p.p, sc && [sc.cur, sc.names],
     pmap && pmap.entries, plist && [plist.slot, plist.entries], named, naming && [naming.what, naming.cc],
     ten() && [st.boost, globalsNow(), sc && [sc.flags, sc.switches], p.p[2], p.p[4]]]);
+}
+// a block of the chain as the gear it stands for (edpedal.js: its knobs at its settings, its light lit while on), its label and
+// model under it: the grid reads at a glance on a stand
+function liveTile(p, b) {
+  const B = blk(b), on1 = !!p.on[b], T = typeOf(p, b), v = p.p[b] || [];
+  const t0 = T.params && T.params[0] && T.params[0].texts ? T.params[0].texts[v[0]] || "" : "";   // (the AMP's NAM model names its look)
+  const what = B.label === "AMP" && /^NAM$/i.test(T.name) && t0 ? t0 : T.name;                      // (the AMP: its NAM model's name)
+  return h("button", { type: "button", class: `lv-b${on1 ? " on" : ""}`, style: `--c:${B.color}`, "aria-label": `${B.name}, ${what}, ${on1 ? "on" : "off"}: its page`,
+    onclick: () => page.goTo(b) },
+    h("span", { class: "lv-art", "aria-hidden": "true", innerHTML: pedalArt(B.label, T.name, on1, v, t0, B.color) }),
+    h("b", { class: "lv-tag", text: B.label }), h("small", { class: "lv-name", text: what }));
 }
 function paintLive() {
   if (!page || !app.st) return;
@@ -171,15 +183,11 @@ function paintLive() {
   for (const el of page.ten) el.hidden = !ten();
   page.nameAll.hidden = ten();
   fill(page.blocks, p.order.map((b) => {
-    const B = blk(b), on1 = !!p.on[b], T = typeOf(p, b);
-    return h("button", { type: "button", class: `lv-b${on1 ? " on" : ""}`, style: `--c:${B.color}`, "aria-label": `${B.name}, ${T.name}, ${on1 ? "on" : "off"}: its page`,
-      onclick: () => page.goTo(b) }, h("b", { text: B.label }), h("small", { text: T.name }));
+    return liveTile(p, b);
   }));
   if (ten() && sc) {
     fill(page.blocks, p.order.map((b) => {
-      const B = blk(b), on1 = !!p.on[b], T = typeOf(p, b);
-      return h("button", { type: "button", class: `lv-b${on1 ? " on" : ""}`, style: `--c:${B.color}`, "aria-label": `${B.name}, ${T.name}, ${on1 ? "on" : "off"}: its page`,
-        onclick: () => page.goTo(b) }, h("b", { text: B.label }), h("small", { text: T.name }));
+      return liveTile(p, b);
     }));
     paintLive10(st, p, sc);
     if (dlg && dlg.open) dlg.close();

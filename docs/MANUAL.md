@@ -707,6 +707,17 @@ Details: [USB-AUDIO.md](USB-AUDIO.md) and [BT-AUDIO-TEST.md](BT-AUDIO-TEST.md), 
 **https://steponme82.github.io/ettorebox/editor.html**, over USB (Chrome or Edge on a computer) or over Bluetooth (7). Press
 **Connect**: it finds the pedal by its name.
 
+**No pedal at hand?** **Try the demo**, on the first page, or open
+**https://steponme82.github.io/ettorebox/editor.html?demo**. The pedal's own firmware runs in the page (compiled to
+WebAssembly), so every section works as with the pedal, except the sound. It needs no Web MIDI, so it also opens in Safari on
+an iPhone. It starts with OpenPocket's factory presets and NAM captures, which the pedal's own image does not have, so
+there is something to try. Your changes stay in that browser. The pill at the top right says `DEMO`: click it to **Start
+over** (the factory presets again) or **Leave the demo**.
+
+The chain's grid (and LIVE's, on a phone) shows each block as the gear of the model it plays, in three dimensions:
+a TS9 green, an organ its keys, the AMP the amp its NAM model is named after. While the block is on, its light is lit and
+its place on the board takes its colour; while it is off, it stands in the dark. Faders have a slot and a cap.
+
 - **Presets:** the list (search, All, Yours, Factory), **Import**, **Back up all**. A preset's **⋯** menu: **Copy to…** and
   **Move to…** take its scenes (their sounds, switches, names, tones and INPUT steps), its path B and its boost's amount
   along, and Undo puts the place back; **Starting point** marks it as a base (up to 4, kept by the pedal, `START` in the
@@ -743,19 +754,19 @@ Details: [USB-AUDIO.md](USB-AUDIO.md) and [BT-AUDIO-TEST.md](BT-AUDIO-TEST.md), 
   controller plugged into the computer (they work while the page is open), and these settings: SWITCH, INPUT, TAILS, BT
   POWER, OUTPUT, USB SEND, USB RETURN, GUITAR, GUITAR TONE, PICKUP, PLAY VIEW, the scene footswitches, **Volume pedal** and
   the **general EQ**. CHANNEL, SEND, CLOCK > TEMPO, USB AUDIO and USB PORT are set on the pedal. The monitor names what a
-  message does: the Chocolate's A held, scene 1; a tap, the scene's job.
+  message does: the Chocolate's A, the scene's job; its long press (CC 51), scene 1; any other number, not read.
 - **LIVE, on a phone:** the first page of the phone's Sound section, what plays right now: the preset, its scene and tempo,
   the blocks on and off, the **BOOST** (a tap turns it on or off; dark red while on), what the expression pedal does in this
   scene (a two-job pedal's job by its block; a WAH with AUTO OFF: heard only while it moves), the pedal's **FOOT L** and
-  **FOOT R** and the Chocolate's **A** to **D** with their numbers: what a press does in this scene, and a hold (scenes 1 to
-  4). A button lights when you press it, a tile when its block is on. **Tap a tile to change its job in this scene**, as in
-  the grid.
+  **FOOT R** and the Chocolate's **A** to **D** with their numbers: what a press does in this scene, and under it the long
+  press (`LONG`, scenes 1 to 4). A button lights when you press it, a tile when its block is on. **Tap a tile to change its
+  job in this scene**, as in the grid.
 
 Keys: `/` searches the presets, `[` and `]` step to the previous and next one, Ctrl or ⌘ + S saves, F2 renames the preset
 chosen in the list. The connection's details (click the pill at the top right) name the firmware: `ettorebox (OpenPocket
-v42 FX11)`.
+v42 FX15)`.
 
-The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 10 for this firmware).
+The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 12 for this firmware).
 
 ## 10. SETTINGS, row by row
 

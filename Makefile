@@ -17,7 +17,8 @@
 #   make flash-rescue ARGS="--confirm-flash"   wait for a pedal that restarts in a loop and install (docs/BUILDING.md)
 #   make log ARGS="--follow"   read a connected pedal's state over USB MIDI, with the fields explained
 #   make sim [ARGS="--port 9000 --reset"]   the hosted simulated pedal on http://127.0.0.1:8766/ (docs/SIMULATOR.md)
-#   make wasm       the engine as WebAssembly for the simulator's sound (tools/sim/px_engine.wasm, committed)
+#   make wasm       the engine as WebAssembly for the simulator's sound (tools/sim/px_engine.wasm, committed), and the
+#                   editor's demo pedal (docs/eddemo.wasm, committed)
 #   make render IN=guitar.wav [OUT=out.wav] [PRESET=1]   a WAV through the engine
 #   make appimage [DUMP=fm1-1.bin]   fm1-300.bin for the SD-card recovery
 #   make rescue [ARGS=..]   restore a looping BlackBox from its UBOOT state, read-only (needs sudo and libusb: docs/RESCUE.md)

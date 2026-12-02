@@ -71,7 +71,8 @@
 #    and the Bluetooth images' task message queues (test_ble_taskq.c: messages of the library's sizes, whole, in order)
 #  - editor: docs/pxedit.js against the simulated pedal (tests/edsim.c), also over BLE MIDI as the Bluetooth audio image
 #    talks to it (test build 27), PING's figures, and the editor's own logic
-#    (docs/pxmidi.js: the Control Change map against docs/MIDI.md, learned controls; docs/pxlib.js: the model library)
+#    (docs/pxmidi.js: the Control Change map against docs/MIDI.md, learned controls; docs/pxlib.js: the model library);
+#    the demo pedal (docs/eddemo.js): the same simulated pedal in WebAssembly (docs/eddemo.wasm), against its sources
 #  - pages: docs/index.html, docs/editor.html and the pedal skin in headless Chromium (needs Playwright: npm i playwright
 #    && npx playwright install chromium)
 set -e
@@ -255,6 +256,9 @@ node tests/test_editor_logic.mjs
 # ettorebox beta 55: the editor over a slow, lossy link (a phone's Bluetooth): replies late, requests lost, a late copy of a
 # reply, a catalogue read cut short and resumed (tests/test_editor_slow.mjs)
 node tests/test_editor_slow.mjs
+# the editor's demo mode (docs/eddemo.js): the simulated pedal built to WebAssembly (docs/eddemo.wasm, tests/edwasm.c) against its
+# sources, through the editor's protocol code: INFO, the catalogue, a save kept over a reload, the Chocolate's CC 1, resetDemo
+node tests/test_demo.mjs
 echo "== log channel (tools/op.mjs log)"
 $CC -O1 -Wall -Wno-unused-function -DOP_BLE_TEST=1 -o build/edsim_diag tests/edsim.c engine/px_dsp.c firmware/px_math.c -lm
 node tests/test_log.mjs
