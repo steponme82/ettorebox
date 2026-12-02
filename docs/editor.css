@@ -825,3 +825,167 @@ body.phone .num { flex: none; }
 .cc-more > summary { cursor: pointer; padding-block: 6px; font-size: 0.875rem; font-weight: 800; color: var(--dim); }
 .cc-more[open] > summary { margin-block-end: 8px; color: var(--ink); }
 @media (max-width: 760px) { .set-row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; } .set-n { grid-column: 1; } }
+
+/* ---- ettorebox, 2026-12-02: the pedalboard look ----
+   The blocks are small pedals on a board. A pedal that is on is painted in its block's colour and its LED is lit; one that is
+   off is bare metal with a stripe of its colour. The board is sunk, so the grid of blocks reads at a glance, and a key goes
+   down when pressed. Faders sit in a slot with a cap. Gradients and shadows only, no blur or filter: cheap on a phone. */
+:root {
+  --m-hi: oklch(0.335 0.009 150);          /* a box's metal: its lit top */
+  --m-lo: oklch(0.225 0.007 150);          /* and its foot */
+  --board: oklch(0.115 0.004 150);         /* the board under the blocks */
+  --hi: oklch(1 0 0 / 0.13);               /* an edge that catches the light */
+  --lift: 0 1px 0 oklch(0 0 0 / 0.6), 0 3px 6px -1px oklch(0 0 0 / 0.5);   /* a box standing on the board */
+  --led: oklch(0.66 0.23 28);              /* a pedal's red LED */
+  --ink-on: oklch(0.17 0.02 150);          /* print on a painted box */
+  --paint: linear-gradient(180deg, oklch(1 0 0 / 0.34), oklch(1 0 0 / 0.07) 42%, oklch(0 0 0 / 0) 60%, oklch(0 0 0 / 0.16));
+  --metal: linear-gradient(180deg, var(--m-hi), var(--m-lo));
+  --led-off: radial-gradient(circle at 35% 30%, oklch(0.44 0.07 28), oklch(0.2 0.04 28) 75%);
+  --led-on: radial-gradient(circle at 35% 30%, oklch(0.98 0.04 45), var(--led) 50%, oklch(0.42 0.18 28));
+}
+/* the board */
+.lv-blocks, .chain {
+  padding: 6px; border-radius: 12px;
+  background: repeating-linear-gradient(135deg, oklch(1 0 0 / 0.022) 0 1px, transparent 1px 5px), var(--board);
+  box-shadow: inset 0 2px 6px oklch(0 0 0 / 0.7), inset 0 0 0 1px oklch(0 0 0 / 0.55), 0 1px 0 oklch(1 0 0 / 0.07);
+}
+.lv-blocks { gap: 6px; }
+.chain.helix { padding: 10px; }
+.ph-strip { padding: 2px; border-radius: 8px; background: var(--board); box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.75), 0 1px 0 oklch(1 0 0 / 0.06); }
+/* a pedal: the chain's tiles, the strip's chips, a scene's blocks */
+.tile, .ph-chip, .sc-blocks button {
+  border: 1px solid oklch(0 0 0 / 0.6);
+  background: var(--metal);
+  color: var(--dim); text-shadow: 0 -1px 0 oklch(0 0 0 / 0.55);
+  box-shadow: inset 0 1px 0 var(--hi), inset 0 3px 0 color-mix(in oklch, var(--c) 58%, transparent), var(--lift);
+}
+.ph-chip.on, .sc-blocks button[aria-pressed="true"] {
+  border-color: color-mix(in oklch, var(--c), black 50%);
+  background: var(--paint), var(--c);
+  color: var(--ink-on); text-shadow: 0 1px 0 oklch(1 0 0 / 0.3);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.5), inset 0 -2px 0 oklch(0 0 0 / 0.16), var(--lift), 0 0 14px -3px var(--c);
+}
+.lv-b { position: relative; border-radius: 8px; }
+.ph-chip { box-shadow: inset 0 1px 0 var(--hi), inset 0 2px 0 color-mix(in oklch, var(--c) 58%, transparent), 0 1px 0 oklch(0 0 0 / 0.6); }
+.ph-chip.on { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.5), 0 1px 0 oklch(0 0 0 / 0.6), 0 0 8px -2px var(--c); }
+.ph-chip.live { color: var(--acc); }
+.lv-b:active, .ph-chip:active, .sc-blocks button:active { translate: 0 1px; }
+/* the chain's tile: the painted top, the footswitch strip with its LED */
+.tile { border-radius: 9px; }
+.chain.helix .tile { box-shadow: inset 0 1px 0 var(--hi), var(--lift), 0 0 0 4px var(--board); }
+.chain.helix .tile.on { box-shadow: inset 0 1px 0 var(--hi), var(--lift), 0 0 14px -3px var(--c), 0 0 0 4px var(--board); }
+.chain.helix .tile.pb { box-shadow: inset 0 1px 0 var(--hi), var(--lift), 0 0 0 4px var(--board), inset 0 -3px 0 var(--ink); }
+.tile .tsel { box-shadow: inset 0 3px 0 color-mix(in oklch, var(--c) 58%, transparent); }
+.tile.on .tsel { background: var(--paint), var(--c); color: var(--ink-on); text-shadow: 0 1px 0 oklch(1 0 0 / 0.3); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.45); }
+.tile .pw { border-block-start: 1px solid oklch(0 0 0 / 0.6); background: linear-gradient(180deg, oklch(0.175 0.005 150), oklch(0.13 0.004 150)); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.05); }
+.tile .pw i { inline-size: 8px; block-size: 8px; background: var(--led-off); box-shadow: inset 0 1px 1px oklch(0 0 0 / 0.7), 0 1px 0 oklch(1 0 0 / 0.1); }
+.tile.on .pw i { background: var(--led-on); box-shadow: 0 0 5px 1px color-mix(in oklch, var(--led) 75%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  .tile:not(.on) .tsel:hover { color: var(--ink); background: linear-gradient(180deg, oklch(1 0 0 / 0.06), transparent); }
+  .tile .pw:hover { background: linear-gradient(180deg, oklch(0.22 0.006 150), oklch(0.16 0.005 150)); }
+}
+.hx-lines path { stroke: oklch(0.46 0.01 150); stroke-width: 3; stroke-linecap: round; }
+/* keys: buttons, the scenes, the steps */
+.btn, .ph-sc, .ph-scedit, .ph-step, .ph-in button, .ph-sctabs button, .lv-boost {
+  border-color: oklch(0 0 0 / 0.55);
+  background: linear-gradient(180deg, oklch(0.295 0.009 150), oklch(0.222 0.007 150));
+  box-shadow: inset 0 1px 0 var(--hi), 0 1px 0 oklch(0 0 0 / 0.55), 0 2px 4px -1px oklch(0 0 0 / 0.45);
+}
+.btn:active:not(:disabled), .ph-sc:active, .ph-scedit:active, .ph-step:active, .ph-in button:active, .lv-boost:active {
+  transform: none; translate: 0 1px; box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.55); }
+.btn.primary { border-color: color-mix(in oklch, var(--acc), black 45%); background: var(--paint), var(--acc); text-shadow: 0 1px 0 oklch(1 0 0 / 0.3);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.45), 0 1px 0 oklch(0 0 0 / 0.55), 0 2px 6px -1px oklch(0 0 0 / 0.5); }
+.btn.danger { border-color: color-mix(in oklch, var(--err), black 45%); background: var(--paint), var(--err);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.4), 0 1px 0 oklch(0 0 0 / 0.55), 0 2px 6px -1px oklch(0 0 0 / 0.5); }
+.btn[aria-pressed="true"] { border-color: color-mix(in oklch, var(--acc), black 40%); background: linear-gradient(180deg, oklch(0.19 0.01 75), oklch(0.24 0.02 75));
+  box-shadow: inset 0 2px 4px oklch(0 0 0 / 0.55); color: var(--acc); }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) { background: linear-gradient(180deg, oklch(0.33 0.01 150), oklch(0.25 0.008 150)); border-color: oklch(0 0 0 / 0.55); }
+  .btn.primary:hover:not(:disabled) { background: var(--paint), color-mix(in oklch, var(--acc), white 12%); }
+  .btn.danger:hover:not(:disabled) { background: var(--paint), color-mix(in oklch, var(--err), white 10%); }
+}
+.ph-sc.on { border-color: color-mix(in oklch, var(--acc), black 35%); color: var(--acc);
+  background: linear-gradient(180deg, oklch(0.36 0.06 75), oklch(0.25 0.035 75));
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.18), 0 1px 0 oklch(0 0 0 / 0.55), 0 0 12px -3px var(--acc); text-shadow: 0 0 8px color-mix(in oklch, var(--acc) 45%, transparent); }
+.ph-sc.empty { border: 1px dashed oklch(1 0 0 / 0.13); background: var(--board); box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.7); }
+.ph-in button[aria-pressed="true"] { border-color: color-mix(in oklch, var(--bc, var(--c)), black 50%); background: var(--paint), var(--bc, var(--c)); text-shadow: 0 1px 0 oklch(1 0 0 / 0.3);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.5), 0 1px 0 oklch(0 0 0 / 0.55); }
+.ph-in button.now { box-shadow: inset 0 -3px 0 var(--acc), inset 0 1px 0 var(--hi), 0 1px 0 oklch(0 0 0 / 0.55); }
+.lv-boost.on { border-color: oklch(0.3 0.1 25); background: linear-gradient(180deg, oklch(0.47 0.16 25), oklch(0.33 0.12 25));
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.25), 0 1px 0 oklch(0 0 0 / 0.55), 0 0 16px -4px oklch(0.62 0.2 25); }
+/* panels and displays */
+.bar { position: relative; z-index: 3; border-block-end-color: oklch(0 0 0 / 0.6); background: linear-gradient(180deg, oklch(0.225 0.008 150), oklch(0.19 0.007 150));
+  box-shadow: inset 0 -1px 0 oklch(1 0 0 / 0.04), 0 2px 8px oklch(0 0 0 / 0.45); }
+.card, .block { background: linear-gradient(180deg, oklch(0.215 0.008 150), oklch(0.19 0.007 150)); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.05), 0 2px 10px -2px oklch(0 0 0 / 0.5); }
+.lv-exp, .type { border-color: oklch(0 0 0 / 0.6); background: linear-gradient(180deg, oklch(0.145 0.005 150), oklch(0.18 0.006 150));
+  box-shadow: inset 0 2px 4px oklch(0 0 0 / 0.6), 0 1px 0 oklch(1 0 0 / 0.06); }
+.lv-ft { border-color: oklch(0 0 0 / 0.6); background: radial-gradient(120% 90% at 50% 0%, oklch(0.3 0.008 150), oklch(0.2 0.006 150)); box-shadow: inset 0 1px 0 var(--hi), var(--lift); }
+.lv-ft.down { border-color: var(--ink); translate: 0 1px; background: radial-gradient(120% 90% at 50% 0%, oklch(0.25 0.007 150), oklch(0.17 0.005 150)); box-shadow: inset 0 2px 4px oklch(0 0 0 / 0.6); }
+select { border-color: oklch(0 0 0 / 0.5); box-shadow: inset 0 1px 0 var(--hi), 0 1px 0 oklch(0 0 0 / 0.5); }
+/* faders: a slot, the lit part, the cap at the value */
+.ph-track { border-color: oklch(0 0 0 / 0.7); background: linear-gradient(90deg, oklch(0.09 0.003 150), oklch(0.135 0.004 150) 50%, oklch(0.09 0.003 150));
+  box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.75), 0 1px 0 oklch(1 0 0 / 0.06); }
+.ph-fill { background: linear-gradient(90deg, oklch(0 0 0 / 0.28), oklch(1 0 0 / 0.16) 45%, oklch(1 0 0 / 0.04) 60%, oklch(0 0 0 / 0.28)), var(--c); box-shadow: 0 0 12px -2px var(--c); }
+.ph-fill::before { content: ""; position: absolute; inset-inline: 3px; inset-block-start: -6px; block-size: 12px; border-radius: 4px;
+  background: linear-gradient(180deg, transparent 5px, oklch(0 0 0 / 0.45) 5px 7px, transparent 7px), linear-gradient(180deg, oklch(0.93 0.003 100), oklch(0.66 0.004 100));
+  box-shadow: 0 2px 3px oklch(0 0 0 / 0.6), inset 0 1px 0 oklch(1 0 0 / 0.8); }
+.ph-line .ph-fill { background: linear-gradient(180deg, oklch(1 0 0 / 0.16), oklch(1 0 0 / 0.04) 50%, oklch(0 0 0 / 0.25)), var(--c); }
+.ph-line .ph-fill::before { inset-block: 3px; inset-inline: auto -6px; inline-size: 12px; block-size: auto;
+  background: linear-gradient(90deg, transparent 5px, oklch(0 0 0 / 0.45) 5px 7px, transparent 7px), linear-gradient(90deg, oklch(0.66 0.004 100), oklch(0.93 0.003 100)); }
+input[type="range"]::-webkit-slider-runnable-track, .block.off input[type="range"]::-webkit-slider-runnable-track {
+  box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.75), 0 1px 0 oklch(1 0 0 / 0.07); }
+input[type="range"]::-webkit-slider-runnable-track { background: linear-gradient(180deg, oklch(0 0 0 / 0.3), oklch(1 0 0 / 0.08)), linear-gradient(90deg, var(--c) var(--p), oklch(0.12 0.004 150) var(--p)); }
+.block.off input[type="range"]::-webkit-slider-runnable-track { background: linear-gradient(180deg, oklch(0 0 0 / 0.3), oklch(1 0 0 / 0.08)), linear-gradient(90deg, var(--faint) var(--p), oklch(0.12 0.004 150) var(--p)); }
+input[type="range"]::-moz-range-track { background: oklch(0.12 0.004 150); box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.75); }
+input[type="range"]::-webkit-slider-thumb { inline-size: 12px; border: 1px solid oklch(0 0 0 / 0.6);
+  background: linear-gradient(90deg, transparent 4px, oklch(0 0 0 / 0.45) 4px 6px, transparent 6px), linear-gradient(180deg, oklch(0.95 0.003 100), oklch(0.66 0.004 100));
+  box-shadow: 0 2px 4px oklch(0 0 0 / 0.6), inset 0 1px 0 oklch(1 0 0 / 0.85); }
+input[type="range"]::-moz-range-thumb { inline-size: 12px; border: 1px solid oklch(0 0 0 / 0.6);
+  background: linear-gradient(90deg, transparent 4px, oklch(0 0 0 / 0.45) 4px 6px, transparent 6px), linear-gradient(180deg, oklch(0.95 0.003 100), oklch(0.66 0.004 100));
+  box-shadow: 0 2px 4px oklch(0 0 0 / 0.6), inset 0 1px 0 oklch(1 0 0 / 0.85); }
+@media (prefers-reduced-motion: no-preference) { .lv-b, .ph-chip, .ph-sc, .ph-step, .lv-ft { transition: translate 0.08s var(--ease), box-shadow 0.12s var(--ease); } }
+.type select, .type button { box-shadow: none; }
+.sc-b { border-color: oklch(0 0 0 / 0.55); background: linear-gradient(180deg, oklch(0.295 0.009 150), oklch(0.222 0.007 150));
+  box-shadow: inset 0 1px 0 var(--hi), 0 1px 0 oklch(0 0 0 / 0.55), 0 2px 4px -1px oklch(0 0 0 / 0.45); }
+.sc-b.on { border-color: color-mix(in oklch, var(--acc), black 35%); color: var(--acc); background: linear-gradient(180deg, oklch(0.36 0.06 75), oklch(0.25 0.035 75));
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.18), 0 1px 0 oklch(0 0 0 / 0.55), 0 0 12px -3px var(--acc); }
+.sc-b.empty { border: 1px dashed oklch(1 0 0 / 0.13); background: var(--board); box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.7); }
+.sc-b:active { translate: 0 1px; }
+/* ettorebox, 2026-12-02: the demo, a pedal running in this page (editor.js startDemo, eddemo.js) */
+.demo-go { display: grid; gap: 8px; justify-items: start; inline-size: 100%; padding-block-start: 16px; border-block-start: 1px solid var(--line-soft); }
+.demo-go .ic { fill: currentColor; stroke: none; }
+body[data-demo="1"] .conn { border-color: color-mix(in oklch, var(--acc) 50%, transparent); color: var(--acc); }
+body[data-demo="1"] .conn span { display: inline; font-weight: 800; letter-spacing: 0.1em; }
+body[data-demo="1"] .conn .dot { background: var(--acc); }
+.pop-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 899px) {   /* the bottom tab bar: a panel the pages slide under */
+  .tabs { border-block-start-color: oklch(0 0 0 / 0.6); background: linear-gradient(180deg, oklch(0.225 0.008 150), oklch(0.185 0.007 150));
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.06), 0 -2px 8px oklch(0 0 0 / 0.45); }
+  .tabs button[aria-current] { box-shadow: inset 0 2px 0 var(--acc); text-shadow: 0 0 10px color-mix(in oklch, var(--acc) 45%, transparent); }
+}
+/* the gear itself in the grid (edpedal.js, drawn in three dimensions): each slot of the board holds its block's gear, the
+   model playing (a TS9 green, an organ its keys, the AMP its amp); on, it is lit, its LED glows and the slot takes its colour;
+   off, it stands in the dark. Its block's label in a corner, its model under it */
+.lv-b { display: grid; align-content: start; gap: 1px; min-block-size: 0; padding: 3px 3px 4px; border: 1px solid oklch(1 0 0 / 0.06);
+  background: radial-gradient(120% 90% at 50% 35%, oklch(0.205 0.006 150), oklch(0.125 0.005 150)); color: var(--faint); text-shadow: none;
+  box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.7), 0 1px 0 oklch(1 0 0 / 0.05); }
+.lv-b.on { border-color: color-mix(in oklch, var(--c) 55%, transparent); color: var(--ink); text-shadow: none;
+  background: radial-gradient(120% 90% at 50% 35%, color-mix(in oklch, var(--c) 30%, oklch(0.2 0.006 150)), oklch(0.125 0.005 150));
+  box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.6), 0 0 12px -3px var(--c); }
+.lv-art, .tart { display: block; inline-size: 100%; aspect-ratio: 240 / 150; }
+.lv-art svg, .tart svg { inline-size: 100%; block-size: 100%; }
+.lv-b:not(.on) .lv-art svg, .tile:not(.on) .tart svg { filter: brightness(0.5) saturate(0.75); }
+.chain.art .tile { grid-template-rows: auto 26px; border-color: oklch(1 0 0 / 0.06);
+  background: radial-gradient(120% 90% at 50% 35%, oklch(0.205 0.006 150), oklch(0.125 0.005 150)); }
+.chain.art .tile .tsel { align-content: start; gap: 0; padding: 6px 4px 5px; background: transparent; box-shadow: none; color: var(--faint); text-shadow: none; }
+.chain.art .tile.on .tsel { color: var(--ink); text-shadow: none; box-shadow: none;
+  background: radial-gradient(120% 90% at 50% 40%, color-mix(in oklch, var(--c) 30%, transparent), transparent 75%); }
+.chain.art .tile.on .tl { color: var(--c); }
+.chain.art .tile .tart { margin-block-end: 3px; }
+@media (pointer: coarse) { .chain.art .tile { grid-template-rows: auto 36px; } }
+.lv-b .lv-tag { position: absolute; inset-block-start: 2px; inset-inline-start: 2px; padding: 0 3px; border-radius: 3px; background: oklch(0 0 0 / 0.5);
+  font-size: 0.5rem; font-weight: 800; letter-spacing: 0.03em; line-height: 1.4; color: var(--dim); }
+.lv-b.on .lv-tag { background: var(--c); color: var(--ink-on); }
+.lv-b .lv-name { display: block; padding-inline: 2px; text-align: center; font-size: 0.625rem; font-weight: 800; letter-spacing: 0.01em; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-b.on .lv-name { color: var(--ink); }

@@ -28,7 +28,7 @@ function setConn(c) {
 }
 async function connect() {
   if (connecting || app.conn === "ready") return;
-  if (!navigator.requestMIDIAccess) { setConn("unsupported"); return; }
+  if (!app.access && !navigator.requestMIDIAccess) { setConn("unsupported"); return; }   /* (the demo brings its own access) */
   connecting = true;
   const was = app.conn;
   try {
@@ -49,7 +49,7 @@ async function connect() {
     await loadAssets();
     e.onState = onPush;
     await e.watch(true);
-    $("status").textContent = `${info.identity.replace(/_9?\d+$/, "")} · ${fwLabel(info.version, true)}`;
+    $("status").textContent = app.demo ? "DEMO" : `${info.identity.replace(/_9?\d+$/, "")} · ${fwLabel(info.version, true)}`;
     setConn("ready");
     emit("slots"); emit("state", {});
     clearInterval(pingTimer);
@@ -117,6 +117,7 @@ const GATE = {
       h("li", {}, h("b", { text: "Play. " }), "Every change here sounds at once, and what you change on the pedal shows here.")),
     connectBtn("Connect"),
     h("p", { class: "dim" }, "The pedal needs ettorebox, or OpenPocket v32 or newer. ", h("a", { href: "./", text: "Install or update it" }), " first if it runs something older."),
+    demoBtn(),
     h("ul", { class: "what" },
       h("li", {}, h("b", { text: "Presets" }), "Browse, rename, reorder, copy and back up the 52 presets."),
       h("li", {}, h("b", { text: "Sound" }), "The signal chain and every block's settings, live."),
@@ -126,7 +127,9 @@ const GATE = {
   unsupported: () => [
     h("h1", { text: "This browser cannot reach the pedal" }),
     h("p", {}, "The editor talks to the pedal over Web MIDI, which this browser does not have. Open this page in ", h("b", { text: "Chrome or Edge" }), " on a computer or an Android phone."),
-    h("p", { class: "dim" }, "Safari and browsers on iPhone and iPad have no Web MIDI. ", h("a", { href: "./", text: "Back to the installer" })),
+    h("p", { class: "dim" }, "On an iPhone or iPad, open this page in ", h("b", { text: "MIDIWeb" }), ": it reaches the pedal over Bluetooth (Safari has no Web MIDI). ",
+      h("a", { href: "./", text: "Back to the installer" })),
+    demoBtn(),
   ],
   denied: () => [
     h("h1", { text: "MIDI access was refused" }),
@@ -150,8 +153,10 @@ const GATE = {
         h("li", { text: "Is another tab or program using it (the installer, a DAW)? Close that first." })),
       connectBtn("Try again"),
       h("p", { class: "dim", text: "The editor also tries again by itself as soon as a device is plugged in." }),
+      demoBtn(),
     ];
   },
+  demo: () => [h("h1", { text: "Starting the demo pedal…" }), h("p", { class: "dim", text: "The pedal's own firmware, started in this page." })],
   loading: () => [
     h("h1", { text: "Reading the pedal…" }),
     h("p", { class: "dim", text: "Its blocks, types and settings are read once per firmware version, then remembered." }),
@@ -159,6 +164,37 @@ const GATE = {
   ],
 };
 function connectBtn(text) { return h("button", { type: "button", class: "btn primary big", id: "connect", onclick: connect }, icon("usb"), ` ${text}`); }
+function demoBtn() {
+  return h("div", { class: "demo-go" },
+    h("button", { type: "button", class: "btn big", id: "demo", onclick: startDemo }, icon("play"), " Try the demo"),
+    h("p", { class: "dim small", text: "No pedal at hand? The demo runs the pedal's own firmware in this page: every section works, without the sound. Nothing reaches a real pedal, and your changes stay in this browser." }));
+}
+
+// ---- the demo (ettorebox, 2026-12-02): eddemo.js, the firmware's editor code, preset store and catalogue as WebAssembly behind
+// a MIDI access of its own. It needs no Web MIDI, so it also runs where there is none (Safari on an iPhone). editor.html?demo
+// starts in it; leaving it reloads the page without it
+async function startDemo() {
+  if (app.demo || connecting || app.conn === "ready") return;
+  setConn("demo");
+  try {
+    const { demoAccess } = await import("./eddemo.js");
+    const access = await demoAccess();
+    if (app.access) app.access.onstatechange = null;
+    app.access = access; app.demo = true;
+    document.body.dataset.demo = "1";
+    if (!new URLSearchParams(location.search).has("demo")) history.replaceState(null, "", `${location.pathname}?demo${location.hash}`);
+    setConn("idle");
+    await connect();
+  } catch (e) {
+    setConn(navigator.requestMIDIAccess ? "idle" : "unsupported");
+    say(`The demo did not start (${e.message}).`, "err");
+  }
+}
+const leaveDemo = () => location.replace(`${location.pathname}${location.hash}`);
+async function restartDemo() {
+  try { const { resetDemo } = await import("./eddemo.js"); await resetDemo(); } catch (_) { }
+  location.reload();
+}
 function renderGate() {
   const g = $("gate"), build = GATE[app.conn];
   g.hidden = !build;
@@ -213,6 +249,13 @@ function renderConnPop() {
   const pop = $("connpop"), i = app.info;
   pop.textContent = "";
   if (!i) return;
+  if (app.demo) {
+    pop.append(h("h2", { text: "The demo" }),
+      h("p", { class: "dim small", text: `A pedal running in this page on the firmware's own code: ${fwLabel(i.version)}. Everything works except the sound; your changes stay in this browser.` }),
+      h("div", { class: "pop-acts" }, h("button", { type: "button", class: "btn small", text: "Start over", onclick: restartDemo }),
+        h("button", { type: "button", class: "btn small primary", text: "Leave the demo", onclick: leaveDemo })));
+    return;
+  }
   pop.append(h("h2", { text: i.identity.replace(/_9?\d+$/, "") }),
     h("dl", { class: "facts" }, h("dt", { text: "Firmware" }), h("dd", { text: fwLabel(i.version) }), h("dt", { text: "Port" }), h("dd", { text: i.port }),
       h("dt", { text: "Presets" }), h("dd", { text: `${i.nslot}, ${app.slots.filter((s) => s.saved).length} of yours` })),
@@ -244,7 +287,8 @@ addEventListener("keydown", (e) => {
 });
 setView(location.hash.slice(1) || "sound", false);
 setConn(navigator.requestMIDIAccess ? "idle" : "unsupported");
-// a pedal this page was already allowed to use: no need to press Connect again
-if (navigator.permissions && navigator.requestMIDIAccess) {
+// editor.html?demo: straight into the demo; otherwise a pedal this page was already allowed to use: no need to press Connect
+if (new URLSearchParams(location.search).has("demo")) startDemo();
+else if (navigator.permissions && navigator.requestMIDIAccess) {
   navigator.permissions.query({ name: "midi", sysex: true }).then((s) => { if (s.state === "granted" && app.conn === "idle") connect(); }, () => { });
 }

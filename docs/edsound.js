@@ -248,12 +248,18 @@ function renderTiles() {
   const rowA = [1, half === 0 ? 3 : 2], rowB = half === 0 ? 2 : half === 1 ? 3 : 0;   // (the grid rows: path A's halves, path B)
   box.classList.toggle("helix", hx);
   box.parentElement.classList.toggle("helix", hx);
+  const art = !document.body.classList.contains("phone");
+  box.classList.toggle("art", art);
   box.textContent = "";
   p.order.forEach((b, i) => {
-    const B = blk(b), is = !!p.on[b], sel = b === app.focus;
+    const B = blk(b), is = !!p.on[b], sel = b === app.focus, T = typeOf(p, b), v = p.p[b] || [];
+    // (2026-12-02) the gear it stands for, in the tile (edpedal.js); not on a phone, where this chain is not shown
+    const t0 = T.params && T.params[0] && T.params[0].texts ? T.params[0].texts[v[0]] || "" : "";
+    const what = B.label === "AMP" && /^NAM$/i.test(T.name) && t0 ? t0 : T.name;            // (the AMP: its NAM model's name)
     const tsel = h("button", { type: "button", class: "tsel", tabIndex: sel ? 0 : -1, "aria-pressed": sel ? "true" : "false",
-      "aria-label": `${B.name}, ${typeOf(p, b).name}, ${is ? "on" : "off"}, ${i + 1} of ${p.order.length}`, "aria-keyshortcuts": "Space Alt+ArrowLeft Alt+ArrowRight" },
-      h("span", { class: "tl", text: B.label }), h("span", { class: "tt", text: typeOf(p, b).name }));
+      "aria-label": `${B.name}, ${what}, ${is ? "on" : "off"}, ${i + 1} of ${p.order.length}`, "aria-keyshortcuts": "Space Alt+ArrowLeft Alt+ArrowRight" },
+      art && h("span", { class: "tart", "aria-hidden": "true", innerHTML: pedalArt(B.label, T.name, is, v, t0, B.color) }),
+      h("span", { class: "tl", text: B.label }), h("span", { class: "tt", text: what }));
     const pw = h("button", { type: "button", class: "pw", tabIndex: -1, role: "switch", "aria-checked": is ? "true" : "false", "aria-label": `${B.name} ${is ? "on" : "off"}` },
       h("i"), h("span", { text: is ? "ON" : "OFF" }));
     const inS = !!pth && pth.split !== null && i >= pth.split && i < pth.merge, onB = inS && !!((pth.blocksB >> b) & 1);   // (protocol 10: path B)
