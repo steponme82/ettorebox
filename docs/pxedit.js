@@ -519,6 +519,10 @@ export class Editor {
   // protocol 12 (ettorebox beta 60): the Chocolate tells its long presses itself (GLOBALS' long numbers, scene 1-4); the pedal
   // reads only A-D, their long presses and the expression pedal from a controller, no number of its own
   get hasLong() { return !!(this.info && this.info.proto >= 12); }
+  // protocol 13 (ettorebox beta 62): the base switches (GLOBALS' base, SETTINGS' BASE SWITCHES): each switch's and the pedal's job
+  // in every preset, where a scene has none of its own; a switch's job of 4 bits (BOOST, NOTHING, a setting between two values);
+  // the boost a job (GLOBALS' boost switch always 0)
+  get hasBase() { return !!(this.info && this.info.proto >= 13); }
   // protocol 11 (ettorebox beta 59): a scene's name of up to 8 characters (3 before)
   get sceneNameMax() { return this.info && this.info.proto >= 11 ? 8 : 3; }
   _sc(r) {
@@ -532,17 +536,19 @@ export class Editor {
     let nn = names(), sn = nn && names();
     const four = () => (q.i + 4 > q.a.length ? null : [q.b(), q.b(), q.b(), q.b()]);   // (protocol 8: after the names)
     const tn = nn && four(), ts = tn && four(), st = ts && four(), ss = st && four();   // (the tones, then the INPUT steps)
-    let ten = null;                                                  // (protocol 10: the scenes' sounds and switches)
+    let ten = null, sw4 = null;                                     // (protocol 10: the scenes' sounds and switches)
     if (ss && q.i + 1 + 4 * SCENE_SOUND + 4 * SCENE_SW <= q.a.length) {
       const flags = q.b(), sounds = [], switches = [];
       for (let n = 0; n < 4; n++) { const b = q.bytes(SCENE_SOUND); sounds.push(flags >> n & 1 || n === now.cur ? decodeSceneSound(b) : null); }
-      for (let n = 0; n < 4; n++) { const b = q.bytes(SCENE_SW); switches.push(flags >> (4 + n) & 1 ? decodeSwitches(b) : null); }
+      for (let n = 0; n < 4; n++) { const b = q.bytes(SCENE_SW); switches.push(flags >> (4 + n) & 1 ? decodeSwitches(b) : null); if (n === 3) sw4 = b; }
       ten = { flags, sounds, switches };
     }
     if (ten && sn && q.i + 40 <= q.a.length) {        // (protocol 11: the names' characters 4 to 8, as they play and as saved)
       const more = (a) => a.map((s) => { const b = q.bytes(5), z = b.indexOf(0), t = String.fromCharCode(...(z < 0 ? b : b.slice(0, z)));
         return s.length === 3 ? s + t : s; });
       nn = more(nn); sn = more(sn);
+      // (protocol 13: one byte more, the flags' bit 7, scene 4 having switches of its own: the 7-bit flags byte loses it)
+      if (q.i < q.a.length && q.b() & 1) { ten.flags |= 0x80; ten.switches[3] = decodeSwitches(sw4); }
     }
     return { rc, ...now, names: nn, tones: tn, steps: st, ...(ten || {}), saved: { ...saved, names: sn, tones: ts, steps: ss } };
   }
@@ -574,15 +580,20 @@ export class Editor {
     const boostOn = !!q.b();
     // (protocol 12: the Chocolate's long presses, the numbers it sends for them; null where a pedal before it has none)
     const long = q.i + 4 <= q.a.length ? [q.b(), q.b(), q.b(), q.b()].map(off) : null;
-    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn, long };
+    // (protocol 13: the base switches, a scene's table's shape (decodeSwitches); null where a pedal before it has none)
+    const base = long && q.i + SCENE_SW <= q.a.length ? decodeSwitches(q.bytes(SCENE_SW)) : null;
+    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn, long, base };
   }
   async globals() { return this._globals(await this.request(C.GLOBALS)); }
   async boost(on) { return this._globals(await this.request(C.GLOBALS, [on ? 1 : 0])); }   // (the boost alone, nothing written)
+  // (the long presses to a pedal of protocol 12 and up, the base switches after them to one of 13 and up: left out, the pedal keeps
+  // its own; a pedal of 13 takes no boost switch, the boost a job of the base switches)
   async setGlobals(g) {
     const v = (x) => (x === null || x === undefined ? 127 : x & 127);
     const raw = g.boostRaw ? [...g.boostRaw] : g.boostDb.map((d) => (d === 6 ? 0 : 1 + d));
-    return this._globals(await this.request(C.GLOBALS, [...g.choc.map(v), v(g.expCc), g.expHeel & 127, g.expToe & 127, g.boostSw & 127,
-      g.boostStays ? 1 : 0, ...g.start.map(v), ...raw.map((b) => b & 127), g.boostOn ? 1 : 0, ...(this.hasLong && g.long ? g.long.map(v) : [])], 4000));
+    const tail = this.hasLong && g.long ? [...g.long.map(v), ...(this.hasBase && g.base ? encodeSwitches(g.base) : [])] : [];
+    return this._globals(await this.request(C.GLOBALS, [...g.choc.map(v), v(g.expCc), g.expHeel & 127, g.expToe & 127, this.hasBase ? 0 : (g.boostSw | 0) & 127,
+      g.boostStays ? 1 : 0, ...g.start.map(v), ...raw.map((b) => b & 127), g.boostOn ? 1 : 0, ...tail], 4000));
   }
   // protocol 10: the playing preset's parallel section, Helix's path B: split and merge (columns of the order, the merge one past
   // the last; null none), the blocks on path B, the two paths' levels (0 off, 1..37: -30..+6 dB, 31: 0 dB). A change until SAVE
@@ -635,22 +646,32 @@ export class Editor {
 // ---- protocol 10 (ettorebox beta 56): a scene's sound and its switches ----
 export const SCENE_SOUND = 72, SCENE_SW = 24;
 export const SW_NAMES = ["FOOT L", "FOOT R", "CHOC A", "CHOC B", "CHOC C", "CHOC D"];
-export const SW_JOBS = ["NONE", "ON/OFF", "A/B", "SCENE", "TAP", "NEXT", "PREV", "HOLD"];   // (the job in bits 4-6; HOLD: protocol 11)
-export const EXP_JOBS = ["AUTO", "NONE", "SETTING"];
+// a switch's job (HOLD: protocol 11; BOOST, NOTHING and SETTING, the block's setting k = job - J.SET between a, pressed, and b,
+// pressed again: protocol 13). NONE: a scene's, the base's job (firmware/px_midi.h px_sw_at); the base's, nothing. NOTHING: a
+// scene's, nothing over the base's
+export const J = { NONE: 0, ON: 1, AB: 2, SCENE: 3, TAP: 4, NEXT: 5, PREV: 6, HOLD: 7, BOOST: 8, NOTHING: 9, SET: 10 };
+export const SW_JOBS = ["NONE", "ON/OFF", "A/B", "SCENE", "TAP", "NEXT", "PREV", "HOLD", "BOOST", "NOTHING", "SET 1", "SET 2", "SET 3", "SET 4", "SET 5"];
+export const EXP_JOBS = ["AUTO", "NONE", "SETTING"];   // (AUTO: a scene's, the base's; the base's, the pedal's own)
 export function decodeSceneSound(b) { return Array.from({ length: 12 }, (_, i) => ({ type: b[i * 6], p: b.slice(i * 6 + 1, i * 6 + 6) })); }
 export function encodeSceneSound(s) { return s.flatMap((x) => [x.type & 127, ...x.p.map((v) => v & 127)]); }
+// (protocol 13: a job's fourth bit is bit i of byte 22, firmware/px_editor.h ed_sw_byte; 0 from a pedal before it)
 export function decodeSwitches(b) {
   const sw = [];
-  for (let i = 0; i < 6; i++) { const j = b[3 * i] >> 4 & 7; sw.push({ job: j, block: b[3 * i] & 15, a: b[3 * i + 1], b: b[3 * i + 2] }); }
+  for (let i = 0; i < 6; i++) { const j = (b[3 * i] >> 4 & 7) | (b[22] >> i & 1) << 3; sw.push({ job: j, block: b[3 * i] & 15, a: b[3 * i + 1], b: b[3 * i + 2] }); }
   const e = 18;
   return { sw, exp: { job: b[e] >> 4 & 3, block: b[e] & 15, k: b[e + 1] & 7, dual: !!(b[e + 1] & 0x40), heel: b[e + 2], toe: b[e + 3] } };
 }
 export function encodeSwitches(x) {
   const out = [];
-  for (let i = 0; i < 6; i++) { const s = x.sw[i] || { job: 0, block: 0, a: 0, b: 0 }; out.push((s.job & 7) << 4 | (s.block & 15), s.a & 127, s.b & 127); }
+  let ext = 0;
+  for (let i = 0; i < 6; i++) {
+    const s = x.sw[i] || { job: 0, block: 0, a: 0, b: 0 }, j = s.job | 0;
+    out.push((j & 7) << 4 | (s.block & 15), (s.a | 0) & 127, (s.b | 0) & 127);
+    ext |= (j >> 3 & 1) << i;
+  }
   const e = x.exp;
   out.push((e.job & 3) << 4 | (e.block & 15), (e.k & 7) | (e.dual ? 0x40 : 0), e.heel & 127, e.toe & 127);
-  while (out.length < SCENE_SW) out.push(0);                    // (the table's 2 spare bytes)
+  out.push(ext, 0);                                             // (byte 22: the jobs' fourth bits, protocol 13; 23 spare)
   return out;
 }
 

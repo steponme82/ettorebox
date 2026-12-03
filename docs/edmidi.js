@@ -10,6 +10,7 @@ import { decode, ccParam, ccOn, ccToggle, ccType, ccTarget, resolve, action, lea
   pedalDst, pedalTarget, pedalLearn, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, SCENES, presetEntry,
   PL_DUAL, plKind, dualOk, dualDefault, MAP_HOLD, isHold, holdDst, switchJobs, pressMode } from "./pxmidi.js";
 import { note as diaryNote, traced } from "./eddiary.js";
+import { scenesNow, switchWords, expWords, openSwitch, BASE, SW_LABEL } from "./edscenes.js";   // (protocol 13: the base switches)
 
 const KEY = "openpocket-midi-v1";
 let cfg = { mappings: [], pc: true };
@@ -174,12 +175,12 @@ function showPedalIn(x) {
 // (protocol 10) what a controller's message does on the pedal: the Chocolate's A to D (held: a scene; a tap: the scene's job),
 // the expression pedal (the scene's job), else the pedal's own numbers
 function sceneMeaning(m) {
-  const i = g6 ? g6.choc.indexOf(m.cc) : -1, twelve = !!(app.ed && app.ed.hasLong);
-  const job = (n) => (g6.boostSw === 3 + n ? "the boost" : "this scene's job (the scenes' Switches)");
+  const i = g6 ? g6.choc.indexOf(m.cc) : -1, twelve = !!(app.ed && app.ed.hasLong), sc = scenesNow();
+  const job = (n) => (g6.boostSw === 3 + n && !(app.ed && app.ed.hasBase) ? "the boost" : sc ? switchWords(sc.cur, 2 + n).long : "this scene's job (the scenes' Switches)");
   if (i >= 0) return twelve ? `the Chocolate's ${"ABCD"[i]}: ${job(i)}` : `the Chocolate's ${"ABCD"[i]}: held 0.6 s, scene ${i + 1}; a tap, ${job(i)}`;
   const l = twelve && g6 && g6.long ? g6.long.indexOf(m.cc) : -1;
   if (l >= 0) return `the Chocolate's ${"ABCD"[l]}, long press: scene ${l + 1}`;
-  if (g6 && m.cc === g6.expCc) return "the expression pedal: this scene's job (the scenes' Switches)";
+  if (g6 && m.cc === g6.expCc) return `the expression pedal: ${sc ? expWords(sc.cur).long : "this scene's job (the scenes' Switches)"}`;
   // (protocol 12, ettorebox beta 60: the pedal answers no number of its own from a controller)
   return twelve ? "not read: the pedal reads the Chocolate's A to D, their long presses and the expression pedal (Settings below)" : pedalMeaning(m);
 }
@@ -551,8 +552,9 @@ function renderMap10(el, { learnbar, learnstate, ccTable, learnedEl }) {
     h("h3", { text: "Learned by this page" }), learnedEl);
   el.append(
     h("div", { class: "card-head" }, h("h2", { id: "midimap-h", text: "Settings" })),
-    h("p", { class: "dim small set-intro", text: "The pedal's own settings, written to it at once (on the pedal: hold FX for SETTINGS). Each scene's switches are set with the scenes." }),
+    h("p", { class: "dim small set-intro", text: `The pedal's own settings, written to it at once (on the pedal: hold FX for SETTINGS). Each scene's switches are set with the scenes${app.ed && app.ed.hasBase ? "; the base switches are every preset's, where a scene has none of its own" : ""}.` }),
     grp("Controller", controllerRows10(row)),
+    app.ed && app.ed.hasBase && g6 && g6.base && app.st && grp("Base switches", baseRows10(row)),
     pmap && grp("Sound", [
       row("Input level", [c.inp], "The guitar's level into the pedal, in every preset."),
       c.tone && row("Guitar tone", [c.tone, c.pickup], "As a lower input load would make the guitar sound. Heard at once."),
@@ -749,11 +751,24 @@ function controllerRows10(row) {
       h("label", { class: "set-lab" }, h("span", { text: "heel" }), num("g6expheel", "What the pedal sends at its heel", g6.expHeel, (v) => saveGlobals({ expHeel: v }))),
       h("label", { class: "set-lab" }, h("span", { text: "toe" }), num("g6exptoe", "What the pedal sends at its toe", g6.expToe, (v) => saveGlobals({ expToe: v })))],
       twelve && g6.expCc === null ? "Off: the pedal reads none until its number is set. What it does is each scene's own." : "What it does is each scene's own."),
-    row("Boost", [bsw, h("label", { class: "tick" }, keep, " Stays across presets"),
+    row("Boost", [!app.ed.hasBase && bsw, h("label", { class: "tick" }, keep, " Stays across presets"),
       h("label", { class: "set-lab" }, h("span", { text: "this preset" }), db)],
-      twelve ? "The chain's last fader pushed up; the pedal's screen turns dark red while it is on."
+      app.ed.hasBase ? "The chain's last fader pushed up; the pedal's screen turns dark red while it is on. A switch on Boost turns it on and off (at first the base's FOOT L)."
+        : twelve ? "The chain's last fader pushed up; the pedal's screen turns dark red while it is on."
         : "The chain's last fader pushed up; the pedal's screen turns dark red while it is on. CC 69 too."),
   ];
+}
+// (protocol 13, ettorebox beta 62) the base switches: each switch's and the expression pedal's job in every preset, where the
+// scene playing leaves it on Base; a tile each, its dialog the scenes' (docs/edscenes.js openSwitch)
+function baseRows10(row) {
+  const tiles = [0, 1, 2, 3, 4, 5, "exp"].map((i) => {
+    const w = i === "exp" ? expWords(BASE) : switchWords(BASE, i);
+    return h("button", { type: "button", class: `sc-sw${w.short === "—" || w.job === "none" ? " none" : ""}${w.boost ? " boost" : ""}`, "data-base": String(i),
+      "aria-label": `${i === "exp" ? "Expression pedal" : SW_LABEL[i]} in every preset: ${w.long}. Change it`, onclick: () => openSwitch(BASE, i) },
+      h("small", { text: i === "exp" ? "EXP" : SW_LABEL[i] }), w.short);
+  });
+  return [row("Every preset", [h("div", { class: "sc-sws base-sws", id: "g6base" }, tiles)],
+    "What each switch and the expression pedal do in every preset, where the scene playing has no job of its own for it (on Base). FOOT L and FOOT R act in STOMP. Written at once; on the pedal: SETTINGS, BASE SWITCHES.")];
 }
 
 // how a learned switch acts, as a list: on a press (127, then 0), at each message, or (after beta 55) when held 0.6 s, where

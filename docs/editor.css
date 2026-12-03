@@ -635,6 +635,12 @@ a.tone-u[href] { text-decoration: underline; }
 .sc-sw { min-inline-size: 7ch; min-block-size: 32px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); font-size: 0.75rem; font-weight: 800; color: var(--ink); white-space: nowrap; }
 .sc-sw.none { color: var(--faint); border-style: dashed; }
 .sc-sw.boost { color: oklch(0.7 0.17 25); border-color: oklch(0.5 0.15 25); }
+/* (ettorebox beta 62) a scene's switch on Base: the base's job, in italics and quieter; the base switches' grid, the settings
+ * row's whole width, two across as a phone's scene (a setting's name is long for four) */
+.sc-sw.inh, .lv-p.inh { font-style: italic; }
+.sc-sw.inh { color: var(--dim); border-style: dotted; }
+.sw-dlg .sw-all { margin-block: 4px 10px; }
+.base-sws { flex: 1 1 100%; }
 .sc-sws { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .sc-sws .sc-sw { display: grid; justify-items: start; gap: 1px; min-block-size: 44px; padding: 4px 10px; text-align: start; }
 .sc-sws .sc-sw small { font-size: 0.625rem; font-weight: 800; letter-spacing: 0.06em; color: var(--dim); }

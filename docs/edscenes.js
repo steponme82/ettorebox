@@ -8,13 +8,16 @@
 // 53 (protocol 8) a guitar tone of its own, over the preset's (the GT page's GTR TONE, else the SETTINGS page's). Since ettorebox
 // beta 56 (protocol 10) a scene is a whole sound, each block's model and settings too, and it has its own switches: what the
 // pedal's FOOT L and FOOT R (in PLAY's SWITCHES view), the Chocolate's A to D and the expression pedal do while it plays.
+// Since ettorebox beta 62 (protocol 13) there are base switches, the same table for every preset (the MIDI section's Base
+// switches, the pedal's SETTINGS BASE SWITCHES): a scene's switch on BASE does the base's job, and a scene without switches of
+// its own does all of the base's. The jobs BOOST, NOTHING (over the base's) and a setting between two values are new there.
 
 import { app, $, h, fill, on, emit, blk, say, shownTypes } from "./edcore.js";
 import { setOn } from "./edsound.js";
 import { refreshState } from "./edpresets.js";
-import { cleanSceneName, TONES, SCENE_STEPS_DB } from "./pxedit.js";
+import { cleanSceneName, TONES, SCENE_STEPS_DB, J } from "./pxedit.js";
 import { dualDefault } from "./pxmidi.js";
-import { globalsNow } from "./edmidi.js";
+import { globalsNow, saveGlobals } from "./edmidi.js";
 
 const N = 4;
 let sc = null;          // the pedal's scenes (pxedit.js scenes()), or null: none in this pedal (or not read yet)
@@ -56,55 +59,98 @@ function soundNow() {
   const p = app.st.preset;
   return app.cat.blocks.map((B, b) => ({ type: p.type[b], p: p.p[b].map((v, k) => (B.label === "GT" && k >= 3 ? 0 : v)) }));
 }
-const soundOf = (n) => (n === sc.cur ? soundNow() : sc.sounds[n]);          // (null: none kept, it takes the sound as it is)
+const soundOf = (n) => (n === BASE || n === sc.cur ? soundNow() : sc.sounds[n]);   // (null: none kept, it takes the sound as it is;
+                                                                                   // the base's: the sound playing, as on the pedal)
 const typeIn = (n, b) => { const s = soundOf(n), t = s ? s[b].type : app.st.preset.type[b]; return blk(b).types[t] || blk(b).types[0]; };
 const scShort = (n) => (sc.names && sc.names[n]) || `SC ${n + 1}`;
 export const SW_LABEL = ["FOOT L", "FOOT R", "A", "B", "C", "D"];
 const SW_LONG = ["The pedal's left footswitch", "The pedal's right footswitch", "The Chocolate's A", "The Chocolate's B", "The Chocolate's C", "The Chocolate's D"];
 const NONE = { short: "—", long: "Nothing" };
-const tableOf = (n) => (sc.switches && sc.switches[n]) || null;
+// (protocol 13) the base switches: openSwitch's scene BASE is them; hasBase, the pedal has them
+export const BASE = "base";
+const hasBase = () => !!(app.ed && app.ed.hasBase);
+const baseNow = () => { const g = globalsNow(); return g && g.base ? g.base : null; };
+const tableOf = (n) => (n === BASE ? baseNow() : (sc.switches && sc.switches[n]) || null);
 const emptyTable = () => ({ sw: Array.from({ length: 6 }, () => ({ job: 0, block: 0, a: 0, b: 0 })), exp: { job: 0, block: 0, k: 0, dual: false, heel: 0, toe: 100 } });
-const isBoost = (i) => { const g = globalsNow(); return !!g && g.boostSw === i + 1; };
+const isBoost = (i) => { const g = globalsNow(); return !hasBase() && !!g && g.boostSw === i + 1; };   // (before protocol 13: the boost's switch)
 const typeName = (b, t) => (blk(b).types[t] ? blk(b).types[t].name : "?");
-// switch i (0..5) in scene n, in words: short for a tile, long for a list
+// switch i (0..5) in scene n (BASE: the base's), in words: short for a tile, long for a list; base: the base's job, the scene
+// having none of its own there (protocol 13)
 export function switchWords(n, i) {
-  if (!sc) return NONE;
+  if (!sc && n !== BASE) return NONE;
   if (isBoost(i)) return { short: "BOOST", long: "The boost, in every preset and scene (the MIDI section's Controller)", boost: true };
   const t = tableOf(n), s = t && t.sw[i];
-  if (!s) return NONE;
+  if (n !== BASE && hasBase() && (!s || s.job === J.NONE)) {
+    const x = baseNow(), w = x ? entryWords(x.sw[i], n) : { short: "BASE", long: "The base's" };
+    return { ...w, base: true, long: `${w.long} (the base's, in every preset)` };
+  }
+  return s ? entryWords(s, n) : NONE;
+}
+function entryWords(s, n) {
   const B = s.block < app.cat.blocks.length ? blk(s.block) : null;
-  if (s.job === 1 && B) return { short: B.label, long: `${B.name} on / off`, b: s.block };
-  if (s.job === 2 && B) return { short: `${B.label} A/B`, long: `${B.name}: ${typeName(s.block, s.a)} / ${typeName(s.block, s.b)}`, b: s.block };
-  if (s.job === 3 && s.a < N) return { short: scShort(s.a), long: title(s.a), scene: s.a };
-  if (s.job === 4) return { short: "TAP", long: "Tap tempo" };
-  if (s.job === 5) return { short: "NEXT", long: "Next preset" };
-  if (s.job === 6) return { short: "PREV", long: "Previous preset" };
-  if (s.job === 7 && B) return { short: `${B.label} HOLD`, long: `${B.name} while held`, b: s.block };   // (protocol 11)
+  if (s.job === J.ON && B) return { short: B.label, long: `${B.name} on / off`, b: s.block };
+  if (s.job === J.AB && B) return { short: `${B.label} A/B`, long: `${B.name}: ${typeName(s.block, s.a)} / ${typeName(s.block, s.b)}`, b: s.block, ab: true };
+  if (s.job === J.SCENE && s.a < N && sc) return { short: scShort(s.a), long: title(s.a), scene: s.a };
+  if (s.job === J.TAP) return { short: "TAP", long: "Tap tempo" };
+  if (s.job === J.NEXT) return { short: "NEXT", long: "Next preset" };
+  if (s.job === J.PREV) return { short: "PREV", long: "Previous preset" };
+  if (s.job === J.HOLD && B) return { short: `${B.label} HOLD`, long: `${B.name} while held`, b: s.block };   // (protocol 11)
+  if (s.job === J.BOOST) return { short: "BOOST", long: "The boost (each preset's amount: the MIDI section)", boost: true };   // (protocol 13)
+  if (s.job >= J.SET && s.job < J.SET + 5 && B) {                  // (protocol 13: a setting between two values)
+    const k = s.job - J.SET, P = typeIn(n, s.block).params[k];
+    return { short: `${B.label} ${P ? P.name : `SET ${k + 1}`}`, b: s.block, k, on: s.a, set: true,
+      long: `${B.name} · ${P ? P.name : `setting ${k + 1}`}: ${valText(P, s.a)} pressed, ${valText(P, s.b)} pressed again` };
+  }
+  if (s.job === J.NOTHING) return { ...NONE, long: "Nothing (not the base's)", job: "none" };
   return NONE;
 }
 const valText = (P, v) => (P && P.texts && P.texts[v]) || String(v);
-// the expression pedal in scene n, in words
+const AUTO = { short: "AUTO", long: "The pedal's own: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else VOLUME", job: "auto" };
+// the expression pedal in scene n (BASE: the base's), in words; base: the base's, the scene's AUTO (protocol 13)
 export function expWords(n) {
-  const t = sc && tableOf(n), e = t ? t.exp : null;
+  const t = (sc || n === BASE) && tableOf(n), e = t ? t.exp : null;
+  if (n !== BASE && hasBase() && (!e || e.job === 0)) {
+    const x = baseNow(), w = x ? expEntryWords(x.exp, n) : AUTO;
+    return { ...w, base: true, long: `${w.long} (the base's, in every preset)` };
+  }
+  return expEntryWords(e, n);
+}
+function expEntryWords(e, n) {
   if (e && e.job === 1) return { ...NONE, job: "none" };
   if (e && e.job === 2 && e.block < app.cat.blocks.length) {
     const B = blk(e.block), P = typeIn(n, e.block).params[e.k];
     return { short: `${B.label} ${P ? P.name : ""}${e.dual ? " +VOL" : ""}`, job: "set", b: e.block, k: e.k, dual: e.dual,
       long: `${B.name} · ${P ? P.name : `setting ${e.k + 1}`}, heel ${valText(P, e.heel)}, toe ${valText(P, e.toe)}${e.dual ? `; VOLUME while ${B.label} is off` : ""}` };
   }
-  return { short: "AUTO", long: "The pedal's own: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else VOLUME", job: "auto" };
+  return AUTO;
 }
-function putSwitches(n, edit) {
+// a change to scene n's switches (BASE: the base's, written to the pedal at once); row (0..5, "exp"): with "every scene" ticked,
+// that row as scene n has it in the others too (the pedal's FOR THIS PRESET), a scene without its own taking the base's elsewhere
+function putSwitches(n, edit, row) {
   const t = structuredClone(tableOf(n) || emptyTable());
   edit(t);
-  return change(() => app.ed.sceneSwitches(n, t));
+  if (n === BASE) return saveGlobals({ base: t });               // (it says "globals": drawn again)
+  if (!swAll || row === undefined) return change(() => app.ed.sceneSwitches(n, t));
+  return change(async () => {
+    let r = await app.ed.sceneSwitches(n, t);
+    for (let m = 0; m < N && r.rc === 0; m++) {
+      if (m === n) continue;
+      const u = structuredClone((r.switches && r.switches[m]) || emptyTable());
+      if (row === "exp") u.exp = structuredClone(t.exp); else u.sw[row] = { ...t.sw[row] };
+      r = await app.ed.sceneSwitches(m, u);
+    }
+    return r;
+  });
 }
 
-// a switch's job in a scene, in a dialog (here, on a phone's scene, on the LIVE page): what (0..5 a switch, "exp" the pedal)
-let swDlg = null, swAt = null;
+// a switch's job in a scene, in a dialog (here, on a phone's scene, on the LIVE page; protocol 13: the MIDI section's base
+// switches, scene BASE): what (0..5 a switch, "exp" the pedal). swAll: a change in every scene of the preset (the pedal's FOR
+// THIS PRESET), ticked at first in a preset without scenes, as there
+let swDlg = null, swAt = null, swAll = false;
 export function openSwitch(n, what) {
-  if (!sc || !has10()) return;
+  if (n === BASE ? !hasBase() || !baseNow() || !app.st : !sc || !has10()) return;
   swAt = { n, what };
+  swAll = n !== BASE && hasBase() && sc.set === 0;
   if (!swDlg) {
     swDlg = h("dialog", { class: "dlg ph-scdlg sw-dlg", "aria-label": "A switch's job" });
     swDlg.addEventListener("click", (e) => { if (e.target === swDlg) swDlg.close(); });
@@ -113,84 +159,114 @@ export function openSwitch(n, what) {
   drawSwitch();
   if (!swDlg.open) swDlg.showModal();
 }
+const where = (n) => (n === BASE ? "the base switches" : title(n));
 function drawSwitch() {
-  if (!swDlg || !swAt || !sc || !app.st) return;
-  const { n, what } = swAt, isExp = what === "exp", g = globalsNow();
-  const head = h("div", { class: "ph-dh" }, h("h2", { text: `${isExp ? "Expression pedal" : SW_LABEL[what]} · ${title(n)}` }),
+  if (!swDlg || !swAt || !app.st) return;
+  const { n, what } = swAt, isExp = what === "exp", g = globalsNow(), isBase = n === BASE;
+  if (isBase ? !baseNow() : !sc) return;
+  const head = h("div", { class: "ph-dh" }, h("h2", { text: `${isExp ? "Expression pedal" : SW_LABEL[what]} · ${isBase ? "Base switches" : title(n)}` }),
     h("button", { type: "button", class: "btn primary small", text: "Done", onclick: () => swDlg.close() }));
   const body = h("div", { class: "dlg-body" });
   const num = isExp ? (g ? g.expCc : 117) : what >= 2 ? (g ? g.choc[what - 2] : what - 1) : undefined;
+  const scn = (k) => (isBase ? `scene ${k + 1}` : title(k));
   body.append(h("p", { class: "dim small", text: isExp ? `It sends ${num === null ? "nothing (EXP CC is OFF)" : `CC ${num}`}: the MIDI section's Controller, or SETTINGS' EXP CC.`
     : what >= 2 ? (app.ed && app.ed.hasLong
-      ? `${SW_LONG[what]}, ${num === null ? "OFF (no number)" : `CC ${num}`}. A press does its job here, at once; its long press recalls ${title(what - 2)} in every preset.`
-      : `${SW_LONG[what]}, ${num === null ? "OFF (no number)" : `CC ${num}`}. Held 0.6 s it recalls ${title(what - 2)} in every preset; a tap does its job here, when it is let go.`)
+      ? `${SW_LONG[what]}, ${num === null ? "OFF (no number)" : `CC ${num}`}. A press does its job here, at once; its long press recalls ${scn(what - 2)} in every preset.`
+      : `${SW_LONG[what]}, ${num === null ? "OFF (no number)" : `CC ${num}`}. Held 0.6 s it recalls ${scn(what - 2)} in every preset; a tap does its job here, when it is let go.`)
+    : hasBase() ? `${SW_LONG[what]}: its job in STOMP (both footswitches let go at once change the mode). In PRESETS it steps the presets.`
     : `${SW_LONG[what]}, in PLAY's SWITCHES view.` }));
   if (!isExp && isBoost(what)) body.append(h("p", { class: "lv-warn", text: "This switch is the boost's (the MIDI section's Controller, SETTINGS' BOOST SWITCH): the boost wins over its job below." }));
+  if (!isBase && hasBase()) {
+    const all = h("input", { type: "checkbox", checked: swAll, onchange: () => { swAll = all.checked; } });
+    body.append(h("label", { class: "tick sw-all" }, all, " Change it in every scene of this preset"));
+  }
   if (isExp) expRows(body, n); else swRows(body, n, what);
-  body.append(h("p", { class: "dim small", text: "A change is the scene's until SAVE, as on the pedal's SWITCHES page." }));
+  body.append(h("p", { class: "dim small", text: isBase ? "The base switches are the same in every preset: written to the pedal at once, as its SETTINGS' BASE SWITCHES. A scene's switch on Base does the base's job."
+    : "A change is the scene's until SAVE, as on the pedal's SWITCHES page." }));
   fill(swDlg, head, body);
 }
 function swRows(body, n, i) {
   const order = app.st.preset.order, t = tableOf(n), s = (t && t.sw[i]) || { job: 0, block: 0, a: 0, b: 0 };
-  const key = s.job === 1 ? `on:${s.block}` : s.job === 2 ? `ab:${s.block}` : s.job === 3 ? `scene:${s.a}` : s.job === 4 ? "tap" : s.job === 5 ? "next" : s.job === 6 ? "prev" :
-    s.job === 7 ? `hold:${s.block}` : "none";
-  const pick = h("select", { "aria-label": `${SW_LABEL[i]} in ${title(n)}`, onchange: () => {
-    const [k, a] = pick.value.split(":"), b = +a;
+  const b13 = hasBase(), inherit = b13 && n !== BASE, x0 = baseNow();   // (protocol 13: a scene's switch can be the base's)
+  const key = s.job === J.NONE ? (inherit ? "base" : "nothing") : s.job === J.ON ? `on:${s.block}` : s.job === J.AB ? `ab:${s.block}` :
+    s.job === J.SCENE ? `scene:${s.a}` : s.job === J.TAP ? "tap" : s.job === J.NEXT ? "next" : s.job === J.PREV ? "prev" : s.job === J.HOLD ? `hold:${s.block}` :
+    s.job === J.BOOST ? "boost" : s.job >= J.SET ? `set:${s.block}:${s.job - J.SET}` : "nothing";
+  const valueNow = (b, k) => { const x = soundOf(n), v = x ? x[b].p[k] : app.st.preset.p[b][k]; return Math.min(100, v | 0); };
+  const pick = h("select", { "aria-label": `${SW_LABEL[i]} in ${where(n)}`, onchange: () => {
+    const [k, a, c] = pick.value.split(":"), b = +a;
     putSwitches(n, (x) => {
-      if (k === "on") x.sw[i] = { job: 1, block: b, a: 0, b: 0 };
-      else if (k === "ab") { const v = shownTypes(b), ta = Math.max(0, blk(b).types.indexOf(typeIn(n, b))), at = Math.max(0, v.indexOf(ta)); x.sw[i] = { job: 2, block: b, a: ta, b: v[(at + 1) % v.length] }; }
-      else if (k === "scene") x.sw[i] = { job: 3, block: 0, a: b, b: 0 };
-      else if (k === "hold") x.sw[i] = { job: 7, block: b, a: 0, b: 0 };
-      else x.sw[i] = { job: { tap: 4, next: 5, prev: 6 }[k] || 0, block: 0, a: 0, b: 0 };
-    });
+      if (k === "on") x.sw[i] = { job: J.ON, block: b, a: 0, b: 0 };
+      else if (k === "ab") { const v = shownTypes(b), ta = Math.max(0, blk(b).types.indexOf(typeIn(n, b))), at = Math.max(0, v.indexOf(ta)); x.sw[i] = { job: J.AB, block: b, a: ta, b: v[(at + 1) % v.length] }; }
+      else if (k === "scene") x.sw[i] = { job: J.SCENE, block: 0, a: b, b: 0 };
+      else if (k === "hold") x.sw[i] = { job: J.HOLD, block: b, a: 0, b: 0 };
+      // (a setting: OFF where it is now, ON 20 from it, as the pedal sets it)
+      else if (k === "set") { const kk = +c, v = valueNow(b, kk); x.sw[i] = { job: J.SET + kk, block: b, a: v <= 80 ? v + 20 : v - 20, b: v }; }
+      else if (k === "nothing") x.sw[i] = { job: inherit ? J.NOTHING : J.NONE, block: 0, a: 0, b: 0 };
+      else x.sw[i] = { job: { boost: J.BOOST, tap: J.TAP, next: J.NEXT, prev: J.PREV }[k] || J.NONE, block: 0, a: 0, b: 0 };
+    }, i);
   } },
-    h("option", { value: "none", text: "Nothing" }),
+    inherit && h("option", { value: "base", text: `Base: ${x0 ? entryWords(x0.sw[i], n).long : "the base's"}` }),
+    h("option", { value: "nothing", text: "Nothing" }),
+    b13 && h("option", { value: "boost", text: "Boost" }),
     h("optgroup", { label: "A block on / off" }, order.map((b) => h("option", { value: `on:${b}`, text: `${blk(b).name} on / off` }))),
-    h("optgroup", { label: "A block's two models in turn" }, order.filter((b) => shownTypes(b).length > 1).map((b) => h("option", { value: `ab:${b}`, text: `${blk(b).name}: two models` }))),
+    b13 && h("optgroup", { label: "A setting between two values" }, order.filter((b) => blk(b).label !== "GT").flatMap((b) =>
+      typeIn(n, b).params.slice(0, 5).map((P, k) => h("option", { value: `set:${b}:${k}`, text: `${blk(b).label} · ${P.name}` })))),
     app.ed.info.proto >= 11 && h("optgroup", { label: "A block while held (on if it is off)" }, order.map((b) => h("option", { value: `hold:${b}`, text: `${blk(b).name} while held` }))),
-    h("optgroup", { label: "A scene" }, Array.from({ length: N }, (_, k) => h("option", { value: `scene:${k}`, text: title(k) }))),
+    h("optgroup", { label: "A block's two models in turn" }, order.filter((b) => shownTypes(b).length > 1).map((b) => h("option", { value: `ab:${b}`, text: `${blk(b).name}: two models` }))),
+    h("optgroup", { label: "A scene" }, Array.from({ length: N }, (_, k) => h("option", { value: `scene:${k}`, text: n === BASE ? `Scene ${k + 1}` : title(k) }))),
     h("optgroup", { label: "Tempo and presets" }, h("option", { value: "tap", text: "Tap tempo" }), h("option", { value: "next", text: "Next preset" }), h("option", { value: "prev", text: "Previous preset" })));
   pick.value = key;
+  if (pick.value !== key) { pick.prepend(h("option", { value: key, text: entryWords(s, n).long })); pick.value = key; }
   body.append(h("label", { class: "sc-row" }, h("span", { text: "A press" }), pick));
-  if (s.job === 2 && s.block < app.cat.blocks.length) {
+  if (s.job === J.AB && s.block < app.cat.blocks.length) {
     const T = blk(s.block).types, model = (k, label) => {
-      const x = h("select", { "aria-label": `${blk(s.block).name}, ${label}`, onchange: () => putSwitches(n, (y) => { y.sw[i][k] = +x.value; }) },
+      const x = h("select", { "aria-label": `${blk(s.block).name}, ${label}`, onchange: () => putSwitches(n, (y) => { y.sw[i][k] = +x.value; }, i) },
         T.map((ty, j) => ty && ty.name && h("option", { value: String(j), text: ty.name })));
       x.value = String(s[k]);
       return h("label", { class: "sc-row" }, h("span", { text: label }), x);
     };
     body.append(model("a", "Model A"), model("b", "Model B"));
   }
+  if (s.job >= J.SET && s.job < J.SET + 5 && s.block < app.cat.blocks.length) {   // (protocol 13: the two values)
+    const P = typeIn(n, s.block).params[s.job - J.SET], end = (k, label) => {
+      const x = h("select", { "aria-label": `${blk(s.block).name} ${P ? P.name : ""}, ${label}`, onchange: () => putSwitches(n, (y) => { y.sw[i][k] = +x.value; }, i) },
+        Array.from({ length: 101 }, (_, v) => h("option", { value: String(v), text: valText(P, v) })));
+      x.value = String(Math.min(100, s[k] | 0));
+      return h("label", { class: "sc-row" }, h("span", { text: label }), x);
+    };
+    body.append(end("a", "ON"), end("b", "OFF"), h("p", { class: "dim small", text: "A press sets ON; pressed again, at ON, OFF. The tile is lit at ON." }));
+  }
 }
 function expRows(body, n) {
   const t = tableOf(n), e = (t && t.exp) || emptyTable().exp, order = app.st.preset.order;
+  const inherit = hasBase() && n !== BASE, x0 = baseNow();       // (protocol 13: a scene's AUTO is the base's)
   const key = e.job === 1 ? "none" : e.job === 2 ? `set:${e.block}:${e.k}` : "auto";
-  const pick = h("select", { "aria-label": `What the expression pedal moves in ${title(n)}`, onchange: () => {
+  const pick = h("select", { "aria-label": `What the expression pedal moves in ${where(n)}`, onchange: () => {
     const [k, a, c] = pick.value.split(":");
     putSwitches(n, (x) => {
       if (k === "set") { const b = +a, kk = +c; x.exp = { job: 2, block: b, k: kk, dual: dualDefault(b, typeIn(n, b).name, kk), heel: 0, toe: 100 }; }
       else x.exp = { ...x.exp, job: k === "none" ? 1 : 0 };
-    });
+    }, "exp");
   } },
-    h("option", { value: "auto", text: "The pedal's own: WHAMMY, else WAH, else VOLUME" }),
+    h("option", { value: "auto", text: inherit ? `Base: ${x0 ? expEntryWords(x0.exp, n).long : "the base's"}` : "The pedal's own: WHAMMY, else WAH, else VOLUME" }),
     h("option", { value: "none", text: "Nothing" }),
     order.filter((b) => blk(b).label !== "GT").map((b) => {
       const T = typeIn(n, b);
-      return T.params.length && h("optgroup", { label: `${blk(b).name} (${T.name})` }, T.params.map((P, k) => h("option", { value: `set:${b}:${k}`, text: `${blk(b).label} · ${P.name}` })));
+      return T.params.length ? h("optgroup", { label: `${blk(b).name} (${T.name})` }, T.params.map((P, k) => h("option", { value: `set:${b}:${k}`, text: `${blk(b).label} · ${P.name}` }))) : null;
     }));
   pick.value = key;
-  if (pick.value !== key) { pick.prepend(h("option", { value: key, text: expWords(n).long })); pick.value = key; }
+  if (pick.value !== key) { pick.prepend(h("option", { value: key, text: expEntryWords(e, n).long })); pick.value = key; }
   body.append(h("label", { class: "sc-row" }, h("span", { text: "It moves" }), pick));
   if (e.job !== 2 || e.block >= app.cat.blocks.length) return;
   const B = blk(e.block), P = typeIn(n, e.block).params[e.k];
   const end = (k, label) => {
-    const x = h("select", { "aria-label": `${P ? P.name : "The setting"} ${label}`, onchange: () => putSwitches(n, (y) => { y.exp[k] = +x.value; }) },
+    const x = h("select", { "aria-label": `${P ? P.name : "The setting"} ${label}`, onchange: () => putSwitches(n, (y) => { y.exp[k] = +x.value; }, "exp") },
       Array.from({ length: 101 }, (_, v) => h("option", { value: String(v), text: valText(P, v) })));
     x.value = String(e[k]);
     return x;
   };
   body.append(h("div", { class: "sc-row" }, h("span", { text: "Heel, toe" }), h("div", { class: "lv-ends" }, end("heel", "at the heel"), end("toe", "at the toe"))));
-  const two = h("input", { type: "checkbox", checked: e.dual, onchange: () => putSwitches(n, (y) => { y.exp.dual = two.checked; }) });
+  const two = h("input", { type: "checkbox", checked: e.dual, onchange: () => putSwitches(n, (y) => { y.exp.dual = two.checked; }, "exp") });
   body.append(h("label", { class: "tick lv-two" }, two, ` or VOLUME while ${B.label} is off`));
 }
 
@@ -275,9 +351,9 @@ function grid(order) {
         has10() && h("tr", { class: "sc-swhead" }, h("th", { scope: "row", colSpan: N + 1, text: "Switches" })),
         has10() && [0, 1, 2, 3, 4, 5, "exp"].map((i) => h("tr", { class: "sc-swrow" }, h("th", { scope: "row", text: i === "exp" ? "EXP" : SW_LABEL[i] }),
           Array.from({ length: N }, (_, n) => { const w = i === "exp" ? expWords(n) : switchWords(n, i);
-            return h("td", {}, h("button", { type: "button", class: `sc-sw${w === NONE || w.job === "none" ? " none" : ""}${w.boost ? " boost" : ""}`, text: w.short, title: w.long,
+            return h("td", {}, h("button", { type: "button", class: `sc-sw${w === NONE || w.job === "none" ? " none" : ""}${w.boost ? " boost" : ""}${w.base ? " inh" : ""}`, text: w.short, title: w.long,
               "aria-label": `${i === "exp" ? "Expression pedal" : SW_LABEL[i]} in ${title(n)}: ${w.long}. Change it`, onclick: () => openSwitch(n, i) })); })))))),
-    h("p", { class: "dim small", text: `The scene playing is the blocks as they are: switch one and the scene keeps it. Another scene's blocks are set here, and setting one stores it.${has10() ? " Each scene keeps its whole sound, every block's model and settings: change them while it plays, or Take it gives a scene the sound playing. The model is shown where it is not the one playing." : ""}${sc.names ? ` A name of up to ${app.ed.sceneNameMax} characters shows on the pedal in place of SCENE n.` : ""}${sc.tones ? " TONE: the scene's own guitar tone; Preset follows the preset's (its GT page, else SETTINGS)." : ""}${sc.steps ? " INPUT: the scene's level over the patch's, for a quieter pickup (a piezo)." : ""}${has10() ? ` Switches: what each does while the scene plays (FOOT L and FOOT R in the pedal's SWITCHES view; the Chocolate's A to D ${app.ed && app.ed.hasLong ? "pressed long" : "held 0.6 s"} recall scenes 1 to 4).` : ""} Save the preset to keep its scenes; recalling a scene is not a change.` }),
+    h("p", { class: "dim small", text: `The scene playing is the blocks as they are: switch one and the scene keeps it. Another scene's blocks are set here, and setting one stores it.${has10() ? " Each scene keeps its whole sound, every block's model and settings: change them while it plays, or Take it gives a scene the sound playing. The model is shown where it is not the one playing." : ""}${sc.names ? ` A name of up to ${app.ed.sceneNameMax} characters shows on the pedal in place of SCENE n.` : ""}${sc.tones ? " TONE: the scene's own guitar tone; Preset follows the preset's (its GT page, else SETTINGS)." : ""}${sc.steps ? " INPUT: the scene's level over the patch's, for a quieter pickup (a piezo)." : ""}${has10() ? ` Switches: what each does while the scene plays (FOOT L and FOOT R in ${hasBase() ? "STOMP" : "the pedal's SWITCHES view"}; the Chocolate's A to D ${app.ed && app.ed.hasLong ? "pressed long" : "held 0.6 s"} recall scenes 1 to 4).${hasBase() ? " In italics: the base's job (the MIDI section's Base switches), where the scene has none of its own." : ""}` : ""} Save the preset to keep its scenes; recalling a scene is not a change.` }),
     h("div", { class: "sc-forget" }, Array.from({ length: N }, (_, n) => n).filter((n) => stored(n) && n !== sc.cur).map((n) =>
       h("button", { type: "button", class: "btn small", text: `Forget scene ${n + 1}`, title: "Not stored any more: recalled, it takes the blocks as they are",
         onclick: () => change(() => app.ed.sceneForget(n)) }))));
@@ -307,7 +383,7 @@ export function sceneForm(n) {
     has10() && h("p", { class: "sc-sub", text: "Its switches:" }),
     has10() && h("div", { class: "sc-sws" }, [0, 1, 2, 3, 4, 5, "exp"].map((i) => {
       const w = i === "exp" ? expWords(n) : switchWords(n, i);
-      return h("button", { type: "button", class: `sc-sw${w === NONE || w.job === "none" ? " none" : ""}${w.boost ? " boost" : ""}`,
+      return h("button", { type: "button", class: `sc-sw${w === NONE || w.job === "none" ? " none" : ""}${w.boost ? " boost" : ""}${w.base ? " inh" : ""}`,
         "aria-label": `${i === "exp" ? "Expression pedal" : SW_LABEL[i]} in ${title(n)}: ${w.long}. Change it`, onclick: () => openSwitch(n, i) },
         h("small", { text: i === "exp" ? "EXP" : SW_LABEL[i] }), w.short);
     })),
@@ -322,7 +398,8 @@ export function sceneForm(n) {
 
 export function initScenes() {
   on("conn", () => { open = false; if (swDlg && swDlg.open && app.conn !== "ready") swDlg.close(); load(); });
-  on("globals", () => { if (sc) render(); });                 // (protocol 10: the boost's switch, the Chocolate's numbers)
+  // (protocol 10: the boost's switch, the Chocolate's numbers; 13: the base switches, their dialog too without scenes)
+  on("globals", () => { if (sc) render(); else if (swDlg && swDlg.open) drawSwitch(); });
   // another preset, or a change on the pedal (a scene recalled by a footswitch or a controller): read again; else drawn again
   on("state", (o) => {
     if (!app.st || app.conn !== "ready") return;
