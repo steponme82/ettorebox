@@ -11,7 +11,7 @@ import { ccParam, ccOn, ccToggle, ccType, ccTarget, toCc, fromCc, typeToCc, type
   pedalDst, pedalTarget, pedalLearn, switchMode, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, CC_NEXT, CC_PREV, CC_SCENE0, SCENES, presetEntry, sameTgt,
   PL_DUAL, plKind, dualOk, dualDefault, B_GATE, B_PITCH, B_SFX, MAP_HOLD, HOLD_MS, isHold, holdDst, switchJobs, entryTgt, pedalForget, expJob,
   pressMode } from "../docs/pxmidi.js";
-import { cleanSceneName, Editor, NOTES, syncTop, usesNotes, noteName, encodePreset, presetFromJSON, presetToJSON, clonePreset, C } from "../docs/pxedit.js";
+import { cleanSceneName, Editor, NOTES, syncTop, usesNotes, noteName, encodePreset, presetFromJSON, presetToJSON, clonePreset, C, J, encodeSwitches, decodeSwitches } from "../docs/pxedit.js";
 import { knobIndex, indexKnob, slotRef, presetSlot, retarget, usage, packedName, renamePacked, cleanSlotName, Library, pedalKey, planMove, smartName } from "../docs/pxlib.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -445,6 +445,34 @@ await check("GLOBALS (protocol 12): the long presses after the boost's byte (127
   reply = [0, ...g65, 1];
   g = await ed.globals();
   assert.equal(g.long, null); assert.equal(g.boostOn, true);
+});
+await check("GLOBALS (protocol 13): the base switches after the long presses, a job's fourth bit in byte 22; sent to a pedal of 13 only", async () => {
+  const g65 = [1, 2, 3, 4, 127, 0, 127, 0, 0, 127, 127, 127, 127, ...new Array(52).fill(0)];
+  // the pedal's base: FOOT L BOOST (8: 0 in bits 4-6, bit 0 of byte 22), FOOT R TAP, D on block 3's second setting 70 / 20 (11),
+  // the pedal on block 3's first, two jobs (0x40), heel 10, toe 90
+  const wire = [0 << 4, 0, 0, 4 << 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (11 & 7) << 4 | 3, 70, 20, 2 << 4 | 3, 0x40, 10, 90, 1 | 1 << 5, 0];
+  const sent = [], ed = new Editor({ inputs: new Map(), outputs: new Map() });
+  ed.request = async (cmd, a) => { sent.push({ cmd, a }); return [0, ...g65, 0, 51, 52, 53, 54, ...wire]; };
+  ed.info = { proto: 13 };
+  assert.ok(ed.hasBase && ed.hasLong);
+  const g = await ed.globals();
+  assert.deepEqual(g.base.sw.map((x) => x.job), [J.BOOST, J.TAP, 0, 0, 0, J.SET + 1]);
+  assert.deepEqual(g.base.sw[5], { job: 11, block: 3, a: 70, b: 20 });
+  assert.deepEqual(g.base.exp, { job: 2, block: 3, k: 0, dual: true, heel: 10, toe: 90 });
+  assert.deepEqual(encodeSwitches(g.base), wire, "the table back as it came");
+  await ed.setGlobals({ ...g, boostSw: 3 });
+  assert.equal(sent.at(-1).a.length, 65 + 1 + 4 + 24); assert.deepEqual(sent.at(-1).a.slice(70), wire, "the base after the long presses");
+  assert.equal(sent.at(-1).a[7], 0, "no boost switch to a pedal of 13 (the boost a job)");
+  ed.info = { proto: 12 };
+  assert.ok(!ed.hasBase);
+  await ed.setGlobals({ ...g, boostSw: 3 });
+  assert.equal(sent.at(-1).a.length, 70, "a pedal of 12: the long presses, no base"); assert.equal(sent.at(-1).a[7], 3, "its boost switch");
+  // every job 0..14 through the wire and back, the fourth bit of each switch its own
+  for (let j = 0; j < 15; j++) {
+    const t = { sw: Array.from({ length: 6 }, (_, i) => ({ job: (j + i) % 15, block: i, a: 10 * i, b: 100 - i })), exp: { job: 1, block: 0, k: 0, dual: false, heel: 0, toe: 100 } };
+    assert.deepEqual(decodeSwitches(encodeSwitches(t)).sw, t.sw, `jobs from ${j}`);
+  }
+  assert.equal(decodeSwitches([...new Array(22).fill(0x10), 0, 0]).sw[0].job, 1, "a pedal before 13: byte 22 is 0, a job of 3 bits");
 });
 await check("the catalogue kept under the pedal, its version and its fingerprint: the same not read again, another read again, older ones dropped", async () => {
   const ls = new Map(), had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");

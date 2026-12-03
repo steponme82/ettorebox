@@ -241,8 +241,11 @@ function paintLive10(st, p, sc) {
   page.boost.className = `lv-boost${boostOn ? " on" : ""}`;
   page.boost.setAttribute("aria-pressed", boostOn ? "true" : "false");
   page.boost.setAttribute("aria-label", `Boost +${db} dB, ${boostOn ? "on" : "off"}: turn it ${boostOn ? "off" : "on"}`);
+  // (protocol 13: the boost a job, the switches on it in this scene, the base's included)
+  const bsw = app.ed && app.ed.hasBase ? [0, 1, 2, 3, 4, 5].filter((i) => switchWords(cur, i).boost).map((i) => BOOST_ON[i + 1]) : null;
   fill(page.boost, h("b", { text: "BOOST" }), h("span", { class: "lv-bdb", text: `+${db} dB` }),
-    g && g.boostSw ? h("small", { text: `its switch: ${BOOST_ON[g.boostSw]}` }) : h("small", { text: "no switch (the MIDI section)" }));
+    bsw ? h("small", { text: bsw.length ? `its switch: ${bsw.join(", ")}` : "no switch in this scene" })
+      : g && g.boostSw ? h("small", { text: `its switch: ${BOOST_ON[g.boostSw]}` }) : h("small", { text: "no switch (the MIDI section)" }));
   // the expression pedal: the scene's job (AUTO: the pedal's own, CC 117's)
   const w = expWords(cur), src = expCc(), tn = (b) => typeOf(p, b).name;
   const autoOff = (b) => { const T = typeOf(p, b), k = T.name === "WAH" ? T.params.findIndex((q) => q.name === "AUTO OFF") : -1; return k >= 0 && p.p[b][k] > 0; };
@@ -258,7 +261,7 @@ function paintLive10(st, p, sc) {
   page.exp.className = `lv-exp${line ? ` ${line}` : ""}`;
   page.exp.setAttribute("aria-label", `Expression pedal${src === null ? ", no number" : `, CC ${src}`}: ${what}. Change it in this scene`);
   fill(page.exp,
-    h("span", { class: "lv-k" }, h("b", { text: "EXP" }), src === null ? " OFF" : ` CC ${src}`, h("span", { class: "lv-where", text: "this scene's" })),
+    h("span", { class: "lv-k" }, h("b", { text: "EXP" }), src === null ? " OFF" : ` CC ${src}`, h("span", { class: "lv-where", text: w.base ? "the base's" : "this scene's" })),
     h("span", { class: "lv-what", text: what }),
     sub && h("span", { class: "lv-sub2", text: sub }),
     note && h("span", { class: "lv-note2", text: note }),
@@ -268,19 +271,22 @@ function paintLive10(st, p, sc) {
   const tile = (i) => {
     const sw = switchWords(cur, i), choc = i >= 2, cc = choc && g ? g.choc[i - 2] : null;
     const lcc = choc && twelve() && g && g.long ? g.long[i - 2] : null, hd = twelve() ? "LONG " : "HOLD ";
-    const lit = sw.boost ? boostOn : sw.scene !== undefined ? cur === sw.scene : sw.b !== undefined && !/A\/B$/.test(sw.short) ? !!p.on[sw.b] : false;
+    // (lit: the boost on, the scene playing, the block on; protocol 13: a setting at its ON value, as the pedal's tile)
+    const lit = sw.boost ? boostOn : sw.scene !== undefined ? cur === sw.scene : sw.set ? p.p[sw.b][sw.k] === sw.on : sw.b !== undefined && !sw.ab ? !!p.on[sw.b] : false;
     const col = sw.b !== undefined ? blk(sw.b).color : sw.boost ? "oklch(0.7 0.17 25)" : "var(--acc)";
     return h("button", { type: "button", class: `lv-ft${cc !== null && downs.has(cc) ? " down" : ""}${cc !== null && helds.has(cc) ? " held" : ""}`, "data-cc": cc === null ? null : String(cc),
       "data-lcc": lcc === null ? null : String(lcc),
       "aria-label": `${i < 2 ? (i ? "Right footswitch" : "Left footswitch") : `Button ${LETTERS[i - 2]}${cc === null ? "" : `, CC ${cc}`}`}: ${sw.long}${choc ? (twelve() ? `; its long press${lcc === null ? " (no number)" : `, CC ${lcc}`}, ${scLong(i - 2)}` : `; held, ${scLong(i - 2)}`) : ""}. Change it in this scene`,
       onclick: () => openSwitch(cur, i) },
       h("span", { class: "lv-l" }, i < 2 ? (i ? "R" : "L") : LETTERS[i - 2], h("small", { text: i < 2 ? "FOOT" : cc === null ? "OFF" : `CC ${cc}` })),
-      h("span", { class: `lv-p${lit ? " lit" : ""}`, style: `--c:${col}`, text: sw.short }),
+      h("span", { class: `lv-p${lit ? " lit" : ""}${sw.base ? " inh" : ""}`, style: `--c:${col}`, text: sw.short }),
       choc && h("span", { class: `lv-hd${cur === i - 2 ? " lit" : ""}`, style: "--c:var(--acc)" }, h("small", { text: hd }), twelve() && lcc === null ? "—" : scShort(i - 2)));
   };
   fill(page.pedalEl, [0, 1].map(tile));
   fill(page.feetEl, [2, 3, 4, 5].map(tile));
-  page.say1.textContent = "Tap a switch or the pedal to change what it does in this scene (a change until SAVE). The footswitches' jobs act in the pedal's SWITCHES view.";
+  page.say1.textContent = app.ed && app.ed.hasBase
+    ? "Tap a switch or the pedal to change what it does in this scene (a change until SAVE). In italics: the base's job, every preset's. The footswitches' jobs act in STOMP."
+    : "Tap a switch or the pedal to change what it does in this scene (a change until SAVE). The footswitches' jobs act in the pedal's SWITCHES view.";
 }
 async function toggleBoost() {
   if (!app.st || !app.ed || !ten()) return;

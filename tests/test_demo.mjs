@@ -65,7 +65,7 @@ let out = watchAsync(access);
 let ed = new Editor(access);
 const t0 = performance.now();
 const info = await ed.connect();
-ok(info && info.proto === 12 && info.version === "v42 FX15" && info.identity === "Demo_942" && info.port === "ettorebox" && info.nblk === 12 &&
+ok(info && info.proto === 13 && info.version === "v42 FX15" && info.identity === "Demo_942" && info.port === "ettorebox" && info.nblk === 12 &&
    info.npar === 5 && info.nslot === 52 && info.nameMax === 13 && /^[0-9a-z]+$/.test(info.cat || ""),
    `INFO: protocol ${info && info.proto}, "${info && info.version}", ${info && info.identity}, catalogue ${info && info.cat}`);
 const cat = await ed.catalog();

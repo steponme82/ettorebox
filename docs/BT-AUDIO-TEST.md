@@ -1961,6 +1961,48 @@ for 64 samples against 4.9, TAPE FLUTE 5.4, without vector instructions): the CP
 
 7. The editor (reload the page): SYN lists RHODES with its five settings.
 
+## Test build 62 (ettorebox beta 62): base switches for every preset, a menu on each tile, presets only in PRESETS
+
+Beta 61 with (MANUAL.md, sections 5 and 6.3):
+- **Base switches for every preset.** SETTINGS' new row **BASE SWITCHES** (in BOOST SWITCH's place; PUSH opens its page)
+  gives each of the seven controls (FOOT L, FOOT R, the Chocolate's A to D, EXP) a job wherever a scene gives it none. At
+  first FOOT L **BOOST**, FOOT R **TAP**, A to D **NOTHING**, EXP **AUTO**. A BOOST SWITCH set in beta 61 becomes a BOOST in
+  the base (on FOOT R, the tap goes to FOOT L).
+- **Each scene over it.** In a scene each control is **BASE** (the base's job, the default) or a job of its own, **NOTHING**
+  too. The last step of a change: **FOR THIS SCENE** or **FOR THIS PRESET** (the same in its four scenes).
+- **SWITCHES' view as Helix's.** Seven tiles, FOOT L, FOOT R and EXP above, A to D under. The knob moves a white ring over
+  them, the footer says the tile's job in full (`FOOT R: TAP (BASE)`), PUSH opens its menu straight on its job.
+- **New jobs:** **BOOST** (the boost is a job now), **NOTHING**, and **a block's setting between two values**: a press sets
+  its ON value, pressed again its OFF one; the tile is lit at ON.
+- **The presets change only in PRESETS** (or in SCENES with SCENE FOOTSW on PRESETS, or by a switch on NEXT or PREV). In STOMP
+  a footswitch with no job does nothing; in SCENES, a preset with no scene does nothing; PRESETS steps the presets and nothing
+  else (no boost, no pad).
+- **The web editor** (protocol 13): the MIDI section's **Base switches**; the scenes' grid and LIVE show the base's jobs in
+  italics; the switch dialog has the base's job, Nothing, Boost, **A setting between two values**, and **Change it in every
+  scene of this preset**. Scene 4's own switches now reach the editor (one bit of it was lost on the wire since beta 56).
+
+The room it takes: flash 32,180 bytes free (beta 61: 36,004), main RAM 1,984 free (2,016), the RAM code window 1,256 free
+(1,256). `INFO` says "v42 FX15". The start-up screen says `BETA 62`. The release image is unchanged (`d96b2adf`).
+
+### What to check
+
+1. The start-up screen says `BETA 62`. SETTINGS, BASE SWITCHES, PUSH: FOOT L `BOOST`, FOOT R `TAP`, CHOC A to D `NOTHING`,
+   EXP `AUTO`. HOME twice: back to SETTINGS.
+2. Both footswitches until the footer says `FOOTSW: STOMP`: FOOT L turns the boost on and off (the screen dark red), FOOT R
+   taps the tempo. Neither changes preset.
+3. The knob in SWITCHES' view moves the white ring over the seven tiles; the footer names each tile's job.
+4. A WAH on in the preset. PUSH on FOOT R's tile: turn to `WAH ON/OFF`, PUSH, `FOR THIS SCENE`, PUSH: back to PLAY. FOOT R
+   now switches the wah, and never changes preset.
+5. PUSH on CHOC B's tile: turn to a drive's `GAIN`, PUSH, ON 30 with the knob, PUSH, OFF 20, PUSH, turn to
+   `FOR THIS PRESET`, PUSH. B on the Chocolate: the gain goes to 30 (the tile lit), again to 20.
+6. PUSH on EXP's tile: a block's setting, its heel and toe, then `OFF: VOLUME`. The pedal moves it.
+7. Both footswitches until `FOOTSW: PRESETS`: the footswitches step the presets, and nothing else. In SCENES, a preset with no
+   scene: the footswitches do nothing.
+8. SAVE, switch off and on: the scene's jobs and the base are still there.
+9. The editor (reload the page), MIDI section, **Base switches**: set CHOC C to the delay on and off. The pedal's BASE
+   SWITCHES shows it at once; the scenes' grid shows C in italics.
+10. If anything goes wrong: `node tools/op.mjs log --count 1` right after, before anything else.
+
 ## Test build 61 (ettorebox beta 61): two Bluetooth names, and the web editor's diary
 
 Beta 60 with (MANUAL.md, section 7):

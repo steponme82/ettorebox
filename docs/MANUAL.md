@@ -1,7 +1,7 @@
 # ettorebox manual
 
 ettorebox is guitar firmware for the M-VAVE BlackBox, built on [OpenPocket](https://github.com/isod89/openpocket). This
-manual covers beta 59: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
+manual covers beta 62: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
 Bluetooth, USB, the web editor, and what is inside. Up to beta 51 the pedal showed OpenPocket's name (start-up screen,
 Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-input-the-gt-page)), with an input check that
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
@@ -15,7 +15,11 @@ hears your chords ([RHODES](#rhodes-an-electric-piano-from-your-chords)); beta 5
 ([ACOUSTIC](#acoustic-an-acoustic-guitar-from-a-piezo)), SMART HARM, a harmony that keeps to the key
 ([SMART HARM](#smart-harm-a-harmony-in-the-key)), FEEDBACKER ([FEEDBACKER](#feedbacker-feedback-on-cue)), 80S RACK
 ([80S RACK](#80s-rack-the-late-80s-session-rack)), a switch's HOLD job, scene names of up to 8 letters, moves 12-STRING to
-PIT, and the web editor draws each model as the gear it stands for.
+PIT, and the web editor draws each model as the gear it stands for. Beta 60 lets the Chocolate tell its long presses itself;
+beta 61 gives the pedal two Bluetooth names; beta 62 gives the seven controls (the two footswitches, the Chocolate's A to D,
+the expression pedal) a base for every preset, FOOT L the boost and FOOT R the tap, changed per scene on a page as Helix's,
+adds a switch that moves a setting between two values, and the footswitches step presets only where you ask for it
+([6.3](#63-each-scenes-switches)).
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -101,9 +105,9 @@ act as soon as you press them.
 | **FX** | The next block of FX's group (DRV, SFX, SYN, PIT, CMP, GT, EQ), in the preset's order | **0.8 s**: **SETTINGS**, from PLAY and from a block's page. On GT's INPUT (or SETTINGS' INPUT): the **input check**. On SETTINGS' CHOC and EXP rows: take the number (or the pedal's value) just heard |
 | **AMP, MOD, DLY, REV** | Open the block's page; press again: switch it on or off | |
 | **CAB** | Open the USB block's page ([8](#the-usb-block)); press again: on or off | **0.8 s: PLAY's next view** (CHAIN, SWITCHES, SCENES) |
-| **Right / left footswitch** | Next / previous preset (from a block's page it also goes back to PLAY). In SCENES' view: the next / previous scene. In STOMP (SWITCHES' view): its job in the scene playing ([6.3](#63-each-scenes-switches)), else the next / previous preset. On SETTINGS: the next / previous row | |
+| **Right / left footswitch** | By the footswitches' mode ([5](#the-footswitches-three-modes)): **PRESETS**, the next / previous preset (from a block's page it also goes back to PLAY); **STOMP**, its job in the scene playing ([6.3](#63-each-scenes-switches)), `BOOST` and `TAP` until you give it another, and never a preset unless that is its job; **SCENES**, the next / previous scene. On SETTINGS: the next / previous row | |
 | **Both footswitches** | Let go at once: **the footswitches' next mode**, PRESETS, STOMP, SCENES ([5](#the-footswitches-three-modes)). The second within 0.15 s of the first; the first one's step is taken back | **0.7 s: the tuner** |
-| **Left footswitch, a SYN PAD on** | Catch the chord you are playing (it no longer goes to the previous preset) | **0.7 s: the pad fades out** |
+| **Left footswitch, a SYN PAD on** | Catch the chord you are playing, in place of its job: in STOMP, and in SCENES when the footswitches do not step scenes there (no scene yet, or SCENE FOOTSW on PRESETS). Never in PRESETS | **0.7 s: the pad fades out** |
 | **MASTER** | The output volume (`VOL` on PLAY) | |
 
 Coming back to a preset you edited without saving gives your edit back (one edit is kept).
@@ -156,9 +160,9 @@ says `OVERLOAD: SOUND BYPASSED`, and the footer says `TURN A BLOCK OFF`.
 ([The footswitches' three modes](#the-footswitches-three-modes)):
 
 - **CHAIN:** as above.
-- **SWITCHES:** what each controller switch does in this preset, in big tiles: a block (lit when on) or a scene (lit while
-  it plays), the pedal's own footswitches first (`FOOT L`, `FOOT R`), then the switches' order. Turning the knob shows the
-  chain for 5 seconds.
+- **SWITCHES** (beta 62): what each control does in the scene playing, in seven tiles laid out as the controls are:
+  `FOOT L`, `FOOT R` and the expression pedal (`EXP`) above, the Chocolate's A to D under. The knob picks a tile (a white
+  ring) and the footer says its job in full; **PUSH** opens its menu, as on Helix ([6.3](#63-each-scenes-switches)).
 - **SCENES:** the preset's four scenes, the one playing lit, the knob's in a ring, each with the Chocolate's button that
   recalls it (`HOLD A`). The knob picks one, PUSH recalls it. Here holding FX does not open SETTINGS: hold CAB back to CHAIN
   first.
@@ -356,8 +360,8 @@ Beta 55. The delay's TIME and a modulation's RATE can follow a tempo: turn them 
   takes `1/16` to `1/4` for one step of its pattern: on `1/16` a pattern is a bar. DIMENSION and ROTARY do not.
 - **The row** shows the note, and under it its place among the notes. Turn back past `1/16` to the knob's own values.
 - **The tempo**, one for the pedal, is set by:
-  - **a tap**: a switch on TAP in the scene playing ([6.3](#63-each-scenes-switches)), the pedal's own footswitch in STOMP,
-    or the web editor's TAP. Two taps 200 ms to 2 s apart set it, then the last three are
+  - **a tap**: a switch on TAP ([6.3](#63-each-scenes-switches)), as FOOT R is in STOMP until you give it another job, or
+    the web editor's TAP. Two taps 200 ms to 2 s apart set it, then the last three are
     averaged; a pause of more than 2 s starts over. The footer says `TEMPO 120 BPM`.
   - **MIDI clock**, with SETTINGS' CLOCK > TEMPO on. A Start puts the beat there.
   - **a preset** that has its own (below), when it is loaded.
@@ -460,8 +464,10 @@ The last fader of the chain pushed up, as on a mixer: a solo louder, the same so
 output's soft limiter, and glides in 23 ms, with no click.
 
 - **Each preset its own amount:** SETTINGS' **BOOST HERE**, +0 to +12 dB (+6 dB until you set it).
-- **One switch for every preset:** SETTINGS' **BOOST SWITCH**: FOOT L, FOOT R or one of the Chocolate's A to D (a press; its
-  long press still recalls its scene).
+- **Its switch:** any switch on the **BOOST** job ([6.3](#63-each-scenes-switches)). FOOT L has it in every preset until you
+  change it (SETTINGS' **BASE SWITCHES**), and a scene can give it to another switch, or to none. On the Chocolate a press
+  is the boost, its long press still recalls its scene. Since beta 62; SETTINGS' BOOST SWITCH of the betas before becomes
+  this: its switch gets BOOST in the base (on FOOT R, the tap goes to FOOT L).
 - **You see it at once:** the whole screen turns dark red, `BOOST +6` takes VOL's place at the top, and its switch's tile
   in SWITCHES' view lights.
 - **Across presets:** SETTINGS' **BOOST STAYS** ON keeps it as it is when you change preset; OFF (the default) starts each
@@ -495,10 +501,11 @@ acoustic sound with the amp off, one per scene.
 - **Names:** up to 8 letters each (`VERSE`, `CHORUS 2`, `SOLO`; 3 before beta 59), typed in the web editor; shown on the
   tiles and on PLAY. A name typed makes the preset `EDITED`: SAVE keeps it. An editor or a build before beta 59 sees the first
   3 letters.
-- **Switches:** each scene has its own ([6.3](#63-each-scenes-switches)). A new scene starts with those of the scene it was
-  made from.
+- **Switches:** each scene can give each switch a job of its own, over the base's ([6.3](#63-each-scenes-switches)). A new
+  scene starts with those of the scene it was made from.
 - **The footswitches in SCENES' view:** SETTINGS' **SCENE FOOTSW**: **SCENES** (the default) or **PRESETS**. In a preset
-  with no scene yet they step the presets: make the first with the knob and PUSH (or in the web editor).
+  with no scene yet they do nothing (beta 62; before, they stepped the presets): make the first with the knob and PUSH (or in
+  the web editor), or go to PRESETS.
 - **SCENES' view, for playing live** (beta 60): the preset's number and name in one row (EDITED at the right, else the amp
   playing); under it, small, what a press of A, B, C and D does in the scene playing, each in its block's colour while the
   block is on (the boost red while on, the scene playing amber), and the expression pedal's job (or `NO NUMBER` while EXP CC
@@ -514,14 +521,18 @@ Press both footswitches and let go: they go to their next mode, and PLAY's view 
 
 | Mode | PLAY's view | The footswitches |
 | --- | --- | --- |
-| **PRESETS** | CHAIN | the next / previous preset |
-| **STOMP** | SWITCHES | each one does its job in the scene playing; one with none steps the presets |
-| **SCENES** | SCENES | the next / previous scene; in a preset with no scene yet, the presets |
+| **PRESETS** | CHAIN | the next / previous preset, and nothing else (no boost, no pad) |
+| **STOMP** | SWITCHES | each one does its job in the scene playing: FOOT L the boost and FOOT R the tap, until you change them; one with none does nothing |
+| **SCENES** | SCENES | the next / previous scene; in a preset with no scene yet, nothing |
 
+- **The presets change only in PRESETS** (beta 62), in SCENES with SCENE FOOTSW on PRESETS, or by a switch you set to NEXT
+  or PREV. Otherwise a footswitch in STOMP or SCENES never steps the presets, so a press there never loses the sound you are
+  playing.
 - **Always the three in turn**, in every preset. One the preset has nothing for (no job for either footswitch in the scene
-  playing, no scene yet) says so in amber, `FOOTSW: STOMP (EMPTY)`, and there the footswitches step the presets.
-- **What they do in STOMP** is set in SWITCHES' view, per scene ([6.3](#63-each-scenes-switches)): a block on and off, a
-  block's two models in turn, a scene, TAP, the next or previous preset.
+  playing, no scene yet) says so in amber, `FOOTSW: STOMP (EMPTY)`, and there the footswitches do nothing.
+- **What they do in STOMP** is set in SWITCHES' view ([6.3](#63-each-scenes-switches)): once for every preset (the base,
+  SETTINGS' BASE SWITCHES), and over it per scene or per preset: a block on and off, a setting between two values, a block's
+  two models in turn, a block while held, a scene, the boost, TAP, the next or previous preset, nothing.
 - **The mode** is kept with the settings at the next save, as PLAY's view is.
 - Pressing both, the first footswitch acts for an instant before it is taken back: a block switched that long may be heard.
 
@@ -557,7 +568,8 @@ confirmed on a pedal. Details: [BT-AUDIO-TEST.md](BT-AUDIO-TEST.md), "Test build
 
 ### 6.3 Each scene's switches
 
-Since beta 56 nothing is learned on the pedal any more: each scene says what each switch does, and SWITCHES' view shows it.
+Since beta 56 nothing is learned on the pedal any more: each control has a job, and SWITCHES' view shows it. Since beta 62
+there are seven: FOOT L and FOOT R (the pedal's own, in STOMP), the Chocolate's A to D, and the expression pedal (EXP).
 
 **Set the Chocolate once** (CubeSuite, its official app): each of A, B, C, D with a **short press** on Control Change 1, 2,
 3 and 4 and a **long press** on Control Change 51, 52, 53 and 54, value 127. The Chocolate tells a short press from a long
@@ -571,44 +583,64 @@ The expression pedal has **no number** until you give it one (SETTINGS' **EXP CC
 pedal's own any more ([6.5](#65-the-pedals-own-midi-numbers)).
 
 **In every preset**, a **long press** of A, B, C or D recalls scene 1, 2, 3 or 4. A **press** does the button's job in the
-scene playing, at once. HOLD (a block while held) needs a button that sends 127 when pressed and 0 when let go.
+scene playing, at once, in all three modes. HOLD (a block while held) needs a button that sends 127 when pressed and 0 when
+let go.
 
-**SWITCHES' view** (PLAY VIEW SWITCHES, or both footswitches to STOMP) shows six tiles, FOOT L, FOOT R and A to D, each with
-its job: a block lit in its colour while on, with its model under it; a scene lit while it plays; TAP with the tempo; the
-boost dark red while on. The footer says the expression pedal's job.
+**Where a job comes from** (beta 62):
+- **The base:** one job a control for every preset, SETTINGS' **BASE SWITCHES** (or the web editor's MIDI section, Base
+  switches). At first: FOOT L **BOOST**, FOOT R **TAP**, A to D **NOTHING**, EXP **AUTO**.
+- **A scene's own, over it:** a scene, or a preset with no scenes, can give a control another job (**NOTHING** too, to
+  leave the base's out). A control it leaves on **BASE** does the base's job, and follows the base when you change it later.
+- **Nothing needs to be connected:** the Chocolate always sends the same numbers, so its jobs can be set before it is
+  linked, and the expression pedal's before it has a number.
 
-**PUSH** there opens the **SWITCHES** page for the scene playing:
-- the knob picks a row: FOOT L, FOOT R, CHOC A to CHOC D, EXP;
-- PUSH sets it: the knob steps its job, PUSH goes on to its parts, and back to the rows;
-- HOME goes back to the rows, then to PLAY.
+**SWITCHES' view** (PLAY VIEW SWITCHES, or both footswitches to STOMP) shows seven tiles, FOOT L, FOOT R and EXP above, A to
+D under, each with its job in the scene playing: a block lit in its colour while on, with its model under it; a setting
+between two values, lit at its ON value; a scene lit while it plays; TAP with the tempo; the boost dark red while on; EXP's
+setting, lit while its block is on. The knob picks a tile (a white ring), and the footer says its job in full, `(BASE)` at
+the end when it is the base's.
+
+**PUSH** on a tile opens its menu, as on Helix (the page's top says `SWITCHES` and the scene, the tile's row is lit):
+- **the knob** steps the tile's job through the list below; **PUSH** goes on to its parts, when it has some;
+- **the last part:** **FOR THIS SCENE** or **FOR THIS PRESET** (the same job in its four scenes; the first choice in a preset
+  with no scenes). The knob picks, PUSH keeps it and goes back to PLAY;
+- **HOME** on the way keeps what is set, for this scene, and goes back to PLAY.
 
 | Job | What it does | Its parts |
 | --- | --- | --- |
+| **BASE: ...** | the base's job, named after it (`BASE: BOOST`) | |
+| **NOTHING** | nothing, not even the base's job | |
+| **BOOST** | the boost on and off ([The boost](#the-boost)) | |
+| **TAP** | taps the tempo ([Tempo and note values](#tempo-and-note-values)) | |
 | a block **ON/OFF** | switches the block | |
+| a block's **setting** (beta 62) | the setting between two values (`DRV GAIN 30/20`): a press sets **ON**'s value; pressed again while it is there, **OFF**'s. Any setting of any block but the GT. A new one starts with OFF the setting's value now and ON 20 away | ON, OFF |
+| a block **HOLD** (beta 59) | the block on while you hold the switch (off if it was on), back as it was when you let go. On the Chocolate it acts at the press and recalls no scene | |
 | a block **A/B** | the block's two models in turn (REV HALL and PLATE) | model A, model B |
 | **SCENE 1** to **4** | goes to that scene | |
-| **TAP** | taps the tempo ([Tempo and note values](#tempo-and-note-values)) | |
 | **NEXT** / **PREV PRESET** | steps the presets | |
-| a block **HOLD** (beta 59) | the block on while you hold the switch (off if it was on), back as it was when you let go. On the Chocolate it acts at the press and recalls no scene | |
 
 The expression pedal's jobs:
 
 | Job | What it does | Its parts |
 | --- | --- | --- |
-| **AUTO** (the default) | the pedal's own: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else the volume | |
+| **AUTO** (the base's at first) | the pedal's own: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else the volume | |
+| **BASE: ...** | on a scene's page, in AUTO's place: the base's job | |
 | **NOTHING** | nothing | |
 | a block's **setting** | that setting, from the heel's value to the toe's | heel, toe, and the block off: **VOLUME** or **NOTHING** |
 
-The preset is `EDITED` until SAVE keeps the switches. The boost's switch (SETTINGS' **BOOST SWITCH**) does the boost in
-every scene and shows BOOST: set it to NONE to give it a job here.
+The preset is `EDITED` until SAVE keeps the switches.
+
+**SETTINGS' BASE SWITCHES** (PUSH on the row) opens the same page for the base (`BASE SWITCHES` at the top): the knob picks
+one of the seven rows, PUSH sets it as above (the same jobs, without BASE; PUSH after the last part goes back to the rows),
+HOME goes back to the rows, then to SETTINGS, which writes the base with the settings when you leave it.
 
 ### 6.4 The two-job expression pedal
 
 As a multi-effect's pedal with its toe switch: the volume while an effect is off, that effect's setting while it is on.
 Whatever turns the effect on and off changes the pedal's job: its button, a switch, a scene.
 
-- **Set it:** on the SWITCHES page, EXP on the effect's setting, its heel and toe, then **VOLUME** for the block off. Each
-  scene its own.
+- **Set it:** in SWITCHES' view, PUSH on EXP's tile: the effect's setting, its heel and toe, then **VOLUME** for the block
+  off. Each scene its own, or the base's for every preset (SETTINGS' BASE SWITCHES).
 - **The effect on:** the pedal is its setting, between the heel's and the toe's values, and the volume stays at unity. A
   wah's or a whammy's sweep follows the pedal smoothly, sample by sample.
 - **The effect off:** the pedal is the volume: the heel silent, the toe at unity, -18 dB half way. Turned off with the pedal
@@ -740,10 +772,12 @@ its place on the board takes its colour; while it is off, it stands in the dark.
 - **Scenes,** under the chain: a tap recalls one; **Edit scenes** opens the grid: each block on or off in each scene, and
   its model where it is not the one playing (change a model while its scene plays); **SOUND**, **Take it**: that scene takes
   the sound playing, every block's model and settings; **TONE** and **INPUT**; a field names each one; **Switches**: what
-  FOOT L, FOOT R, A to D and the expression pedal do in each scene ([6.3](#63-each-scenes-switches)). Click one to choose
-  its job: nothing, a block on and off, a block's two models in turn (and which two), a scene, TAP, the next or the previous
-  preset; for the pedal, its own (WHAMMY, else WAH, else VOLUME), nothing, or a block's setting with its heel and toe and
-  **or VOLUME while it is off**. The boost's switch shows `BOOST` in every scene. Each is a change until SAVE.
+  FOOT L, FOOT R, A to D and the expression pedal do in each scene ([6.3](#63-each-scenes-switches)); a job in *italics*,
+  dotted, is the base's. Click one to choose its job: the base's, nothing, the boost, a block on and off, **a setting
+  between two values** (which setting, its ON and its OFF value), a block while held, a block's two models in turn (and
+  which two), a scene, TAP, the next or the previous preset; for the pedal, the base's, nothing, or a block's setting with
+  its heel and toe and **or VOLUME while it is off**. **Change it in every scene of this preset** sets the same job in the
+  four. Each is a change until SAVE.
 - **Sound on a phone** (a screen under 600 points wide, held upright: an iPhone in MIDIWeb): one block a page, in the
   chain's order. **Swipe sideways** for the next block, or tap it in the row of blocks; the pedal shows the same block. Its
   settings are faders that never jump: **drag up or down** (slowly for one step at a time), **−** and **+** step them (held,
@@ -754,8 +788,9 @@ its place on the board takes its colour; while it is off, it stands in the dark.
 - **Models:** the 16 NAM capture slots: amp captures from TONE3000 or your files, which presets use a slot, rename, move,
   remove. Since beta 56 the Bluetooth image has no cabinets, no IR slots and no factory captures: the page shows none.
 - **MIDI:** what is connected and what it sends, the pedal's map named for the current preset, the **Controller** (the
-  numbers the Chocolate's A to D and the expression pedal send, its heel and toe, the boost's switch, whether the boost
-  stays from one preset to the next, this preset's amount: SETTINGS' rows), the controls learned by this page for a
+  numbers the Chocolate's A to D and the expression pedal send, its heel and toe, whether the boost stays from one preset
+  to the next, this preset's amount: SETTINGS' rows), the **Base switches** (beta 62: the seven controls' jobs in every
+  preset, SETTINGS' BASE SWITCHES, chosen as a scene's and written at once), the controls learned by this page for a
   controller plugged into the computer (they work while the page is open), and these settings: SWITCH, INPUT, TAILS, BT
   POWER, OUTPUT, USB SEND, USB RETURN, GUITAR, GUITAR TONE, PICKUP, PLAY VIEW, the scene footswitches, **Volume pedal** and
   the **general EQ**. CHANNEL, SEND, CLOCK > TEMPO, USB AUDIO and USB PORT are set on the pedal. The monitor names what a
@@ -764,14 +799,14 @@ its place on the board takes its colour; while it is off, it stands in the dark.
   the blocks on and off, the **BOOST** (a tap turns it on or off; dark red while on), what the expression pedal does in this
   scene (a two-job pedal's job by its block; a WAH with AUTO OFF: heard only while it moves), the pedal's **FOOT L** and
   **FOOT R** and the Chocolate's **A** to **D** with their numbers: what a press does in this scene, and under it the long
-  press (`LONG`, scenes 1 to 4). A button lights when you press it, a tile when its block is on. **Tap a tile to change its
-  job in this scene**, as in the grid.
+  press (`LONG`, scenes 1 to 4); the base's jobs in italics. A button lights when you press it, a tile when its block is on
+  (a setting's, at its ON value). **Tap a tile to change its job in this scene**, as in the grid.
 
 Keys: `/` searches the presets, `[` and `]` step to the previous and next one, Ctrl or ⌘ + S saves, F2 renames the preset
 chosen in the list. The connection's details (click the pill at the top right) name the firmware: `ettorebox (OpenPocket
 v42 FX15)`.
 
-The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 12 for this firmware).
+The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 13 for this firmware).
 
 ## 10. SETTINGS, row by row
 
@@ -784,11 +819,11 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 12 for this fir
 | PLAY VIEW | CHAIN, SWITCHES, SCENES | CHAIN | PLAY's view, and so the footswitches' mode (also: hold CAB, or both footswitches) |
 | SCENE FOOTSW | SCENES, PRESETS | SCENES | what the footswitches do in SCENES' view |
 | VOL PEDAL | AT INPUT, BEFORE DLY | AT INPUT | where the expression pedal's volume acts |
-| CHOC A to CHOC D | OFF, CC 0 to CC 125 | CC 1 to CC 4 | the Chocolate's buttons, a press: the scene's job, at once. Hold FX on the row to take the number just heard |
+| CHOC A to CHOC D | OFF, CC 0 to CC 125 | CC 1 to CC 4 | the Chocolate's buttons, a press: its job in the scene playing (the scene's own or the base's), at once. Hold FX on the row to take the number just heard |
 | LONG A to LONG D | OFF, CC 0 to CC 125 | CC 51 to CC 54 | the same buttons' long presses, as the Chocolate sends them: scenes 1 to 4 in every preset |
-| EXP CC | OFF, CC 0 to CC 125 | OFF | the expression pedal's number (its job: the scene's); none until it is set |
+| EXP CC | OFF, CC 0 to CC 125 | OFF | the expression pedal's number (its job: the scene's own or the base's); none until it is set |
 | EXP HEEL, EXP TOE | 0 to 127 | 0, 127 | what the pedal sends at its heel and at its toe; hold FX on the row with the pedal there to take it |
-| BOOST SWITCH | NONE, FOOT L, FOOT R, CHOC A to CHOC D | NONE | the switch that turns the boost on and off, in every preset and scene |
+| BASE SWITCHES | PUSH: its page | FOOT L BOOST, FOOT R TAP | the seven controls' jobs in every preset, where a scene gives them none of its own ([6.3](#63-each-scenes-switches)); beta 62, in BOOST SWITCH's place |
 | BOOST STAYS | OFF, ON | OFF | ON: the boost stays as it is from one preset to the next; OFF: a preset starts without it |
 | BOOST HERE | +0 DB to +12 DB | +6 DB | this preset's boost |
 | INPUT | -10 DB to +10 DB | 0 DB | the guitar's level into the chain (where a preset's GT page says SETTINGS); its bottom line is the input check, hold FX sets it |
@@ -816,7 +851,8 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 12 for this fir
 | The page refuses the pedal: V22 or later | As it should: ettorebox cannot be installed on it yet ([1](#before-you-install)) |
 | The phone does not list the pedal | Wait for `BT VISIBLE`; check REV was not held at power-on; switch the pedal off (USB out too), wait 10 s, on again |
 | The Chocolate does not link | Both on, the Chocolate in a MIDI mode and not connected to a phone's app; DLY not held at power-on; one Chocolate per power-on |
-| A controller does nothing | SETTINGS: `LAST:` shows what arrived; check CHANNEL and the CHOC and EXP rows; a switch's job is the scene's: SWITCHES' view shows it |
+| A controller does nothing | SETTINGS: `LAST:` shows what arrived; check CHANNEL and the CHOC and EXP rows; a switch's job is the scene's or the base's: SWITCHES' view shows it (the knob on its tile, the footer) |
+| The footswitches do not change preset | As they should in STOMP and SCENES (beta 62): both footswitches, let go, until the footer says `FOOTSW: PRESETS`; or give a switch NEXT or PREV |
 | Crackles, or `DSP` red | A lighter preset (heavy: drives, high-gain amps, organs, the big reverbs); the diagnostics' costliest blocks |
 | MONO SYNTH misses notes, starts late | The input check on that preset's INPUT (GT page, hold FX): its note follower listens through a gate of fixed level and wants a strong signal. Single notes, the neck pickup, other strings muted |
 | A sound is too clean or too dirty with your guitar | The input check: the amps and drives were voiced for one input level |
