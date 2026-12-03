@@ -207,19 +207,33 @@ static void st_eq_load(uint32_t base)                  /* the copy's EQ, or flat
  * update loaders' window (0x1F00..0x1F7F): "OPG6", the 65 bytes, the CRC, a spare byte. A copy without it (other firmware,
  * the builds before): the defaults (A-D on CC 1-4, no boost switch, every preset's boost 6 dB). Beta 60: "OPG7", the 69 bytes
  * (the long presses' numbers last); an "OPG6" copy is read with the long presses on CC 51-54, and its expression pedal on CC 117,
- * the number every build before gave it, goes OFF (nothing is read from a controller until it is set) */
+ * the number every build before gave it, goes OFF (nothing is read from a controller until it is set). Beta 62: "OPG8", the 93
+ * bytes (the base switches last, px_g6.base); an older copy gets the base's defaults (FOOT L the boost, FOOT R the tap) with its
+ * boost's switch put there (st_g6_base_from), and flags' bits 1-6 (beta 62's first builds, never released) cleared */
 #define ST_G6_OFF 0x1F80u
 #define ST_G6_LEN (4u + sizeof(px_g6_t) + 3u)
-#define ST_G6_MAGIC 0x3747504Fu                         /* "OPG7" */
+#define ST_G6_MAGIC 0x3847504Fu                         /* "OPG8" */
+#define ST_G6_MAGIC7 0x3747504Fu                        /* "OPG7": beta 60 and 61, 69 bytes */
+#define ST_G6_LEN7 69u
 #define ST_G6_MAGIC6 0x3647504Fu                        /* "OPG6": beta 56 to 59, 65 bytes */
 #define ST_G6_LEN6 65u
-typedef char st_g6_check[(ST_G6_OFF + ST_G6_LEN <= 0x2000u && ST_G6_LEN <= sizeof st_pl_buf && sizeof(px_g6_t) == 69u) ? 1 : -1];
+typedef char st_g6_check[(ST_G6_OFF + ST_G6_LEN <= 0x2000u && ST_G6_LEN <= sizeof st_pl_buf && sizeof(px_g6_t) == 93u) ? 1 : -1];
 static void st_g6_pack(uint8_t *b)
 {
-    b[0] = 'O'; b[1] = 'P'; b[2] = 'G'; b[3] = '7';
+    b[0] = 'O'; b[1] = 'P'; b[2] = 'G'; b[3] = '8';
     memcpy(b + 4, &px_g6, sizeof px_g6);
     const uint32_t c = ota_crc16(b + 4, sizeof px_g6, 0);
     b[4u + sizeof px_g6] = (uint8_t)c; b[5u + sizeof px_g6] = (uint8_t)(c >> 8); b[6u + sizeof px_g6] = 0xFFu;
+}
+static void st_g6_base_from(px_g6_t *g)               /* (beta 62: an older copy's boost switch, now the base's BOOST) */
+{
+    g->flags &= PX_G6_KEEP;
+    if (g->boost_sw >= 1u && g->boost_sw <= 6u) {
+        const uint32_t i = g->boost_sw - 1u;
+        if (i == 1u) g->base[0] = (uint8_t)(PX_J_TAP << 4);   /* (the boost on FOOT R: the tap on FOOT L) */
+        g->base[3u * i] = (uint8_t)(PX_J_BOOST << 4); g->base[3u * i + 1u] = g->base[3u * i + 2u] = 0;
+    }
+    g->boost_sw = 0;
 }
 static void st_g6_load(uint32_t base)                  /* the copy's globals, or the defaults */
 {
@@ -230,11 +244,13 @@ static void st_g6_load(uint32_t base)                  /* the copy's globals, or
     if (!base || ota_fread(base + ST_G6_OFF, b, ST_G6_LEN)) return;
     const uint32_t m = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
     if (m == ST_G6_MAGIC) n = sizeof g;
+    else if (m == ST_G6_MAGIC7) n = ST_G6_LEN7;
     else if (m == ST_G6_MAGIC6) n = ST_G6_LEN6;
     else return;
     if ((b[4u + n] | b[5u + n] << 8) != (ota_crc16(b + 4, n, 0) & 0xFFFFu)) return;
-    memcpy(&g, b + 4, n);                              /* (OPG6: the long presses stay the defaults') */
+    memcpy(&g, b + 4, n);                              /* (OPG6: the long presses stay the defaults'; OPG6, OPG7: the base) */
     if (n == ST_G6_LEN6 && g.exp_cc == 117u) g.exp_cc = 0xFFu;
+    if (n < sizeof g) st_g6_base_from(&g);
     if (px_g6_valid(&g)) px_g6 = g;
 }
 #include "px_scstore.h"                                 /* ettorebox beta 56: the presets' scene records, in their own area */

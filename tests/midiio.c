@@ -754,10 +754,10 @@ int main(void)
         px_midi_service();
         ok(pop_out() == pc(0, 12) && pop_out() == 0, "COMPUTER again: a preset change on the pedal is sent, as before");
     }
-    {   /* ettorebox beta 56, beta 60: the boost from a controller. CC 69 does nothing any more. The Chocolate's button that is the
-         * boost's switch (SETTINGS' BOOST SWITCH on CHOC A: CC 1) switches it at its press, at once, and its job in the scene is
-         * not done; its release is nothing to the boost; its long press (CC 51) scene 1, the boost as it was; another button is not
-         * it; on SETTINGS' page a press does nothing; SWITCH LATCH: every message switches it */
+    {   /* ettorebox beta 56, beta 60: the boost from a controller. CC 69 does nothing any more. Beta 62: the boost is a switch's
+         * job (the base's or a scene's, ui.h ui_sw_do; up to beta 61 SETTINGS' BOOST SWITCH): the Chocolate's A on the base's
+         * BOOST is its press, at once, as any job; its release nothing but a HOLD's; its long press (CC 51) scene 1; on SETTINGS'
+         * page a press does nothing; SWITCH LATCH: every message its job */
         reset();
         midi_enqueue(cc(0, PXM_CC_BOOST, 127), 1); px_midi_service();
         const int on69 = px_boost;
@@ -765,28 +765,22 @@ int main(void)
         midi_enqueue(cc(0, PXM_CC_BOOST, 0), 2); px_midi_service();
         ok(!on69 && px_boost, "boost: CC 69 does nothing any more (127 not on, 0 not off)");
         px_boost = 0;
-        px_g6.boost_sw = 3u;                              /* (CHOC A, on CC 1) */
+        px_g6.base[3u * PX_SW_A] = (uint8_t)(PX_J_BOOST << 4);   /* (CHOC A, on CC 1: the base's BOOST) */
         fake_ms = 3; midi_enqueue(cc(0, 1, 127), 3); px_midi_service();
-        const int at_press = px_boost == 1 && sw_n == 0;
+        const int at_press = sw_n == 1 && sw_last == (int)PX_SW_A && px_sw_job(px_sc.cur, PX_SW_A) == PX_J_BOOST;
         fake_ms = 4; midi_enqueue(cc(0, 1, 0), 4); px_midi_service();
-        ok(at_press && px_boost && sw_n == 0 && scene_n == 0, "boost: CHOC A its switch: on at the press, at once, A's job not done; the release nothing to it");
-        fake_ms = 5; midi_enqueue(cc(0, 1, 127), 5); midi_enqueue(cc(0, 1, 0), 6); px_midi_service();
-        ok(!px_boost, "boost: a second press, off");
+        ok(at_press && sw_n == 1 && scene_n == 0, "boost: CHOC A on the base's BOOST: its job at the press, at once; the release nothing");
         fake_ms = 1000; midi_enqueue(cc(0, 51, 127), 1000); fake_ms = 1700; midi_enqueue(cc(0, 51, 0), 1700); px_midi_service();
-        ok(!px_boost && scene_n == 1 && scene_last == 0, "boost: A's long press (CC 51): scene 1, the boost as it was");
-        midi_enqueue(cc(0, 2, 127), 1800); midi_enqueue(cc(0, 2, 0), 1900); px_midi_service();
-        ok(!px_boost && sw_n == 1 && sw_last == (int)PX_SW_A + 1, "boost: CHOC B (CC 2) is not its switch: its press, its own job");
+        ok(sw_n == 1 && scene_n == 1 && scene_last == 0, "boost: A's long press (CC 51): scene 1, no job");
         ui_mode = M_MIDI;
         midi_enqueue(cc(0, 1, 127), 2000); px_midi_service();
         ui_mode = M_CHAIN;
         midi_enqueue(cc(0, 1, 0), 2100); px_midi_service();
-        const int page = !px_boost;
+        const int page = sw_n == 1;
         mid_cfg.each = 1;
-        midi_enqueue(cc(0, 1, 127), 2200); px_midi_service();
-        const int e1 = px_boost;
-        midi_enqueue(cc(0, 1, 0), 2300); px_midi_service();
+        midi_enqueue(cc(0, 1, 127), 2200); midi_enqueue(cc(0, 1, 0), 2300); px_midi_service();
         mid_cfg.each = 0;
-        ok(page && e1 && !px_boost && sw_n == 1, "boost: on SETTINGS' page A's press nothing; SWITCH LATCH: 127 on, then 0 off");
+        ok(page && sw_n == 3, "boost: on SETTINGS' page A's press nothing; SWITCH LATCH: 127 its job, 0 its job again (on, off)");
         px_boost = 1; px_g6.flags = 0; PX_BOOST_KEEP();
         const int gone = !px_boost;
         px_boost = 1; px_g6.flags = PX_G6_KEEP; PX_BOOST_KEEP();

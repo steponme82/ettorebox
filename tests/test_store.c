@@ -668,32 +668,40 @@ int main(void)
         }
         {   /* ettorebox beta 56: the switches' page's and the boost's globals (sector 1's last 128 bytes): the defaults with none;
              * kept through a power cycle; a CRC that fails, a value no build writes, a copy without it: the defaults; past the
-             * update loaders' window. Beta 60: "OPG7", 69 bytes, the long presses' numbers last (px_g6.lng); the defaults A-D on
-             * CC 1-4, their long presses on CC 51-54, the expression pedal OFF (no number until set). An "OPG6" record (beta 56 to
-             * 59, 65 bytes) is still read: its long presses the defaults, its expression pedal on CC 117 (every build's default
-             * before) OFF, another number kept; a commit then writes it as "OPG7" */
+             * update loaders' window. Beta 60: the long presses' numbers (px_g6.lng); the defaults A-D on CC 1-4, their long
+             * presses on CC 51-54, the expression pedal OFF (no number until set). Beta 62: "OPG8", 93 bytes, the base switches
+             * last (px_g6.base: FOOT L BOOST, FOOT R TAP, A-D none, the pedal AUTO at first). An "OPG7" record (beta 60 and 61, 69
+             * bytes) is still read: the base's defaults with its boost's switch put there (on FOOT R: the tap on FOOT L), the
+             * flags' bits 1-6 cleared; an "OPG6" one (beta 56 to 59, 65 bytes) too, its long presses the defaults, its expression
+             * pedal on CC 117 (every build's default before) OFF, another number kept; a commit then writes "OPG8" */
             static const uint8_t L0[4] = {51u, 52u, 53u, 54u};
             px_g6.choc[0] = 9;
             memset(nor + st_cur + ST_G6_OFF, 0xFF, ST_G6_LEN);
             reboot();
             CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6) && px_g6.choc[0] == 1u && px_g6.choc[3] == 4u && px_g6.exp_cc == 0xFFu &&
-                  !memcmp(px_g6.lng, L0, 4) && px_g6.boost_sw == 0u,
-                  "globals: a copy without them (the builds before): A-D on CC 1-4, their long presses on CC 51-54, the pedal OFF, no boost switch");
-            px_g6_t g = { {20u, 21u, 22u, 23u}, 11u, 5u, 120u, 4u, PX_G6_KEEP, {0u, 13u, 0xFFu, 0xFFu}, {0}, {60u, 0xFFu, 0u, 125u} };
+                  !memcmp(px_g6.lng, L0, 4) && px_g6.boost_sw == 0u && px_g6.base[0] == (uint8_t)(PX_J_BOOST << 4) &&
+                  px_g6.base[3] == (uint8_t)(PX_J_TAP << 4) && !px_g6.base[3u * PX_SW_A] && !px_g6.base[PX_SW_EXP] && px_g6.base[PX_SW_EXP + 3u] == 100u,
+                  "globals: a copy without them (the builds before): A-D on CC 1-4, their long presses on CC 51-54, the pedal OFF; the "
+                  "base FOOT L BOOST, FOOT R TAP, A-D none, the pedal AUTO");
+            px_g6_t g = { {20u, 21u, 22u, 23u}, 11u, 5u, 120u, 0u, PX_G6_KEEP, {0u, 13u, 0xFFu, 0xFFu}, {0}, {60u, 0xFFu, 0u, 125u},
+                          {(uint8_t)(PX_J_TAP << 4), 0u, 0u, (uint8_t)(PX_J_NOTHING << 4), 0u, 0u, (uint8_t)(PX_J_PARAM << 4 | PX_B_DRIVE), 30u, 20u,
+                           (uint8_t)(PX_J_BOOST << 4), 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+                           (uint8_t)(PX_E_SET << 4 | PX_B_DELAY), (uint8_t)(2u | PX_E_DUAL), 30u, 70u, 0u, 0u} };
             g.boost[0] = 1u; g.boost[51] = 13u;        /* (preset 1's boost 0 dB, preset 52's 12 dB; LONG A on CC 60, B OFF, C on 0,
-                                                        * D on 125) */
+                                                        * D on 125; the base: FOOT L TAP, FOOT R NOTHING, A DRIVE's first setting 30/20,
+                                                        * B BOOST, the pedal DELAY's third setting with two jobs) */
             px_g6 = g;
             CHECK(st_commit() == 0, "globals: a commit");
             {
                 const uint8_t *const r = nor + st_cur + ST_G6_OFF;
-                const uint32_t c = ota_crc16(r + 4, 69u, 0);
-                CHECK(sizeof(px_g6_t) == 69u && ST_G6_LEN == 4u + 69u + 3u && !memcmp(r, "OPG7", 4) && !memcmp(r + 4u + 65u, g.lng, 4) &&
-                      r[4u + 69u] == (uint8_t)c && r[5u + 69u] == (uint8_t)(c >> 8) && r[6u + 69u] == 0xFFu,
-                      "globals (beta 60): written as \"OPG7\", 69 bytes, the long presses' numbers last, the CRC over the 69");
+                const uint32_t c = ota_crc16(r + 4, 93u, 0);
+                CHECK(sizeof(px_g6_t) == 93u && ST_G6_LEN == 4u + 93u + 3u && !memcmp(r, "OPG8", 4) && !memcmp(r + 4u + 65u, g.lng, 4) &&
+                      !memcmp(r + 4u + 69u, g.base, 24u) && r[4u + 93u] == (uint8_t)c && r[5u + 93u] == (uint8_t)(c >> 8) && r[6u + 93u] == 0xFFu,
+                      "globals (beta 62): written as \"OPG8\", 93 bytes, the long presses' numbers, then the base switches, the CRC over the 93");
             }
             px_g6 = PX_G6_DEF;
             reboot();
-            CHECK(!memcmp(&px_g6, &g, sizeof g), "globals: they survive a power cycle (beta 60: the long presses with them)");
+            CHECK(!memcmp(&px_g6, &g, sizeof g), "globals: they survive a power cycle (beta 62: the base switches with them)");
             nor[st_cur + ST_G6_OFF + 5u] ^= 0x01;
             reboot();
             CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals: a record whose CRC fails: the defaults");
@@ -704,6 +712,10 @@ int main(void)
             reboot();
             CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals (beta 60): a long press's byte changed, the CRC fails: the defaults");
             nor[st_cur + ST_G6_OFF + 4u + 67u] ^= 0x01;
+            nor[st_cur + ST_G6_OFF + 4u + 69u + 7u] ^= 0x01;   /* (a base switch's byte: the CRC covers them) */
+            reboot();
+            CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals (beta 62): a base switch's byte changed, the CRC fails: the defaults");
+            nor[st_cur + ST_G6_OFF + 4u + 69u + 7u] ^= 0x01;
             reboot();
             CHECK(!memcmp(&px_g6, &g, sizeof g), "globals: read again");
             px_g6.boost_sw = 7;                        /* (no such switch) */
@@ -714,19 +726,58 @@ int main(void)
             CHECK(st_commit() == 0, "globals: a commit with a long press no build writes");
             reboot();
             CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals (beta 60): a long press on CC 126: the defaults");
+            px_g6 = g; px_g6.base[3] = (uint8_t)(15u << 4);   /* (beta 62: a base job no build writes) */
+            CHECK(st_commit() == 0, "globals: a commit with a base job no build writes");
+            reboot();
+            CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals (beta 62): a base job no build writes: the defaults");
+            px_g6 = g; px_g6.base[PX_SW_EXP + 2u] = 101u;  /* (the pedal's heel past 100) */
+            CHECK(st_commit() == 0, "globals: a commit with a heel no build writes");
+            reboot();
+            CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals (beta 62): the base pedal's heel past 100: the defaults");
             CHECK(ST_G6_OFF >= 0x1F80u && ST_G6_OFF + ST_G6_LEN <= 0x2000u, "globals: past the update loaders' window, in sector 1");
+            {   /* an "OPG7" record, as beta 60 and 61 wrote it: the 69 bytes before the base, their CRC, a spare byte */
+                px_g6_t o = g, want = g;
+                uint8_t *r = nor + st_cur + ST_G6_OFF;
+                uint32_t c;
+                o.boost_sw = 5u; o.flags = (uint8_t)(PX_G6_KEEP | 0x7Eu);   /* (its boost on CHOC C; beta 62's first builds' bits) */
+                memset(r, 0xFF, ST_G6_LEN);
+                memcpy(r, "OPG7", 4); memcpy(r + 4, &o, 69u);
+                c = ota_crc16(r + 4, 69u, 0); r[4u + 69u] = (uint8_t)c; r[5u + 69u] = (uint8_t)(c >> 8);
+                reboot();
+                memcpy(want.base, PX_G6_DEF.base, sizeof want.base); want.base[3u * 4u] = (uint8_t)(PX_J_BOOST << 4);
+                want.boost_sw = 0; want.flags = PX_G6_KEEP;
+                CHECK(!memcmp(&px_g6, &want, sizeof want),
+                      "globals (beta 62): an \"OPG7\" record read: all of it; the base's defaults, CHOC C BOOST (its boost's switch); the "
+                      "flags' bits 1-6 cleared");
+                o.boost_sw = 2u;                       /* (its boost on FOOT R) */
+                r = nor + st_cur + ST_G6_OFF;
+                memset(r, 0xFF, ST_G6_LEN);
+                memcpy(r, "OPG7", 4); memcpy(r + 4, &o, 69u);
+                c = ota_crc16(r + 4, 69u, 0); r[4u + 69u] = (uint8_t)c; r[5u + 69u] = (uint8_t)(c >> 8);
+                reboot();
+                memcpy(want.base, PX_G6_DEF.base, sizeof want.base);
+                want.base[0] = (uint8_t)(PX_J_TAP << 4); want.base[3] = (uint8_t)(PX_J_BOOST << 4);
+                CHECK(!memcmp(&px_g6, &want, sizeof want), "globals (beta 62): an \"OPG7\" record with its boost on FOOT R: BOOST there, TAP on FOOT L");
+                CHECK(st_commit() == 0, "globals: a commit after it");
+                r = nor + st_cur + ST_G6_OFF;
+                const int eight = !memcmp(r, "OPG8", 4) && !memcmp(r + 4u + 69u, want.base, 24u);
+                px_g6 = PX_G6_DEF;
+                reboot();
+                CHECK(eight && !memcmp(&px_g6, &want, sizeof want), "globals (beta 62): written again as \"OPG8\", read back the same");
+            }
             {   /* an "OPG6" record, as beta 56 to 59 wrote it: the 65 bytes before the long presses, their CRC, a spare byte */
                 px_g6_t o = g, want;
                 uint8_t *r = nor + st_cur + ST_G6_OFF;
                 uint32_t c;
-                o.exp_cc = 117u; o.exp_lo = 9u; o.exp_hi = 110u; o.choc[1] = 0xFFu;
+                o.exp_cc = 117u; o.exp_lo = 9u; o.exp_hi = 110u; o.choc[1] = 0xFFu; o.boost_sw = 1u;
                 memset(r, 0xFF, ST_G6_LEN);
                 memcpy(r, "OPG6", 4); memcpy(r + 4, &o, 65u);
                 c = ota_crc16(r + 4, 65u, 0); r[4u + 65u] = (uint8_t)c; r[5u + 65u] = (uint8_t)(c >> 8);
                 reboot();
-                want = o; want.exp_cc = 0xFFu; memcpy(want.lng, L0, 4);
+                want = o; want.exp_cc = 0xFFu; memcpy(want.lng, L0, 4); memcpy(want.base, PX_G6_DEF.base, sizeof want.base); want.boost_sw = 0;
                 CHECK(!memcmp(&px_g6, &want, sizeof want),
-                      "globals (beta 60): an \"OPG6\" record read: its A-D, travel, boost; the long presses on CC 51-54, its pedal on CC 117 OFF");
+                      "globals (beta 60): an \"OPG6\" record read: its A-D, travel, boost; the long presses on CC 51-54, its pedal on CC 117 "
+                      "OFF; beta 62: the base's defaults (its boost's switch FOOT L, as they have it)");
                 r = nor + st_cur + ST_G6_OFF;
                 o.exp_cc = 11u;
                 memset(r, 0xFF, ST_G6_LEN);
@@ -737,10 +788,10 @@ int main(void)
                 CHECK(!memcmp(&px_g6, &want, sizeof want), "globals (beta 60): an \"OPG6\" record with its pedal on CC 11: kept on CC 11");
                 CHECK(st_commit() == 0, "globals: a commit after it");
                 r = nor + st_cur + ST_G6_OFF;
-                const int seven = !memcmp(r, "OPG7", 4) && !memcmp(r + 4u + 65u, L0, 4);
+                const int eight = !memcmp(r, "OPG8", 4) && !memcmp(r + 4u + 65u, L0, 4);
                 px_g6 = PX_G6_DEF;
                 reboot();
-                CHECK(seven && !memcmp(&px_g6, &want, sizeof want), "globals (beta 60): written again as \"OPG7\", read back the same");
+                CHECK(eight && !memcmp(&px_g6, &want, sizeof want), "globals (beta 62): written again as \"OPG8\", read back the same");
                 r = nor + st_cur + ST_G6_OFF;
                 memset(r, 0xFF, ST_G6_LEN);
                 memcpy(r, "OPG6", 4); memcpy(r + 4, &o, 65u);

@@ -474,7 +474,7 @@ static void command(const char *l)
     else if (sscanf(l, "#cc %d %d", &v, &w) == 2 && v >= 0 && v < 128 && w >= 0 && w < 128) {
         /* test build 39: a Control Change from a controller (the footswitch linked over Bluetooth, or one on USB), as
          * px_midi_io.h's px_midi_in takes it: counted (MIDI_IN to a watching editor), then, ettorebox beta 60, only the
-         * Chocolate's A-D (a press: the scene's job at once, or the boost when it is its switch; HOLD until the release), their
+         * Chocolate's A-D (a press: the scene's job at once, its own or the base's, beta 62; HOLD until the release), their
          * long presses (scene 1-4) and the expression pedal (the scene's job; CC 117's own is not simulated). No number of the
          * pedal's own any more */
         uint32_t c = (uint32_t)v, x = (uint32_t)w, mv = master_vol;
@@ -485,7 +485,6 @@ static void command(const char *l)
         if (bt >= 0) {
             const uint32_t i = PX_SW_A + (uint32_t)bt;
             if (!down) ui_sw_hold(i, 0);
-            else if (px_g6.boost_sw == 3u + (uint32_t)bt) px_boost ^= 1u;
             else if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) ui_sw_hold(i, 1); }
             else ui_sw_do(i, ms_now());
         }

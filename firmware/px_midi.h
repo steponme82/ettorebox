@@ -332,9 +332,17 @@ static void px_scn_load(uint32_t slot);                /* (px_store.h: the slot'
 /* Ettorebox beta 60: lng, the Chocolate's A-D long presses, by their numbers: the Chocolate itself tells a long press from a
  * short one (its short and long messages, CC 1-4 and CC 51-54 by default), and a long one recalls scene 1-4 in every preset. The
  * expression pedal has no number until one is set (OFF): nothing but these is read from a controller (px_midi_io.h) */
-typedef struct { uint8_t choc[4], exp_cc, exp_lo, exp_hi, boost_sw, flags, start[4], boost[52], lng[4]; } px_g6_t;
+/* Ettorebox beta 62: base, the base switches (SETTINGS' BASE SWITCHES): a table as a scene's switches (px_sr.sw, PX_SR_SW bytes:
+ * FOOT L, FOOT R, A-D, 3 bytes each, then the expression pedal's 4), what each control does wherever the scene playing gives it
+ * no job of its own (px_sw_at). At first FOOT L the boost and FOOT R the tempo's tap, A-D nothing, the pedal its own (AUTO).
+ * boost_sw, the boost's switch up to beta 61, is read only to set the base once (px_store.h st_g6_load); flags' bits 1-6, never
+ * released (beta 62's first builds), are cleared there too */
+typedef struct { uint8_t choc[4], exp_cc, exp_lo, exp_hi, boost_sw, flags, start[4], boost[52], lng[4], base[24]; } px_g6_t;
 #define PX_G6_KEEP 0x01u                               /* flags: the boost stays as it is from one preset to the next */
-#define PX_G6_INIT { {1u, 2u, 3u, 4u}, 0xFFu, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu}, {0}, {51u, 52u, 53u, 54u} }
+#define PX_G6_BASE_INIT { 0x80u, 0u, 0u, 0x40u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 100u, 0u, 0u }
+                                                        /* (FOOT L BOOST, FOOT R TAP: PX_J_BOOST << 4, PX_J_TAP << 4; the pedal
+                                                         * AUTO, heel 0, toe 100; checked by px_g6_base_check below) */
+#define PX_G6_INIT { {1u, 2u, 3u, 4u}, 0xFFu, 0u, 127u, 0u, 0u, {0xFFu, 0xFFu, 0xFFu, 0xFFu}, {0}, {51u, 52u, 53u, 54u}, PX_G6_BASE_INIT }
 static const px_g6_t PX_G6_DEF = PX_G6_INIT;
 static px_g6_t px_g6 = PX_G6_INIT;
 static int px_g6_valid(const px_g6_t *g)
@@ -342,6 +350,8 @@ static int px_g6_valid(const px_g6_t *g)
     for (uint32_t i = 0; i < 4u; i++) if ((g->choc[i] > 125u && g->choc[i] != 0xFFu) || (g->start[i] >= 52u && g->start[i] != 0xFFu) ||
                                           (g->lng[i] > 125u && g->lng[i] != 0xFFu)) return 0;
     for (uint32_t i = 0; i < 52u; i++) if (g->boost[i] > 13u) return 0;
+    for (uint32_t i = 0; i < 6u; i++) if ((g->base[3u * i] >> 4) >= 15u) return 0;   /* (beta 62: a job no build writes) */
+    if ((g->base[18] >> 4) >= 3u || g->base[20] > 100u || g->base[21] > 100u) return 0;
     return (g->exp_cc <= 125u || g->exp_cc == 0xFFu) && g->exp_lo != g->exp_hi && g->exp_lo <= 127u && g->exp_hi <= 127u &&
            g->boost_sw <= 6u;   /* (a number OFF: 0xFF; a pedal may send more at the heel than at the toe) */
 }
@@ -785,19 +795,25 @@ static void px_path_clear(void) { memset(px_sr.path, 0xFF, sizeof px_sr.path); }
  * Chocolate's A-D (px_g6.choc; their long presses, px_g6.lng, recall scenes 1-4 in every preset, px_midi_io.h). Byte 0: the job (its
  * high 4 bits) and its block (low 4); bytes 1 and 2: A/B's two models, SCENE's scene. Then the expression pedal (px_g6.exp_cc),
  * 4 bytes: its job and block; the setting (bits 0-2; bit 7: two jobs, the volume while the block is off); the setting at the
- * heel and at the toe (0..100). A scene without its own: no switch does anything, the expression pedal is the pedal's own
- * (AUTO, as CC 117: a WHAMMY when on, else a WAH or AUTO WAH when on, else the volume). Ettorebox beta 59: HOLD, a block
- * flipped only while the switch is held (on while held if it was off: the FEEDBACKER, a boost, a delay's throw; ui.h
- * ui_sw_hold) */
+ * heel and at the toe (0..100). A scene without its own: no switch does anything (beta 62: each the base's, px_sw_at below), the
+ * expression pedal is the pedal's own (AUTO, as CC 117: a WHAMMY when on, else a WAH or AUTO WAH when on, else the volume).
+ * Ettorebox beta 59: HOLD, a block flipped only while the switch is held (on while held if it was off: the FEEDBACKER, a boost,
+ * a delay's throw; ui.h ui_sw_hold) */
 #define PX_SW_N 6u                                     /* FOOT L, FOOT R, A, B, C, D */
 #define PX_SW_A 2u
 #define PX_SW_EXP (PX_SW_N * 3u)
-enum { PX_J_NONE, PX_J_ON, PX_J_AB, PX_J_SCENE, PX_J_TAP, PX_J_NEXT, PX_J_PREV, PX_J_HOLD, PX_J_N };
+/* Ettorebox beta 62: BOOST (the boost on and off), NOTHING (a scene's switch that does nothing, the base's job not taken) and
+ * PARAM + k (setting k of the block between two values: byte 1 its ON value, byte 2 its OFF one, 0..100; a press sets the ON value,
+ * or the OFF one when it is already there). The job is 4 bits on the pedal; GLOBALS and SCENE send its fourth bit in the table's
+ * byte 22 (px_editor.h ed_sw_byte: SysEx bytes are 7 bits) */
+enum { PX_J_NONE, PX_J_ON, PX_J_AB, PX_J_SCENE, PX_J_TAP, PX_J_NEXT, PX_J_PREV, PX_J_HOLD, PX_J_BOOST, PX_J_NOTHING, PX_J_PARAM,
+       PX_J_N = PX_J_PARAM + 5 };
 enum { PX_E_AUTO, PX_E_NONE, PX_E_SET, PX_E_N };
 #define PX_E_DUAL 0x80u
+#define PX_SW_EXT 22u                                  /* (the table's byte with each switch's job's fourth bit, on the wire) */
+typedef char px_g6_base_check[(PX_J_BOOST == 8 && PX_J_TAP == 4 && PX_J_N == 15 && PX_SW_EXP == 18u && PX_SR_SW == 24u &&
+                               sizeof ((px_g6_t *)0)->base == PX_SR_SW) ? 1 : -1];
 static int px_sw_has(uint32_t sc) { return (px_sr.flags >> (4u + (sc & 3u)) & 1u) != 0u; }
-static int sw_is_boost(uint32_t i) { return px_g6.boost_sw && px_g6.boost_sw == i + 1u; }   /* (switch i the boost's: FOOT L 0,
-                                                        * FOOT R 1, A-D 2..5; px_g6.boost_sw 1..6) */
 static int px_choc_of(const uint8_t *n, uint32_t cc)   /* which of the four numbers n is cc (0..3), -1 none */
 {
     for (uint32_t i = 0; i < 4u; i++) if (n[i] == cc) return (int)i;
@@ -805,28 +821,47 @@ static int px_choc_of(const uint8_t *n, uint32_t cc)   /* which of the four numb
 }
 #define px_choc(cc) px_choc_of(px_g6.choc, (cc))       /* which of the Chocolate's A-D sends cc as its press (0..3), -1 none */
 #define px_choc_long(cc) px_choc_of(px_g6.lng, (cc))   /* (beta 60) and as its long press */
-static uint32_t px_sw_job(uint32_t sc, uint32_t i)    /* switch i's job in scene sc (PX_J_NONE: none, or one no build writes) */
+/* ettorebox beta 62: the entry switch i follows in scene sc: the scene's own when it gives it a job, else the base's (px_g6.base);
+ * the expression pedal's likewise, the scene's own unless it leaves it AUTO */
+static const uint8_t *px_sw_at(uint32_t sc, uint32_t i)
 {
     const uint8_t *const s = px_sr.sw[sc & 3u] + 3u * i;
+    return px_sw_has(sc) && (s[0] >> 4) != PX_J_NONE ? s : px_g6.base + 3u * i;
+}
+static uint32_t px_sw_exp_job_of(const uint8_t *e)    /* an expression pedal's entry's job (PX_E_AUTO: the pedal's own) */
+{
+    const uint32_t j = e[0] >> 4, b = e[0] & 15u;
+    if (j >= PX_E_N) return PX_E_AUTO;
+    if (j == PX_E_SET && (b >= PX_NBLK || b == PX_B_GATE || (e[1] & 7u) >= PX_NPAR || e[2] > 100u || e[3] > 100u)) return PX_E_AUTO;
+    return j;
+}
+static const uint8_t *px_sw_exp_at(uint32_t sc)
+{
+    const uint8_t *const e = px_sr.sw[sc & 3u] + PX_SW_EXP;
+    return px_sw_has(sc) && px_sw_exp_job_of(e) != PX_E_AUTO ? e : px_g6.base + PX_SW_EXP;
+}
+static uint32_t px_sw_job_of(const uint8_t *s)        /* an entry's job (PX_J_NONE: none, or one no build writes) */
+{
     const uint32_t j = s[0] >> 4, b = s[0] & 15u;
-    if (i >= PX_SW_N || !px_sw_has(sc) || j >= PX_J_N) return PX_J_NONE;
-    if ((j == PX_J_ON || j == PX_J_AB || j == PX_J_HOLD) && b >= PX_NBLK) return PX_J_NONE;
+    if (j >= PX_J_N || j == PX_J_NOTHING) return PX_J_NONE;
+    if ((j == PX_J_ON || j == PX_J_AB || j == PX_J_HOLD || j >= PX_J_PARAM) && b >= PX_NBLK) return PX_J_NONE;
     if (j == PX_J_AB && (s[1] >= (uint32_t)px_ntypes((int)b) || s[2] >= (uint32_t)px_ntypes((int)b))) return PX_J_NONE;
 #if !PX_AMP_FIT
     if (j == PX_J_AB && b == PX_B_AMP) return PX_J_NONE;   /* (beta 57: the AMP has one model) */
 #endif
     if (j == PX_J_SCENE && s[1] >= PX_SC_N) return PX_J_NONE;
+    if (j >= PX_J_PARAM && (b == PX_B_GATE || s[1] > 100u || s[2] > 100u)) return PX_J_NONE;   /* (beta 62; the setting's
+                                                        * place against the block's model: at the press, ui.h ui_sw_do) */
     return j;
 }
-static uint32_t px_sw_exp_job(uint32_t sc)            /* the expression pedal's (PX_E_AUTO: the pedal's own) */
+static uint32_t px_sw_job(uint32_t sc, uint32_t i)    /* switch i's job in scene sc, its own or the base's */
 {
-    const uint8_t *const e = px_sr.sw[sc & 3u] + PX_SW_EXP;
-    const uint32_t j = e[0] >> 4, b = e[0] & 15u;
-    if (!px_sw_has(sc) || j >= PX_E_N) return PX_E_AUTO;
-    if (j == PX_E_SET && (b >= PX_NBLK || b == PX_B_GATE || (e[1] & 7u) >= PX_NPAR || e[2] > 100u || e[3] > 100u)) return PX_E_AUTO;
-    return j;
+    return i < PX_SW_N ? px_sw_job_of(px_sw_at(sc, i)) : (uint32_t)PX_J_NONE;
 }
-static void px_sw_clear(uint32_t sc)                  /* scene sc's own switches: none, the pedal its own */
+static int sw_is_boost(uint32_t i) { return px_sw_job(px_sc.cur, i) == PX_J_BOOST; }   /* (beta 62: a job; up to 61 SETTINGS'
+                                                        * BOOST SWITCH, px_g6.boost_sw) */
+static uint32_t px_sw_exp_job(uint32_t sc) { return px_sw_exp_job_of(px_sw_exp_at(sc)); }   /* (in scene sc, its own or the base's) */
+static void px_sw_clear(uint32_t sc)                  /* scene sc's own switches: none (the base's), the pedal the base's */
 {
     uint8_t *const s = px_sr.sw[sc & 3u];
     memset(s, 0, PX_SR_SW);
@@ -835,13 +870,13 @@ static void px_sw_clear(uint32_t sc)                  /* scene sc's own switches
 }
 static int px_sw_dual(uint32_t sc)                    /* scene sc's two-job pedal's block, or -1 */
 {
-    const uint8_t *const e = px_sr.sw[sc & 3u] + PX_SW_EXP;
+    const uint8_t *const e = px_sw_exp_at(sc);
     return px_sw_exp_job(sc) == PX_E_SET && (e[1] & PX_E_DUAL) ? (int)(e[0] & 15u) : -1;
 }
 /* the expression pedal's message, as the scene playing has it: 1 = go on with *cc / *val (the pedal's own numbers), 0 = none */
 static int px_sw_exp_in(uint32_t *cc, uint32_t *val, const px_preset_t *pr)
 {
-    const uint8_t *const e = px_sr.sw[px_sc.cur & 3u] + PX_SW_EXP;
+    const uint8_t *const e = px_sw_exp_at(px_sc.cur);
     const uint32_t j = px_sw_exp_job(px_sc.cur), b = e[0] & 15u, k = e[1] & 7u;
     if (j == PX_E_NONE) return 0;
     if (j == PX_E_AUTO || ((e[1] & PX_E_DUAL) && !pr->on[b])) {   /* (its own; a two-job pedal's block off: the volume) */

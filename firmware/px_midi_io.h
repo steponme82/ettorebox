@@ -125,13 +125,13 @@ static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *to
         uint32_t c = m.d1, v = m.d2;
         if (c >= PXM_CC_FSL) return;                   /* (beta 54: 126 and 127 are the pedal's own footswitches, px_midi.h) */
         const int bt = px_choc(c), lg = bt < 0 ? px_choc_long(c) : -1, down = v >= 64u || mid_cfg.each;
-        if (bt >= 0) {                                 /* ettorebox beta 56: the Chocolate's A-D, its job in the scene playing, or
-                                                        * the boost if it is its switch. Beta 60: at the press, at once */
+        if (bt >= 0) {                                 /* ettorebox beta 56: the Chocolate's A-D, its job in the scene playing. Beta
+                                                        * 60: at the press, at once. Beta 62: the scene's own or the base's, in
+                                                        * every mode (the boost a job: ui.h ui_sw_do) */
             const uint32_t i = PX_SW_A + (uint32_t)bt;
             if (!down) { PX_SW_HOLD(i, 0); *touched = 1; return; }   /* (a release: a HOLD's block back, else nothing) */
             if (!free_ui) return;
-            if (px_g6.boost_sw == 3u + (uint32_t)bt) px_boost ^= 1u;
-            else if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) { PX_SW_HOLD(i, 1); *touched = 1; } }   /* (beta 59:
+            if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) { PX_SW_HOLD(i, 1); *touched = 1; } }   /* (beta 59:
                                                         * HOLD, until the release; a button that latches cannot hold) */
             else { PX_SW_DO(i, ms); *touched = 1; }
             return;
