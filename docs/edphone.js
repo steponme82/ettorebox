@@ -4,7 +4,8 @@
 // settings are faders side by side that never jump: a drag moves the value from where it is (slowly, one step at a time),
 // − and + step it (held, they repeat), and two quick taps on a value bring back the saved one. On a tablet or a computer
 // the section is edsound.js' own; both edit the same sound, and turning the phone sideways shows that one. Before the
-// blocks, LIVE (edlive.js): what plays now, the expression pedal and the foot controller's buttons, changed from there.
+// blocks, LIVE (edlive.js): what plays now, the block in focus with its settings under the board (beta 64), the expression
+// pedal and the foot controller's buttons, changed from there.
 
 import { app, $, h, on, emit, blk, typeOf, fill, blockIndex, say, choices, shownTypes } from "./edcore.js";
 import { sendParam, setFocus, toggle, setType, paramChoices, optionOf, gtSplit, notesOn, setTempo, tapTempo, LVL_K, levelText } from "./edsound.js";
@@ -242,6 +243,20 @@ function page(b, i, n) {
   });
   return el;
 }
+// (beta 64) the block in focus on LIVE, right under the board (edlive.js): its page as the swiped one, with its own paints,
+// so that building it again for another block leaves nothing behind
+function panelOf(b) {
+  const order = app.st.preset.order, i = order.indexOf(b);
+  if (i < 0) return null;
+  const keep = paints, own = [];
+  paints = own;
+  let el;
+  try { el = page(b, i, order.length); } finally { paints = keep; }
+  el.className = "lv-blk";
+  el.removeAttribute("data-b");
+  el.setAttribute("aria-label", `${blk(b).name}: the block chosen on the board`);
+  return { el, paint: () => { for (const p of own) p(); } };
+}
 // the scenes a block is on in; the scene playing (underlined) is the block's own On
 const scKey = (sc) => `${sc.cur}|${[0, 1, 2, 3].map((n) => `${sceneShort(n)}:${sceneKnown(n) ? sceneMask(n) : "-"}`).join()}`;
 function paintInScenes(row, b) {
@@ -378,14 +393,16 @@ function build() {
   }
   const order = app.st.preset.order;
   const keep = current === LIVE || (current !== null && order.includes(current)) ? current : current === null && liveLast ? LIVE : app.focus;
+  const was = box.querySelector(".ph-live"), wasTop = was ? was.scrollTop : 0;   // (beta 64: LIVE stays where it was scrolled)
   paints = []; held = null;
   const pg = h("div", { class: "ph-pager", "aria-label": "Live, then the blocks, one a page: swipe sideways" },
-    livePage(paints, (b) => goTo(b, true)), order.map((b, i) => page(b, i, order.length)));
+    livePage(paints, (b) => goTo(b, true), panelOf), order.map((b, i) => page(b, i, order.length)));
   pg.addEventListener("scroll", () => { clearTimeout(settleT); settleT = setTimeout(settle, 120); }, { passive: true });
   fill(box, sceneBar(), strip(), pg, dock());
   sig = signature();
   placeSoon(keep);
   paint();
+  if (wasTop) pg.firstChild.scrollTop = wasTop;    // (a model changed under the board: its settings still in view)
 }
 function paint() {
   if (!box || !app.st) return;

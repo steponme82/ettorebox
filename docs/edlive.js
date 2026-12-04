@@ -11,8 +11,11 @@
 // Ettorebox beta 56 (editor protocol 10): nothing is learned any more. The page shows the scene playing's switches (the
 // pedal's FOOT L and FOOT R, the Chocolate's A to D with their numbers from the pedal, held: scenes 1 to 4) and its
 // expression pedal, a tile opening the scene's job (edscenes.js), and a BOOST button.
+// Ettorebox beta 64: the block in focus right under the board, its settings there (its page as the swiped one has it,
+// edphone.js panelOf); a gear tapped is chosen, lit with a ring, and the pedal shows it too. The rest follows below.
 
 import { app, h, fill, on, blk, typeOf, slotName, say } from "./edcore.js";
+import { setFocus } from "./edsound.js";
 import { pedalArt } from "./edpedal.js";
 import { scenesNow, sceneShort, switchWords, expWords, openSwitch } from "./edscenes.js";
 import { learnTables, writeMap, writePl, forgetPl, DOWNGRADE, globalsNow } from "./edmidi.js";
@@ -130,8 +133,9 @@ const valText = (P, v) => (P && P.texts && P.texts[v]) || String(v);
 // ---- the page ----
 let page = null;     // { el, parts } of the page shown (built again with the phone's pages)
 let key = "";
-export function livePage(paints, goTo) {
-  const top = h("div", { class: "lv-top" }), blocks = h("div", { class: "lv-blocks", role: "group", "aria-label": "The blocks, on and off" });
+export function livePage(paints, goTo, panelOf) {
+  const top = h("div", { class: "lv-top" }), blocks = h("div", { class: "lv-blocks", role: "group", "aria-label": "The blocks, on and off: tap one for its settings" });
+  const chosen = h("div", { class: "lv-chosen" });   // (beta 64) the block in focus, its settings: right under the board
   const exp = h("button", { type: "button", class: "lv-exp", onclick: () => { const sc = scenesNow(); if (ten() && sc) openSwitch(sc.cur, "exp"); else openDlg("exp"); } });
   const feetEl = h("div", { class: "lv-feet", role: "group", "aria-label": "The foot controller's buttons" });
   const nameAll = h("button", { type: "button", class: "btn small lv-nameall", onclick: () => (naming ? stopNaming() : startNaming(0, true)) });
@@ -143,19 +147,39 @@ export function livePage(paints, goTo) {
   const pedalH = h("div", { class: "lv-h" }, h("span", { class: "ph-lab", text: "The pedal's footswitches" }));
   const pedalEl = h("div", { class: "lv-feet two", role: "group", "aria-label": "The pedal's footswitches" });
   const el = h("section", { class: "ph-page ph-live", "data-b": "live", "aria-label": "Live: what plays now" },
-    top, blocks, boost, expH, exp, pedalH, pedalEl, feetH, feetEl, say1);
+    top, blocks, chosen, boost, expH, exp, pedalH, pedalEl, feetH, feetEl, say1);
   // (2026-12-02) path B's settings (edsound.js renderPath, the element itself) at the end of LIVE: under the pages they held the
   // foot of every page's screen. edphone.js puts them back under the chain when the screen is wide again
   const pb = document.getElementById("pathb");
   if (pb) el.append(pb);
-  page = { el, top, blocks, exp, feetEl, nameAll, say1, goTo, boost, pedalEl, ctl: [expH, exp, feetH, feetEl], ten: [boost, pedalH, pedalEl] };
+  page = { el, top, blocks, exp, feetEl, nameAll, say1, goTo, boost, pedalEl, ctl: [expH, exp, feetH, feetEl], ten: [boost, pedalH, pedalEl],
+    chosen, panelOf, panelB: -1, panel: null };
   key = "";
-  paints.push(paintLive);
+  paints.push(paintLive, paintChosen);
   return el;
+}
+// (beta 64) the block in focus under the board: built again when another is chosen (here, on the pedal, or swiped to),
+// shown as the sound is on every paint
+function paintChosen() {
+  if (!page || !app.st || !page.panelOf) return;
+  const b = app.focus;
+  if (b !== page.panelB || !page.panel) {
+    page.panelB = b;
+    page.panel = page.panelOf(b);
+    fill(page.chosen, page.panel && page.panel.el);
+  }
+  if (page.panel) page.panel.paint();
+}
+// a gear tapped: the block chosen, here and on the pedal (its page there, back to PLAY by itself when left alone)
+function pick(b) {
+  if (b === app.focus) return;
+  setFocus(b);
+  paintLive();
+  paintChosen();
 }
 function liveKey() {
   const st = app.st, p = st.preset, sc = scenesNow(), { pmap, plist } = tables();
-  return JSON.stringify([st.slot, p.name, st.dirty, Math.round((st.tempo || 0) * 10), p.on, p.type, p.order, p.p, sc && [sc.cur, sc.names],
+  return JSON.stringify([st.slot, p.name, st.dirty, app.focus, Math.round((st.tempo || 0) * 10), p.on, p.type, p.order, p.p, sc && [sc.cur, sc.names],
     pmap && pmap.entries, plist && [plist.slot, plist.entries], named, naming && [naming.what, naming.cc],
     ten() && [st.boost, globalsNow(), sc && [sc.flags, sc.switches], p.p[2], p.p[4]]]);
 }
@@ -165,8 +189,10 @@ function liveTile(p, b) {
   const B = blk(b), on1 = !!p.on[b], T = typeOf(p, b), v = p.p[b] || [];
   const t0 = T.params && T.params[0] && T.params[0].texts ? T.params[0].texts[v[0]] || "" : "";   // (the AMP's NAM model names its look)
   const what = B.label === "AMP" && /^NAM$/i.test(T.name) && t0 ? t0 : T.name;                      // (the AMP: its NAM model's name)
-  return h("button", { type: "button", class: `lv-b${on1 ? " on" : ""}`, style: `--c:${B.color}`, "aria-label": `${B.name}, ${what}, ${on1 ? "on" : "off"}: its page`,
-    onclick: () => page.goTo(b) },
+  const sel = b === app.focus;                                                                       // (beta 64: its settings under the board)
+  return h("button", { type: "button", class: `lv-b${on1 ? " on" : ""}${sel ? " sel" : ""}`, style: `--c:${B.color}`, "aria-pressed": sel ? "true" : "false",
+    "aria-label": `${B.name}, ${what}, ${on1 ? "on" : "off"}: its settings, under the board`,
+    onclick: () => pick(b) },
     h("span", { class: "lv-art", "aria-hidden": "true", innerHTML: pedalArt(B.label, T.name, on1, v, t0, B.color) }),
     h("b", { class: "lv-tag", text: B.label }), h("small", { class: "lv-name", text: what }));
 }

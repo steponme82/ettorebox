@@ -27,6 +27,9 @@ export const gtPickup = (v) => Math.min(3, Math.floor((v | 0) / 10));
 export const gtPack = (tone, pickup) => (tone | 0) + 10 * (pickup | 0);
 // a scene's INPUT step over its patch's INPUT: 0 none, then these dB (firmware/px_midi.h PX_SI_DB)
 export const SCENE_STEPS_DB = [0, -6, -3, 3, 6, 9, 12, 15];
+// ettorebox beta 64, protocol 15: the WAH SWEET SPOT's values (firmware/px_midi.h px_wahspot_ok): 0 EVEN, 20 to 80 in steps of 5
+export const wahSpotOk = (v) => v === 0 || (Number.isInteger(v) && v >= 20 && v <= 80 && v % 5 === 0);
+export const WAH_SPOTS = [0, ...Array.from({ length: 13 }, (_, i) => 20 + 5 * i)];
 export const P_SIZE = 110;
 // ettorebox beta 55 (protocol 9): TIME (DLY, every type) and RATE (MOD's CE CHORUS, FLANGER, PHASE 90, SMALL STONE, UNI-VIBE, the
 // three tremolos, VIBRATO; SFX's LFO WAH, SLICER's step) go on past 100 into note values against the tempo, 101 = 1/16 ...
@@ -527,6 +530,9 @@ export class Editor {
   // first) and the buttons pressed twice for the previous and the next preset (DOUBLE TAP PREV and NEXT: 0 none, 1-4 A-D; none
   // at first)
   get hasChocLink() { return !!(this.info && this.info.proto >= 14); }
+  // protocol 15 (ettorebox beta 64): GLOBALS' byte after that: the WAH SWEET SPOT, where along the pedal's travel the WAH played
+  // by the expression pedal sweeps fastest (0 EVEN, the same all along; 20 to 80 in steps of 5: that percent of the travel)
+  get hasWahSpot() { return !!(this.info && this.info.proto >= 15); }
   // protocol 11 (ettorebox beta 59): a scene's name of up to 8 characters (3 before)
   get sceneNameMax() { return this.info && this.info.proto >= 11 ? 8 : 3; }
   _sc(r) {
@@ -591,13 +597,15 @@ export class Editor {
     const ctl = base && q.i < q.a.length ? q.b() : null, btn = (x) => (x <= 4 ? x : 0);
     const chocBt = ctl === null ? null : !!(ctl & 1);
     const twicePrev = ctl === null ? null : btn((ctl >> 1) & 7), twiceNext = ctl === null ? null : btn((ctl >> 4) & 7);
-    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn, long, base, chocBt, twicePrev, twiceNext };
+    // (protocol 15: the WAH SWEET SPOT, 0 EVEN or 20 to 80; null where a pedal before it has none)
+    const ws = ctl !== null && q.i < q.a.length ? q.b() : null, wahSpot = ws === null ? null : wahSpotOk(ws) ? ws : 0;
+    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn, long, base, chocBt, twicePrev, twiceNext, wahSpot };
   }
   async globals() { return this._globals(await this.request(C.GLOBALS)); }
   async boost(on) { return this._globals(await this.request(C.GLOBALS, [on ? 1 : 0])); }   // (the boost alone, nothing written)
   // (the long presses to a pedal of protocol 12 and up, the base switches after them to one of 13 and up, the Chocolate's byte
-  // after those to one of 14 and up: left out, the pedal keeps its own; a pedal of 13 takes no boost switch, the boost a job of
-  // the base switches)
+  // after those to one of 14 and up, the WAH SWEET SPOT after it to one of 15 and up: left out, the pedal keeps its own; a pedal
+  // of 13 takes no boost switch, the boost a job of the base switches)
   async setGlobals(g) {
     const v = (x) => (x === null || x === undefined ? 127 : x & 127);
     const raw = g.boostRaw ? [...g.boostRaw] : g.boostDb.map((d) => (d === 6 ? 0 : 1 + d));
@@ -605,7 +613,9 @@ export class Editor {
     const btn = (x) => (Number.isInteger(x) && x >= 0 && x <= 4 ? x : 0), tp = btn(g.twicePrev), tn = btn(g.twiceNext) === tp ? 0 : btn(g.twiceNext);
     const ctl = base.length && this.hasChocLink && typeof g.chocBt === "boolean" && typeof g.twicePrev === "number" && typeof g.twiceNext === "number"
       ? [(g.chocBt ? 1 : 0) | tp << 1 | tn << 4] : [];   // (the same button for both: the next's none, as the pedal does)
-    const tail = this.hasLong && g.long ? [...g.long.map(v), ...base, ...ctl] : [];
+    // (a spot the pedal does not take, sent as it is: refused, as a heel past 100 is)
+    const wah = ctl.length && this.hasWahSpot && Number.isInteger(g.wahSpot) ? [g.wahSpot & 127] : [];
+    const tail = this.hasLong && g.long ? [...g.long.map(v), ...base, ...ctl, ...wah] : [];
     return this._globals(await this.request(C.GLOBALS, [...g.choc.map(v), v(g.expCc), g.expHeel & 127, g.expToe & 127, this.hasBase ? 0 : (g.boostSw | 0) & 127,
       g.boostStays ? 1 : 0, ...g.start.map(v), ...raw.map((b) => b & 127), g.boostOn ? 1 : 0, ...tail], 4000));
   }

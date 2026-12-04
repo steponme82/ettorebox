@@ -1001,6 +1001,16 @@ body[data-demo="1"] .conn .dot { background: var(--acc); }
 .lv-b .lv-name { display: block; padding-inline: 2px; text-align: center; font-size: 0.625rem; font-weight: 800; letter-spacing: 0.01em; line-height: 1.2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lv-b.on .lv-name { color: var(--ink); }
+/* ettorebox beta 64: the gear chosen on LIVE ringed (inside its slot: the page clips what stands out), its settings right
+   under the board in a frame of its colour, as its swiped page has them; the faders a fixed height, the page scrolls */
+.lv-b.sel { outline: 2px solid var(--ink); outline-offset: -2px; }
+.lv-blk { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; border: 1px solid color-mix(in oklch, var(--bc, var(--line)) 55%, var(--line-soft));
+  border-radius: var(--r); background: oklch(0 0 0 / 0.2); }
+.lv-blk .ph-head { min-block-size: 36px; }
+.lv-blk .type button { min-block-size: 46px; font-size: 1.5rem; }
+.lv-blk .type select { min-block-size: 46px; font-size: 1.125rem; }
+.lv-blk .ph-faders { flex: none; }
+.lv-blk .ph-fd { grid-template-rows: auto 36px 128px 36px auto; }
 /* path B at the end of LIVE on a phone (edlive.js moves it there; edphone.js back under the chain on a wide screen): a section
    like LIVE's others, its controls big enough for a finger, instead of a band under every page */
 .ph-live .pathb { margin-block: 6px 2px; padding-block-start: 10px; border-block-start: 1px solid var(--line-soft); }
