@@ -23,7 +23,11 @@
 #define ED_H1 0x4Fu
 #define ED_H2 0x50u
 #if PX_OWN_FX
-#define ED_PROTO 14u                            /* 14: ettorebox beta 63: GLOBALS ends with one byte more, after the base:
+#define ED_PROTO 15u                            /* 15: ettorebox beta 64: GLOBALS ends with one byte more, after protocol
+                                                 * 14's: SETTINGS' WAH SWEET SPOT (px_midi.h px_wahspot: 0 EVEN, 20 to 80 in
+                                                 * steps of 5, the pedal's place where the WAH sweeps fastest, in percent of
+                                                 * its travel); a write without it keeps it, a wrong value refuses the write;
+                                                 * 14: ettorebox beta 63: GLOBALS ends with one byte more, after the base:
                                                  * bit 0 the Chocolate linked by Bluetooth (SETTINGS' CHOC BLUETOOTH, px_midi.h
                                                  * PX_G6_CHOCBT), bits 1-3 the button pressed twice for the previous preset
                                                  * (DOUBLE TAP PREV: 0 none, 1-4 A-D), bits 4-6 the next's (DOUBLE TAP NEXT;
@@ -511,6 +515,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         if (ui_mode == M_CHAIN || ui_mode == M_BLOCK || ui_mode == M_EDIT) {
             if (ui_blk != a[0]) { ui_blk = a[0]; ui_item = 0; }
             ui_mode = M_BLOCK;
+#if PX_OWN_FX
+            ui_id.t = ug.now;            /* (beta 64: a block chosen in the editor, back to PLAY 5 s after it, ui.h ui_idle) */
+#endif
         }
         ed_b(a[0]);
         break;
@@ -820,9 +827,12 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                 g.flags = (uint8_t)((g.flags & PX_G6_KEEP) | ((f & 1u) ? PX_G6_CHOCBT : 0u) | (pv <= 4u ? pv : 0u) << PX_G6_TWP |
                                     (nx <= 4u && nx != pv ? nx : 0u) << PX_G6_TWN);
             }
-            if (rc || !ed_g6_take(a, &g)) rc = 1;
+            const uint32_t ws = n >= ED_G6_LEN + 7u + PX_SR_SW ? a[ED_G6_LEN + 6u + PX_SR_SW] : px_wahspot;   /* (protocol 15:
+                                                        * the WAH SWEET SPOT after them) */
+            if (rc || !px_wahspot_ok(ws) || !ed_g6_take(a, &g)) rc = 1;
             else {
                 px_g6 = g; px_boost = (uint8_t)(a[ED_G6_LEN] & 1u);
+                if (ws != px_wahspot) { px_wahspot = (uint8_t)ws; PX_WAH_SPOT(ws); }   /* (written with the rest: px_store.h) */
                 rc = st_commit() ? 2 : 0;
             }
         } else if (n == 1u) px_boost = (uint8_t)(a[0] & 1u);
@@ -832,6 +842,7 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         for (uint32_t i = 0; i < PX_SR_SW; i++) ed_b(ed_sw_byte(px_g6.base, i));   /* (protocol 13) */
         ed_b(((px_g6.flags & PX_G6_CHOCBT) ? 1u : 0u) | px_twice_btn(PX_G6_TWP) << 1 | px_twice_btn(PX_G6_TWN) << 4);   /* (protocol
                                                         * 14) */
+        ed_b(px_wahspot);                              /* (protocol 15) */
         break;
     case ED_PATH:                                      /* protocol 10 (ettorebox beta 56): the playing preset's parallel section,
                                                         * path B (px_midi.h px_path_*): nothing (read), or split, merge, path B's

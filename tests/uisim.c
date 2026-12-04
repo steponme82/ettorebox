@@ -13,9 +13,10 @@
 #include <string.h>
 #include "px_dsp.h"
 #if PX_OWN_FX   /* test build 51: what the engine is told (openpocket.c: px_exp_dual, px_exp_place), seen here */
-static int uis_dual = -2, uis_dual_n, uis_place = -1;
+static int uis_dual = -2, uis_dual_n, uis_place = -1, uis_wah = -1;
 #define PX_EXP_DUAL(b) (uis_dual = (int)(b), uis_dual_n++)
 #define PX_EXP_PLACE(at) (uis_place = (int)(at))
+#define PX_WAH_SPOT(v) (uis_wah = (int)(v))              /* (ettorebox beta 64: the engine's px_wah_spot) */
 #endif
 #define PXM_MS() (ug.now)                                 /* (beta 55: MIDI's clock, the simulated one: ui.h's ug.now) */
 #include "../firmware/px_midi.h"
@@ -177,11 +178,17 @@ static int quick_wins(const char *d)
     /* F2: LOADING shows amber on the MODEL row being edited (the name greys), and amber in the corner on PLAY (the amp name greys) */
     {
         play_again(); ui_status("DSP 61%", UI_ST_NORM);
+#if PX_OWN_FX   /* (ettorebox beta 64: no amp on PLAY, the scene in its place: the corner alone reads LOADING) */
+        ui_status("DSP 61%", UI_ST_LOADING); ui_render(); shot(d, "play_loading");
+        if (!count_col(ST_X, 3, ST_W, 15, UI_ACC)) { printf("F2: PLAY: the corner must read LOADING in amber\n"); return 1; }
+        ui_status("DSP 61%", UI_ST_NORM); ui_render();
+#else
         int amp = count_col(94, P_NUM_Y + 4u, 142, 23, BLK_COL[PX_B_AMP]);
         ui_status("DSP 61%", UI_ST_LOADING); ui_render(); shot(d, "play_loading");
         if (!amp || count_col(94, P_NUM_Y + 4u, 142, 23, BLK_COL[PX_B_AMP]) || !count_col(ST_X, 3, ST_W, 15, UI_ACC)) { printf("F2: PLAY: the amp name must grey and the corner read LOADING in amber\n"); return 1; }
         ui_status("DSP 61%", UI_ST_NORM); ui_render();
         if (count_col(94, P_NUM_Y + 4u, 142, 23, BLK_COL[PX_B_AMP]) != amp) { printf("F2: PLAY: the amp name must come back when the model plays\n"); return 1; }
+#endif
         ui_push(); poison(); ui_render(); ui_status("DSP 61%", UI_ST_NORM);
         int row = count_col(BAR_X, E_P0 + 5u, 130, 15, UI_ACC);
         ui_status("DSP 61%", UI_ST_LOADING); ui_render(); shot(d, "edit_model_loading");
@@ -202,13 +209,25 @@ static int quick_wins(const char *d)
     cur_preset = 11; load_preset(11); ui_render(); shot(d, "edit_band_after_midi_change");   /* (a Program Change keeps the page) */
     if (!band || count_col(8, 6, 24, 19, BLK) == band) { printf("F3: the band must show the new preset number after a MIDI change\n"); return 1; }
     ui_home(); cur_preset = 9; load_preset(9);
-    /* F4: while EDITED shows, the footer names SAVE */
+    /* F4: while EDITED shows, the footer names SAVE (ettorebox beta 64: PLAY's chain has no footer: EDITED at its top row's
+     * right; under the chain the LEVEL row only, nothing amber) */
     play_again(); ui_status("DSP 42%", UI_ST_NORM);
+#if PX_OWN_FX
+    if (count_col(150, PT_ROW, 86, 23, UI_ACC)) { printf("F4: EDITED shows without an edit\n"); return 1; }
+    PRESET.p[PX_B_AMP][1] ^= 7u; ui_render(); shot(d, "play_edited_save_hint");
+    if (!count_col(150, PT_ROW, 86, 23, UI_ACC)) { printf("F4: an edit, but the preset's row does not read EDITED\n"); return 1; }
+    if (count_col(0, GR_Y1, 240, 240u - GR_Y1, UI_ACC) || count_col(0, GR_Y1, 240, LV_Y - GR_Y1, UI_BG) != 240 * (int)(LV_Y - GR_Y1) ||
+        count_col(0, LV_Y + 23u, 240, 240u - LV_Y - 23u, UI_BG) != 240 * (int)(240u - LV_Y - 23u) || !count_col(4, LV_Y, 60, 23, UI_DIM) ||
+        !count_col(150, LV_Y, 82, 23, UI_TXT)) { printf("F4: PLAY's chain: under it the LEVEL row only, nothing amber\n"); return 1; }
+    load_preset(9); ui_render();
+    if (count_col(150, PT_ROW, 86, 23, UI_ACC)) { printf("F4: EDITED stays after the edit is gone\n"); return 1; }
+#else
     if (count_col(0, F_Y + 3u, 240, 15, UI_ACC)) { printf("F4: SAVE is named without an edit\n"); return 1; }
     PRESET.p[PX_B_AMP][1] ^= 7u; ui_render(); shot(d, "play_edited_save_hint");
     if (!count_col(0, F_Y + 3u, 240, 15, UI_ACC)) { printf("F4: EDITED shows, but the footer does not name SAVE\n"); return 1; }
     load_preset(9); ui_render();
     if (count_col(0, F_Y + 3u, 240, 15, UI_ACC)) { printf("F4: the SAVE hint stays after the edit is gone\n"); return 1; }
+#endif
     /* F13: the label of an off tile reads (contrast of at least 2.5 against the tile; the old one was 1.5 to 3.2) */
     for (int b = 0; b < PX_NBLK; b++) {
         uint16_t fg = ft_mix(BLK_COL[b], C_OFF, 11);
@@ -395,11 +414,20 @@ static int overhaul(const char *d)
             }
 #endif
     }
-    /* F14: on PLAY, the line under the tiles names a NAM amp's model and a user IR */
+    /* F14: on PLAY, the line under the tiles names a NAM amp's model and a user IR (ettorebox beta 64: no such line, the AMP's
+     * page names it: the model changed, the chain's place and the place under it stay as they were) */
     ui_home(); ui_blk = PX_B_AMP; full();
+#if PX_OWN_FX
+    {
+        const int m0 = count_col(0, GR_Y0, 240, 240u - GR_Y0, UI_BG);
+        PRESET.p[PX_B_AMP][0] = (uint8_t)px_nam_knob(5); ui_render(); shot(d, "play_info_nam_model");
+        CHECK(count_col(0, GR_Y0, 240, 240u - GR_Y0, UI_BG) == m0, "F14: PLAY's chain shows no model");
+    }
+#else
     int m0 = count_col(62, P_INFO_Y, 132, 23, UI_TXT);
     PRESET.p[PX_B_AMP][0] = (uint8_t)px_nam_knob(5); ui_render(); shot(d, "play_info_nam_model");
     CHECK(count_col(62, P_INFO_Y, 132, 23, UI_TXT) != m0, "F14: the line under the tiles follows the NAM model");
+#endif
     /* F9: the block page's selection goes in the order drawn: ON at the top, MODEL, the settings */
     ui_blk = PX_B_AMP; ui_mode = M_BLOCK; ui_item = 0;
     ui_turn(-1, 0); CHECK(ui_item == 1u, "F9: back from MODEL: ON");
@@ -940,12 +968,15 @@ static int scenes(const char *d)
         ui_action(UA_SAVE); save_confirm(); hold(0, 10);
         CHECK(!ui_dirty() && !memcmp(uis_scn[9][0], "RITORNEL", 8) && !memcmp(uis_scn[9][1], "WWWWWWWW", 8), "names (beta 59): SAVE writes all 8 letters");
         full(); shot(d, "scenes_named8_play_top");
-        const uint32_t lw = ft_width(&FT_SM, "RITORNEL") + 2u;
-        CHECK(count_col(236u - lw, P_NUM_Y + 29u, lw, 15, UI_ACC) > 0 && count_col(94, P_NUM_Y + 29u, 142u - lw, 15, UI_ACC) == 0 &&
-              count_col(94, P_NUM_Y + 29u, 142u - lw, 15, UI_DIM) > 0, "names (beta 59): RITORNEL on PLAY's top, USB RETURN beside it");
+        /* (beta 64: the scene in its amber panel under the preset's row, its number and its name black on amber, inside the
+         * panel's edges; no USB block's model, no amp) */
+        const int pan = count_col(4, PT_SC, 232, PT_SCH, UI_ACC);
+        CHECK(pan > 232 * PT_SCH / 2 && count_col(100, PT_SC + 9u, 128, 45, BLK) > 0 && count_col(4, PT_SC, 8, PT_SCH, BLK) == 0 &&
+              count_col(228, PT_SC, 8, PT_SCH, BLK) == 0 && count_col(150, PT_ROW, 86, 23, UI_ACC) == 0,
+              "names (beta 64): RITORNEL in the scene's panel, nothing past its edges, no EDITED");
         ui_scene_recall(3); hold(0, 10); full(); shot(d, "scenes_named8_play_top_short");
-        CHECK(!ui_dirty() && count_col(182, P_NUM_Y + 29u, 54, 15, UI_ACC) > 0 && count_col(94, P_NUM_Y + 29u, 88, 15, UI_ACC) == 0,
-              "names (beta 59): a short name where EDITED goes");
+        CHECK(!ui_dirty() && count_col(150, PT_ROW, 86, 23, UI_ACC) == 0 && count_col(4, PT_SC, 232, PT_SCH, UI_ACC) > pan,
+              "names (beta 64): a short name, more amber around it");
         px_live = 2; hold(0, 10); full(); shot(d, "scenes_named8");
         px_sw_clear(px_sc.cur);
         px_sr.sw[px_sc.cur & 3u][0] = (uint8_t)(PX_J_SCENE << 4); px_sr.sw[px_sc.cur & 3u][1] = 0;
@@ -955,6 +986,11 @@ static int scenes(const char *d)
         tap(UB_PUSH); hold(0, 10); ui_render(); shot(d, "switches_page_named8");
         CHECK(ui_mode == M_SWED, "names (beta 59): the SWITCHES page, the scene's name in its title");
         swe_close(); hold(0, 10);
+        px_live = 0; ui_scene_recall(1); hold(0, 10); full(); shot(d, "scenes_named8_play_top_wide");
+        CHECK(count_col(4, PT_SC, 8, PT_SCH, BLK) == 0 && count_col(228, PT_SC, 8, PT_SCH, BLK) == 0 && count_col(60, PT_SC + 9u, 168, 45, BLK) > 0,
+              "names (beta 64): eight wide letters smaller, inside the panel");
+        ui_scene_recall(2); hold(0, 10); full(); shot(d, "scenes_unnamed_play_top");
+        CHECK(count_col(60, PT_SC + 9u, 168, 45, BLK) > 0, "names (beta 64): a scene without a name reads SCENE by its number");
         saved[9] = keep9; uis_sr[9] = keep_sr9; saved_ok[9] = keep_ok9; uis_sr_ok[9] = (uint8_t)keep_srok9; px_sc_tab[9] = keep_sc9;
         memset(uis_scn, 0, sizeof uis_scn); st_gen++;
         px_live = 0; load_preset(9); ui_home(); hold(0, 10); full();
@@ -972,8 +1008,129 @@ static int scenes(const char *d)
     px_live = 0; memset(&px_sc, 0, sizeof px_sc); memset(px_sc_tab, 0, sizeof px_sc_tab); ui_home(); full();
     return 0;
 }
+/* ettorebox beta 64: a block page's ON a green box with black letters, OFF a red one with white letters; a page left as it was
+ * goes back by itself after UI_BACK without a touch (a block's, the preset list, SETTINGS), one changed with the pedal's controls
+ * stays, SETTINGS waits while a controller sends, the tuner never goes */
+static int beta64(const char *d)
+{
+    px_live = 0; px_g6 = PX_G6_DEF; px_boost = 0;
+    memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]);
+    ui_home(); load_preset(9); cur_preset = 9; hold(0, 10); full();
+    const uint8_t on0 = PRESET.on[PX_B_DELAY], p0 = PRESET.p[PX_B_DELAY][0];
+    PRESET.on[PX_B_DELAY] = 1;
+    ui_enter_block(PX_B_DELAY); hold(0, 10); ui_render(); shot(d, "b64_block_on_green");
+    CHECK(count_col(178, 6, 52, 19, GRN) > 52 * 19 / 2 && count_col(182, 8, 44, 15, BLK) > 0, "beta 64: ON, a green box, black letters");
+    PRESET.on[PX_B_DELAY] = 0; hold(0, 10); ui_render(); shot(d, "b64_block_off_red");
+    CHECK(count_col(178, 6, 52, 19, RED) > 52 * 19 / 2 && count_col(182, 8, 44, 15, WHT) > 0, "beta 64: OFF, a red box, white letters");
+    ui_item = 1; hold(0, 10); ui_render(); shot(d, "b64_block_off_selected");
+    CHECK(count_col(176, 4, 56, 2, WHT) > 40 && count_col(178, 6, 52, 19, RED) > 52 * 19 / 2, "beta 64: the knob on it: a white ring");
+    ui_home(); hold(0, 10);
+    ui_enter_block(PX_B_DELAY); hold(0, UI_BACK - 100u);
+    CHECK(ui_mode == M_BLOCK, "beta 64: a block's page stays while it is looked at");
+    hold(0, 200); ui_render();
+    CHECK(ui_mode == M_CHAIN, "beta 64: a block's page left as it was: back to PLAY");
+    ui_enter_block(PX_B_DELAY); hold(0, 3000); ui_turn(1, 0); hold(0, 3000);
+    CHECK(ui_mode == M_BLOCK, "beta 64: the knob walking the rows is a touch: the count starts again");
+    hold(0, 2100);
+    CHECK(ui_mode == M_CHAIN, "beta 64: then back");
+    ui_enter_block(PX_B_DELAY); ui_item = 2; tap(UB_PUSH); ui_turn(1, 0); hold(0, UI_BACK + 500u);
+    CHECK(ui_mode == M_EDIT && PRESET.p[PX_B_DELAY][0] != p0, "beta 64: a value changed: the page stays");
+    tap(UB_HOME); hold(0, 10);
+    CHECK(ui_mode == M_CHAIN, "beta 64: HOME as always");
+    ui_enter_block(PX_B_DELAY); hold(0, UI_BACK + 100u);
+    CHECK(ui_mode == M_CHAIN, "beta 64: back on PLAY, the next page starts as it is");
+    ui_enter_block(PX_B_DELAY); ui_item = 1; tap(UB_PUSH); hold(0, UI_BACK + 500u);
+    CHECK(ui_mode == M_BLOCK && PRESET.on[PX_B_DELAY], "beta 64: ON pressed: the page stays");
+    ui_home(); hold(0, 10);
+    ui_enter_block(PX_B_DELAY); hold(0, 10); ui_enter_block(PX_B_DELAY); hold(0, UI_BACK + 500u);
+    CHECK(ui_mode == M_BLOCK && !PRESET.on[PX_B_DELAY], "beta 64: OFF by its button pressed again: the page stays");
+    ui_home(); hold(0, 10);
+    tap(UB_HOME); hold(0, 10);
+    CHECK(ui_mode == M_LIST, "beta 64: HOME, the preset list");
+    ui_turn(1, 0); hold(0, UI_BACK + 100u); ui_render();
+    CHECK(ui_mode == M_CHAIN && cur_preset == 9, "beta 64: the list goes back, no preset loaded");
+    ui_action(UA_MIDI); hold(0, 10);
+    CHECK(ui_mode == M_MIDI, "beta 64: SETTINGS open");
+    hold(0, UI_BACK + 100u); ui_render();
+    CHECK(ui_mode == M_CHAIN, "beta 64: SETTINGS left as it was goes back");
+    ui_action(UA_MIDI); hold(0, 3000); mid_in_n++; hold(0, 3000);
+    CHECK(ui_mode == M_MIDI, "beta 64: SETTINGS waits while a controller sends");
+    hold(0, 2100);
+    CHECK(ui_mode == M_CHAIN, "beta 64: then back");
+    ui_action(UA_MIDI); hold(0, 10); ui_turn(1, 0); hold(0, UI_BACK + 500u);
+    CHECK(ui_mode == M_MIDI, "beta 64: a row of SETTINGS set: it stays");
+    ui_turn(-1, 0); tap(UB_HOME); hold(0, 10);
+    ui_action(UA_TUNER); hold(0, UI_BACK + 500u);
+    CHECK(ui_mode == M_TUNER, "beta 64: the tuner never goes by itself");
+    tap(UB_HOME); hold(0, 10);
+    PRESET.on[PX_B_DELAY] = on0; PRESET.p[PX_B_DELAY][0] = p0;
+    load_preset(9); cur_preset = 9; ui_home(); hold(0, 10); full();
+    /* the LEVEL row under the chain (the user: the scene's volume at hand on the main screen, with the knob): the knob's last
+     * stop, a step back from the chain's first block; PUSH sets it (amber), the knob 0.3 dB a detent, 1.5 dB turned fast; PUSH or
+     * HOME done, or 5 s without a touch; PUSH held and the knob: at once, nothing at the release; each scene its own level */
+    ui_order_fix(); ui_lv = 0; ui_pt = 0; ui_blk = PRESET.order[0]; ui_render();
+    const uint8_t l0 = PRESET.p[PX_B_GATE][PX_PATCH_LEVEL];
+    ui_turn(-1, 0); hold(0, 10); ui_render(); shot(d, "b64_level_selected");
+    CHECK(ui_lv == 1u && !ui_pt && ui_mode == M_CHAIN, "beta 64: LEVEL, a step back from the chain's first block");
+    CHECK(count_col(4, LV_Y, 60, 23, WHT) > 0 && !count_col(0, GR_Y0, 240, GR_Y1 - GR_Y0, WHT), "beta 64: LEVEL white, no block ringed");
+    ui_turn(1, 0); hold(0, 10);
+    CHECK(!ui_lv && ui_blk == PRESET.order[0], "beta 64: a step on, the first block again");
+    ui_turn(-1, 0); tap(UB_PUSH); hold(0, 10);
+    CHECK(ui_lv == 2u && ui_mode == M_CHAIN, "beta 64: PUSH on LEVEL: its setting, no page");
+    ui_turn(1, 0); hold(0, 10); ui_render(); shot(d, "b64_level_setting");
+    CHECK(PRESET.p[PX_B_GATE][PX_PATCH_LEVEL] == l0 + 1u && ui_dirty(), "beta 64: the knob: 0.3 dB up, EDITED");
+    CHECK(count_col(4, LV_Y, 60, 23, UI_ACC) > 0 && count_col(150, LV_Y, 82, 23, UI_ACC) > 0, "beta 64: LEVEL and its value amber");
+    ui_turn(-1, 1); hold(0, 10);
+    CHECK(PRESET.p[PX_B_GATE][PX_PATCH_LEVEL] == l0 - 4u, "beta 64: turned fast, 1.5 dB a detent");
+    tap(UB_PUSH); hold(0, 10); ui_render();
+    CHECK(ui_lv == 1u && !count_col(150, LV_Y, 82, 23, UI_ACC), "beta 64: PUSH again: done, LEVEL still selected");
+    ui_turn(1, 0); hold(0, 10);
+    CHECK(!ui_lv && PRESET.p[PX_B_GATE][PX_PATCH_LEVEL] == l0 - 4u, "beta 64: then the knob walks the chain");
+    ui_turn(-1, 0); tap(UB_PUSH); hold(0, UI_BACK - 100u);
+    CHECK(ui_lv == 2u, "beta 64: the setting waits while the level is looked at");
+    ui_turn(1, 0); hold(0, UI_BACK - 100u);
+    CHECK(ui_lv == 2u, "beta 64: a turn, the count starts again");
+    hold(0, 200);
+    CHECK(ui_lv == 1u && ui_mode == M_CHAIN, "beta 64: 5 s without a touch: done");
+    tap(UB_PUSH); hold(0, 10); tap(UB_HOME); hold(0, 10);
+    CHECK(ui_lv == 1u && ui_mode == M_CHAIN, "beta 64: HOME ends the setting, no preset list");
+    tap(UB_HOME); hold(0, 10);
+    CHECK(ui_mode == M_LIST, "beta 64: HOME again, the list as always");
+    tap(UB_HOME); hold(0, 10);
+    {
+        const uint8_t l1 = PRESET.p[PX_B_GATE][PX_PATCH_LEVEL];
+        hold(1u << UB_PUSH, 100); ui_turn(1, 0); ui_turn(1, 0); hold(1u << UB_PUSH, UI_HOLD_PUSH + 200u); hold(0, 10);
+        CHECK(PRESET.p[PX_B_GATE][PX_PATCH_LEVEL] == l1 + 2u && ui_lv == 1u && ui_mode == M_CHAIN,
+              "beta 64: PUSH held and the knob on LEVEL: the level at once, no setting or SAVE at the release");
+    }
+    PRESET.p[PX_B_GATE][PX_PATCH_LEVEL] = 0; ui_render();
+    {
+        char t[12]; t[0] = 0;
+        px_param_text(PX_B_GATE, PRESET.type[PX_B_GATE], PX_PATCH_LEVEL, 100, t);
+        CHECK(ft_width(&FT_MD, t) <= ft_width(&FT_MD, "+15.0 DB"), "beta 64: the widest level fits its place");
+    }
+    ui_enter_block(PX_B_DELAY); hold(0, 10); ui_home(); hold(0, 10);
+    CHECK(!ui_lv && ui_blk == PX_B_DELAY, "beta 64: a block's page opened: LEVEL let go, the block selected");
+    load_preset(9); cur_preset = 9; ui_home(); hold(0, 10);
+    px_sc.set = 3u; px_sc.cur = 0; px_sc.mask[0] = px_sc.mask[1] = (uint16_t)sc_now(); sc_snap_put(0); sc_snap_put(1);
+    ui_order_fix(); ui_lv = 0; ui_pt = 0; ui_blk = PRESET.order[0];
+    ui_turn(-1, 0); tap(UB_PUSH); ui_turn(1, 1); hold(0, 10);
+    const uint8_t s1 = PRESET.p[PX_B_GATE][PX_PATCH_LEVEL];
+    ui_scene_recall(1); hold(0, 10); full(); shot(d, "b64_level_scene2");
+    CHECK(PRESET.p[PX_B_GATE][PX_PATCH_LEVEL] == s1 - 5u && ui_lv == 2u, "beta 64: scene 2, its own level; the setting goes on");
+    ui_turn(-1, 0); hold(0, 10);
+    ui_scene_recall(0); hold(0, 10);
+    CHECK(PRESET.p[PX_B_GATE][PX_PATCH_LEVEL] == s1, "beta 64: scene 1, its level as set");
+    ui_scene_recall(1); hold(0, 10);
+    CHECK(PRESET.p[PX_B_GATE][PX_PATCH_LEVEL] == s1 - 6u, "beta 64: scene 2, its level as set");
+    px_live = 2; hold(0, 10);
+    CHECK(ui_lv == 1u, "beta 64: another view of PLAY: the setting done");
+    px_live = 0; ui_lv = 0; px_sr.flags = 0; memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]);
+    load_preset(9); cur_preset = 9; ui_home(); hold(0, 10); full();
+    return 0;
+}
 /* ettorebox beta 60: SCENES' view (px_live 2) has a top of its own, for playing live (ui.h draw_play_top leaves it to draw_live's
- * sv_rows): the preset's number and name in one row, EDITED (else the amp) at its right; small, what a press of the Chocolate's
+ * sv_rows): the preset's number and name in one row, EDITED at its right (beta 64: no amp); small, what a press of the Chocolate's
  * A-D does in the scene playing, two by two, each in its colour (a block's while it is on, dark while off; the boost red while on),
  * a letter dark when its number is OFF; EXP and the expression pedal's job, or NO NUMBER (EXP CC) while EXP CC is OFF; the line
  * at y 112; the scene tiles from y 122, LONG A..LONG D under their names, nothing where that long number is OFF. Every pixel
@@ -1026,8 +1183,8 @@ static int scenes_top(const char *d)
         CHECK(ft_width(&FT_SM, t) <= 196u && strstr(t, " + VOL") && ft_width(&FT_SM, "NO NUMBER (EXP CC)") <= 196u, "scenes top: EXP's texts fit");
     }
     ui_action(UA_SAVE); save_confirm(); hold(0, 10); ui_render(); shot(d, "scenes_top_saved");
-    CHECK(!ui_dirty() && !count_col(150, P_NUM_Y + 6u, 86, 15, UI_ACC) && count_col(150, P_NUM_Y + 6u, 86, 15, UI_DIM) > 0,
-          "scenes top: saved, EDITED gone, the amp in its place (grey)");
+    CHECK(!ui_dirty() && !count_col(150, P_NUM_Y + 6u, 86, 15, UI_ACC) && !count_col(150, P_NUM_Y + 6u, 86, 15, UI_DIM),
+          "scenes top: saved, EDITED gone, nothing in its place (beta 64: no amp)");
     px_g6.choc[1] = 0xFFu; px_g6.lng[3] = 0xFFu; px_g6.exp_cc = 0xFFu;
     hold(0, 10); ui_render(); shot(d, "scenes_top_offs");
     CHECK(count_col(122, ya, 13, 15, UI_DIM) > 0 && !count_col(122, ya, 13, 15, UI_ACC), "scenes top: CHOC B OFF, its letter dark");
@@ -1069,11 +1226,40 @@ static int scenes_top(const char *d)
 static int two_jobs(const char *d)
 {
     const int all = (int)(EXL_W * (F_Y - S_H - 8u));
-    px_live = 0; px_sc_feet = 0;
+#define EXL_N(c) count_col(EXL_X, S_H + 4u, EXL_W, F_Y - S_H - 8u, c)
+    const uint8_t keep_cc = px_g6.exp_cc;
+    px_live = 0; px_sc_feet = 0; px_g6.exp_cc = 0xFFu;
     memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]);
     ui_home(); load_preset(9); cur_preset = 9; hold(0, 10); full();
-    CHECK(px_sw_dual(0) < 0 && uis_dual == -1 && count_col(EXL_X, S_H + 4u, EXL_W, F_Y - S_H - 8u, GRN) == 0 &&
-          count_col(EXL_X, S_H + 4u, EXL_W, F_Y - S_H - 8u, RED) == 0, "two jobs: a scene without one: no line, the engine told none");
+    CHECK(px_sw_dual(0) < 0 && uis_dual == -1 && EXL_N(GRN) == 0 && EXL_N(RED) == 0,
+          "two jobs: a scene without one: no line, the engine told none");
+    {   /* ettorebox beta 64: the line for the pedal's every job, once EXP CC has a number: AUTO green while it is the volume, red
+         * while a WAH or a WHAMMY has it; a setting red while its block is on, none while off; NOTHING none */
+        const uint8_t st = PRESET.type[PX_B_SFX], so = PRESET.on[PX_B_SFX], pt = PRESET.type[PX_B_PITCH], po = PRESET.on[PX_B_PITCH];
+        PRESET.on[PX_B_SFX] = 0; PRESET.on[PX_B_PITCH] = 0; hold(0, 10); full();
+        CHECK(px_sw_exp_job(0) == PX_E_AUTO && EXL_N(GRN) == 0, "the line (beta 64): AUTO without EXP CC: none");
+        px_g6.exp_cc = 11u; hold(0, 10); full(); shot(d, "exp_line_auto_volume");
+        CHECK(ui_exp_job() == 0 && EXL_N(GRN) == all, "the line (beta 64): AUTO, no wah, no whammy: green, the volume");
+        PRESET.type[PX_B_SFX] = PX_SFX_WAH; PRESET.on[PX_B_SFX] = 1; hold(0, 10); full(); shot(d, "exp_line_auto_wah");
+        CHECK(ui_exp_job() == 1 && EXL_N(RED) == all, "the line (beta 64): AUTO, a WAH on: red");
+        PRESET.type[PX_B_SFX] = PX_SFX_LFOWAH; hold(0, 10); full();
+        CHECK(ui_exp_job() == 1 && EXL_N(RED) == all, "the line (beta 64): AUTO, an AUTO WAH on: red");
+        PRESET.on[PX_B_SFX] = 0; PRESET.type[PX_B_PITCH] = PX_PIT_WHAMMY; PRESET.on[PX_B_PITCH] = 1; hold(0, 10); full();
+        CHECK(ui_exp_job() == 1 && EXL_N(RED) == all, "the line (beta 64): AUTO, a WHAMMY on: red");
+        ui_enter_block(PX_B_DELAY); hold(0, 10); ui_render(); shot(d, "exp_line_block_page");
+        CHECK(EXL_N(RED) > 0, "the line (beta 64): on a block page too");
+        ui_home(); hold(0, 10); full();
+        PRESET.on[PX_B_PITCH] = 0;
+        px_sw_clear(0);
+        px_sr.sw[0][PX_SW_EXP] = (uint8_t)(PX_E_SET << 4 | PX_B_DELAY); px_sr.sw[0][PX_SW_EXP + 1u] = 0;
+        PRESET.on[PX_B_DELAY] = 1; hold(0, 10); full();
+        CHECK(ui_exp_job() == 1 && EXL_N(RED) == all, "the line (beta 64): a DELAY setting, the DELAY on: red");
+        PRESET.on[PX_B_DELAY] = 0; hold(0, 10); full();
+        CHECK(ui_exp_job() < 0 && EXL_N(RED) == 0 && EXL_N(GRN) == 0, "the line (beta 64): its block off: none");
+        px_sr.sw[0][PX_SW_EXP] = (uint8_t)(PX_E_NONE << 4); hold(0, 10); full();
+        CHECK(ui_exp_job() < 0 && EXL_N(RED) == 0 && EXL_N(GRN) == 0, "the line (beta 64): NOTHING: none");
+        PRESET.type[PX_B_SFX] = st; PRESET.on[PX_B_SFX] = so; PRESET.type[PX_B_PITCH] = pt; PRESET.on[PX_B_PITCH] = po;
+    }
     PRESET.type[PX_B_SFX] = PX_SFX_WAH; PRESET.on[PX_B_SFX] = 0;
     px_sw_clear(0);
     px_sr.sw[0][PX_SW_EXP] = (uint8_t)(PX_E_SET << 4 | PX_B_SFX); px_sr.sw[0][PX_SW_EXP + 1u] = PX_E_DUAL;
@@ -1094,10 +1280,12 @@ static int two_jobs(const char *d)
     px_sr.sw[0][PX_SW_EXP] = (uint8_t)(PX_E_SET << 4 | PX_B_GATE);
     CHECK(px_sw_exp_job(0) == PX_E_AUTO && px_sw_dual(0) < 0, "two jobs: never PRESET LVL's (the GATE's): read as the pedal's own");
     load_preset(10); cur_preset = 10; hold(0, 10); full(); shot(d, "two_jobs_other_preset");
-    CHECK(uis_dual == -1 && count_col(EXL_X, S_H + 4u, EXL_W, F_Y - S_H - 8u, GRN) == 0 && count_col(EXL_X, S_H + 4u, EXL_W, F_Y - S_H - 8u, RED) == 0,
-          "two jobs: another preset: the line gone, the engine told");
+    CHECK(uis_dual == -1 && px_sw_exp_job(px_sc.cur) == PX_E_AUTO && EXL_N(ui_exp_job() ? RED : GRN) == all,
+          "two jobs: another preset: the engine told none, the line AUTO's (beta 64)");
     memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]);
     load_preset(9); cur_preset = 9; ui_home(); hold(0, 10);
+    px_g6.exp_cc = keep_cc;
+#undef EXL_N
     return 0;
 }
 /* ---- test build 53: the GT page is the preset's input: GTR TONE, PICKUP, INPUT; a scene's tone over the preset's ---- */
@@ -1260,14 +1448,23 @@ static int usb_notes(const char *d)
     for (uint32_t i = 0; i < 4u; i++)
         CHECK(ft_width(&FT_SM, UI_NOTE[N[i]]) <= ST_X - 2u, "a footswitch note fits a block page's hint box");
     ui_home(); load_preset(9); cur_preset = 9; usb_note = 0; full();
-    const int hint = count_col(0, F_Y + 3u, 240, 15, UI_DIM);
+    /* (beta 64: PLAY's chain has no hint: under it the LEVEL row, a note on the strip in its place; the LEVEL row selected keeps
+     * its place) */
+#define LV_ROW() (count_col(4, LV_Y, 60, 23, UI_DIM) > 0 && !count_col(0, GR_Y1, 240, 240u - GR_Y1, UI_PANEL) && \
+                  !count_col(0, GR_Y1, 240, 240u - GR_Y1, RED) && !count_col(0, GR_Y1, 240, 240u - GR_Y1, GRN))
+    CHECK(LV_ROW(), "PLAY's chain: no hint under it, the LEVEL row");
     for (uint32_t i = 0; i < 4u; i++) {
         usb_note = N[i]; ui_render(); shot(d, SHOT[i]);
-        CHECK(count_col(0, F_Y + 3u, 240, 15, N[i] == PXU_OK ? GRN : RED) > 0 && count_col(0, F_Y + 3u, 240, 15, UI_DIM) < hint,
-              "PLAY: the note in its colour in place of the hint");
+        CHECK(count_col(0, F_Y + 3u, 240, 15, N[i] == PXU_OK ? GRN : RED) > 0 && count_col(0, F_Y, 240, 3, UI_PANEL) == 240 * 3,
+              "PLAY: the note in its colour, on the footer's strip");
     }
+    ui_lv = 1; ui_render(); shot(d, "play_usb_lost_level_selected");
+    CHECK(count_col(4, LV_Y, 60, 23, WHT) > 0 && !count_col(0, GR_Y1, 240, 240u - GR_Y1, UI_PANEL) && !count_col(0, GR_Y1, 240, 240u - GR_Y1, RED),
+          "PLAY: the LEVEL row selected keeps its place over the note");
+    ui_lv = 0; ui_render();
+    CHECK(count_col(0, F_Y + 3u, 240, 15, RED) > 0, "  the note back once it is left");
     usb_note = 0; ui_render();
-    CHECK(count_col(0, F_Y + 3u, 240, 15, RED) == 0 && count_col(0, F_Y + 3u, 240, 15, UI_DIM) == hint, "PLAY: the note ends, the hint is back");
+    CHECK(LV_ROW(), "PLAY: the note ends, the LEVEL row back under the chain");
     ui_blk = PX_B_DELAY; ui_mode = M_BLOCK; ui_item = 0; full();
     const int corner = count_col(ST_X, F_Y + 3u, ST_W, 15, UI_DIM);
     usb_note = PXU_LOST; ui_render(); shot(d, "edit_usb_footsw_lost");
@@ -1480,8 +1677,13 @@ static int helix_grid(const char *d)
     memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]);
     ui_home(); load_preset(9); cur_preset = 9; ui_pt = 0; hold(0, 10); full(); shot(d, "grid_plain");
     const int ca = ui_pos_of(PX_B_AMP);
-    CHECK(!px_path_on() && count_col(GR_X(ca % 6), ca < 6 ? 120u : 154u, GR_BW, GR_BH, PRESET.on[PX_B_AMP] ? BLK_COL[PX_B_AMP] : C_OFF) > 0,
-          "grid: no path B: two rows, the AMP's box on its own");
+    {
+        uint32_t ya[2], yb, yr;
+        gr_rows(ya, &yb, &yr);
+        CHECK(!px_path_on() && ya[0] >= GR_Y0 && ya[1] + GR_BH <= GR_Y1 &&
+              count_col(GR_X(ca % 6), ya[ca / 6], GR_BW, GR_BH, PRESET.on[PX_B_AMP] ? BLK_COL[PX_B_AMP] : C_OFF) > 0,
+              "grid: no path B: two rows, the AMP's box on its own");
+    }
     PRESET.on[PX_B_DELAY] = PRESET.on[PX_B_REVERB] = 1;
     ui_blk = PX_B_DELAY; full();
     tap(UB_PUSH); tap(UB_PUSH); hold(0, 10);
@@ -1850,6 +2052,27 @@ int main(int argc, char **argv)
             printf("midi: the controller rows' texts must fit\n"); return 1;
         }
         px_g6 = PX_G6_DEF;
+        /* ettorebox beta 64: WAH SWEET SPOT, after EXP TOE: EVEN at first, then 20% .. 80% by 5 (EVEN again under 20), heard at
+         * once (the engine's px_wah_spot), saved on leaving; the line under the rows says it in the user's words */
+        midi_push();
+        if (mi_row != MI_WAHSPOT || MI_WAHSPOT != MI_EXPHI + 1u || px_wahspot) { printf("midi: WAH SWEET SPOT must follow EXP TOE, EVEN at first\n"); return 1; }
+        midi_draw(); shot(d, "midi_wah_spot_even");
+        {
+            const uint32_t g0 = mi_g6_orig;
+            midi_knob(1);
+            if (px_wahspot != 20u || uis_wah != 20) { printf("midi: WAH SWEET SPOT from EVEN: 20%%, heard at once\n"); return 1; }
+            for (int i = 0; i < 9; i++) midi_knob(1);
+            midi_draw(); shot(d, "midi_wah_spot_65");
+            if (px_wahspot != 65u || uis_wah != 65 || mi_g6_sum() == g0) { printf("midi: WAH SWEET SPOT 65%%, a change SETTINGS saves\n"); return 1; }
+            for (int i = 0; i < 10; i++) midi_knob(1);
+            if (px_wahspot != 80u) { printf("midi: WAH SWEET SPOT must stop at 80%%\n"); return 1; }
+            for (int i = 0; i < 20; i++) midi_knob(-1);
+            if (px_wahspot != 0u || uis_wah != 0 || mi_g6_sum() != g0) { printf("midi: WAH SWEET SPOT under 20%%: EVEN again\n"); return 1; }
+            if (ft_width(&FT_SM, "MOST SENSITIVE AT 80%") > 236u || ft_width(&FT_SM, "EVEN ALL ALONG THE PEDAL") > 236u) {
+                printf("midi: WAH SWEET SPOT's line must fit\n"); return 1;
+            }
+            px_wahspot = 0;
+        }
         /* ettorebox beta 62: BASE SWITCHES, after EXP TOE: PUSH opens the SWITCHES page on the base (each switch's job in every
          * preset, a scene's own over it): the same rows and lists without BASE, NOTHING first; HOME back to SETTINGS on the next
          * row, and leaving SETTINGS writes it; the knob there does nothing. Beta 56: the boost's rows: whether it stays across
@@ -2144,7 +2367,7 @@ int main(int argc, char **argv)
 #if PX_OWN_FX
     return quick_wins(d) || overhaul(d) || pad_gestures(d) || usb_notes(d) || switches_view(d) || scenes(d) || two_jobs(d) ||
            gt_input(d) || feet_modes(d) || tempo_notes(d) || wah_auto_off(d) || boost(d) || scene_sounds(d) || helix_grid(d) ||
-           scenes_top(d);
+           scenes_top(d) || beta64(d);
 #else
     return quick_wins(d) || overhaul(d);
 #endif

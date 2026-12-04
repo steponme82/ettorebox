@@ -1,14 +1,14 @@
 {
   "version": 42,
-  "label": "beta 63",
-  "notes": "https://github.com/steponme82/ettorebox/releases/tag/beta-63",
+  "label": "beta 64",
+  "notes": "https://github.com/steponme82/ettorebox/releases/tag/beta-64",
   "packages": [
     {
       "model": "BlackBox",
       "product": "BlackBox_942",
       "file": "BlackBox_942.fwsc",
       "size": 676083,
-      "sha256": "e1014baa9fc4025070383482c7755106d937c59645ca3ab652008209f0bc677a"
+      "sha256": "1f3ca2e2b0a2b40469c8da70849e7834ecb337fb537b61ab17bfd6a672c78493"
     }
   ]
 }

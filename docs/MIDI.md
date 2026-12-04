@@ -137,7 +137,8 @@ since beta 62 a switch the scene gives no job of its own does the base's (SETTIN
 - **The expression pedal** has no number until SETTINGS' EXP CC is set (beta 60; CC 117 before), with EXP HEEL and EXP TOE for its travel. In each
   scene it is the pedal's own (as CC 117 always was: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else the
   volume), nothing, or a block's setting from heel to toe, with the volume while that block is off (two jobs); since beta 62
-  the base's where the scene sets none.
+  the base's where the scene sets none. Since beta 64 SETTINGS' WAH SWEET SPOT (EVEN at first, or 20 % to 80 %) chooses where
+  along the travel the WAH it plays changes most (MANUAL.md, "The WAH's sweet spot").
 - **The pedal's FOOT L and FOOT R** do their job in STOMP (PLAY's SWITCHES view): the scene's own, else the base's, the
   boost and the tap at first. Since beta 62 one with no job does nothing: the presets are stepped in PRESETS.
 - **CC 69: the boost**, on at 64 and up, off below, from any controller. A switch on the BOOST job turns it on and off

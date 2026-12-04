@@ -720,6 +720,33 @@ int main(void)
             nor[st_cur + ST_G6_OFF + 4u + 69u + 7u] ^= 0x01;
             reboot();
             CHECK(!memcmp(&px_g6, &g, sizeof g), "globals: read again");
+            {   /* ettorebox beta 64: WAH SWEET SPOT in the spare byte after the CRC: 0xFF (EVEN) as every build wrote it; 65 % kept
+                 * through a power cycle, the 93 bytes and their CRC as before (a build before still reads the record); a value no
+                 * build writes: EVEN, the globals kept; a record whose CRC fails: EVEN with the defaults; EVEN written as 0xFF */
+                const uint8_t *r = nor + st_cur + ST_G6_OFF;
+                CHECK(r[6u + 93u] == 0xFFu && px_wahspot == 0u, "globals (beta 64): WAH SWEET SPOT EVEN, the spare byte 0xFF as before");
+                px_wahspot = 65u;
+                CHECK(st_commit() == 0, "globals (beta 64): a commit with WAH SWEET SPOT 65%");
+                r = nor + st_cur + ST_G6_OFF;
+                CHECK(r[6u + 93u] == 65u && r[4u + 93u] == (uint8_t)ota_crc16(r + 4, 93u, 0) && !memcmp(r, "OPG8", 4),
+                      "globals (beta 64): 65% in the spare byte, \"OPG8\" and the CRC over the 93 bytes as before");
+                px_wahspot = 0;
+                reboot();
+                CHECK(px_wahspot == 65u && !memcmp(&px_g6, &g, sizeof g), "globals (beta 64): WAH SWEET SPOT survives a power cycle");
+                nor[st_cur + ST_G6_OFF + 6u + 93u] = 66u;  /* (not a step of 5) */
+                reboot();
+                CHECK(px_wahspot == 0u && !memcmp(&px_g6, &g, sizeof g), "globals (beta 64): a spot no build writes: EVEN, the globals kept");
+                nor[st_cur + ST_G6_OFF + 6u + 93u] = 65u; nor[st_cur + ST_G6_OFF + 5u] ^= 0x01;
+                reboot();
+                CHECK(px_wahspot == 0u && !memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals (beta 64): a record whose CRC fails: EVEN too");
+                nor[st_cur + ST_G6_OFF + 5u] ^= 0x01;
+                reboot();
+                CHECK(px_wahspot == 65u && !memcmp(&px_g6, &g, sizeof g), "globals (beta 64): read again, 65%");
+                px_wahspot = 0;
+                CHECK(st_commit() == 0 && nor[st_cur + ST_G6_OFF + 6u + 93u] == 0xFFu, "globals (beta 64): EVEN written as 0xFF again");
+                reboot();
+                CHECK(px_wahspot == 0u && !memcmp(&px_g6, &g, sizeof g), "globals (beta 64): EVEN after a power cycle");
+            }
             px_g6.boost_sw = 7;                        /* (no such switch) */
             CHECK(st_commit() == 0, "globals: a commit with a value no build writes");
             reboot();
