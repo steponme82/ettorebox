@@ -336,9 +336,17 @@ static void px_scn_load(uint32_t slot);                /* (px_store.h: the slot'
  * FOOT L, FOOT R, A-D, 3 bytes each, then the expression pedal's 4), what each control does wherever the scene playing gives it
  * no job of its own (px_sw_at). At first FOOT L the boost and FOOT R the tempo's tap, A-D nothing, the pedal its own (AUTO).
  * boost_sw, the boost's switch up to beta 61, is read only to set the base once (px_store.h st_g6_load); flags' bits 1-6, never
- * released (beta 62's first builds), are cleared there too */
+ * released (beta 62's first builds), are cleared there too. Beta 63: flags' bits 1-7 (PX_G6_CHOCBT, the buttons of the double
+ * tap), clear in a copy before it: the Chocolate not linked by Bluetooth, no button pressed twice */
 typedef struct { uint8_t choc[4], exp_cc, exp_lo, exp_hi, boost_sw, flags, start[4], boost[52], lng[4], base[24]; } px_g6_t;
 #define PX_G6_KEEP 0x01u                               /* flags: the boost stays as it is from one preset to the next */
+#define PX_G6_CHOCBT 0x02u                             /* (ettorebox beta 63) the pedal links the Chocolate by Bluetooth (SETTINGS'
+                                                        * CHOC BLUETOOTH; off at first: it never looks for it, bt/bt_le_midi.c
+                                                        * le_cen_wanted; the phone, the editor and the music as before) */
+#define PX_G6_TWP 2u                                   /* (beta 63) flags' bits 2-4: the button pressed twice for the previous
+                                                        * preset (SETTINGS' DOUBLE TAP PREV: 0 none, 1-4 A-D), bits 5-7 the next's
+                                                        * (DOUBLE TAP NEXT); none at first (px_twice_press below) */
+#define PX_G6_TWN 5u
 #define PX_G6_BASE_INIT { 0x80u, 0u, 0u, 0x40u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 100u, 0u, 0u }
                                                         /* (FOOT L BOOST, FOOT R TAP: PX_J_BOOST << 4, PX_J_TAP << 4; the pedal
                                                          * AUTO, heel 0, toe 100; checked by px_g6_base_check below) */
@@ -860,6 +868,39 @@ static uint32_t px_sw_job(uint32_t sc, uint32_t i)    /* switch i's job in scene
 }
 static int sw_is_boost(uint32_t i) { return px_sw_job(px_sc.cur, i) == PX_J_BOOST; }   /* (beta 62: a job; up to 61 SETTINGS'
                                                         * BOOST SWITCH, px_g6.boost_sw) */
+/* ettorebox beta 63: the previous and the next preset from the Chocolate, a button pressed twice (SETTINGS' DOUBLE TAP PREV
+ * and DOUBLE TAP NEXT: which button, or none; px_g6.flags bits 2-4 and 5-7). Its A+B and C+D are its own E and F, kept for its
+ * banks: it sends nothing for them (on the pedal, LAST: did not change). The press of k (0..3: A..D) at ms, less than
+ * PX_TWICE_MS after the press of the same button that armed it, is a double tap: -1 the previous preset, 1 the next (neither
+ * press kept); else 0, a press of its own, which arms a double tap if k is one of the two buttons and its job (job, in the
+ * scene playing) wants one press only (px_twice_ok: not a tap of the tempo, a preset step, HOLD). px_midi_io.h: the first
+ * press's job done at once, taken back by the second */
+#define PX_TWICE_MS 500u
+typedef struct { uint32_t t; uint8_t k, n; } px_pair_t;
+static uint32_t px_twice_btn(uint32_t sh)              /* (sh PX_G6_TWP or PX_G6_TWN: 1-4 A-D, 0 none) */
+{
+    const uint32_t b = (uint32_t)(px_g6.flags >> sh) & 7u;
+    return b <= 4u ? b : 0u;
+}
+static void px_twice_set(uint32_t sh, uint32_t b)      /* (b 0-4; the other step's, if the same button, none) */
+{
+    const uint32_t o = sh == PX_G6_TWP ? PX_G6_TWN : PX_G6_TWP;
+    uint32_t f = px_g6.flags & ~(7u << sh);
+    if (b > 4u) b = 0;
+    if (b && ((f >> o) & 7u) == b) f &= ~(7u << o);
+    px_g6.flags = (uint8_t)(f | b << sh);
+}
+static int px_twice_ok(uint32_t job)                   /* (a job that wants each press of its own keeps it) */
+{
+    return job != PX_J_TAP && job != PX_J_NEXT && job != PX_J_PREV && job != PX_J_HOLD;
+}
+static int px_twice_press(px_pair_t *p, uint32_t k, uint32_t ms, uint32_t job)
+{
+    const int dir = px_twice_btn(PX_G6_TWP) == k + 1u ? -1 : px_twice_btn(PX_G6_TWN) == k + 1u ? 1 : 0;
+    if (dir && p->n && p->k == k && ms - p->t < PX_TWICE_MS) { p->n = 0; return dir; }
+    p->n = (uint8_t)(dir && px_twice_ok(job)); p->t = ms; p->k = (uint8_t)k;
+    return 0;
+}
 static uint32_t px_sw_exp_job(uint32_t sc) { return px_sw_exp_job_of(px_sw_exp_at(sc)); }   /* (in scene sc, its own or the base's) */
 static void px_sw_clear(uint32_t sc)                  /* scene sc's own switches: none (the base's), the pedal the base's */
 {

@@ -28,9 +28,16 @@
 #if PX_OWN_FX && !defined(PX_SW_HOLD)
 #define PX_SW_HOLD(i, d) ui_sw_hold(i, d)  /* ettorebox beta 59: HOLD, a switch down (d 1) or let go (0) (ui.h) */
 #endif
+#if PX_OWN_FX && !defined(PX_CHOC_KEEP)
+#define PX_CHOC_KEEP(i) ui_choc_keep(i)    /* ettorebox beta 63: what the Chocolate's button i is about to change, kept (ui.h) */
+#define PX_CHOC_BACK() ui_choc_back()      /* (and taken back: the same button again, a double tap) */
+#endif
 
 static px_midi_tx_t mid_tx;
 static px_midi_clock_t mid_clk;
+#if PX_OWN_FX
+static px_pair_t mid_pair;                      /* (ettorebox beta 63: a button twice, px_midi.h px_twice_press) */
+#endif
 
 static void midi_persist(void)                  /* the page's HOME: save the settings (the sound is not touched) */
 {
@@ -89,7 +96,9 @@ static void px_midi_ble_write(const uint8_t *p, uint32_t n) { px_midi_ble_write_
  * the boost if it is the boost's switch. Beta 59: a button whose job is HOLD acts at its press and again at its release. Beta 60:
  * at once, nothing timed here: the Chocolate tells a long press itself, with numbers of its own (px_g6.lng, CC 51-54 by default),
  * and a long press recalls scene 1-4 in every preset. A press is a value of 64 and up, the release one below it; with SETTINGS'
- * SWITCH on EACH (a button that alternates 127 and 0), every message is a press */
+ * SWITCH on EACH (a button that alternates 127 and 0), every message is a press. Beta 63: the button chosen in SETTINGS' DOUBLE
+ * TAP PREV pressed twice, the previous preset, DOUBLE TAP NEXT's the next (px_midi.h px_twice_press; the Chocolate keeps A+B and
+ * C+D for its banks and sends nothing for them): the first press acts at once, as always, and the second takes it back */
 #endif
 static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *touched)   /* (beta 55: out of line, PXM_SMALL) */
 {
@@ -131,7 +140,15 @@ static PXM_SMALL void px_midi_in(uint32_t pkt, uint32_t ms, int free_ui, int *to
             const uint32_t i = PX_SW_A + (uint32_t)bt;
             if (!down) { PX_SW_HOLD(i, 0); *touched = 1; return; }   /* (a release: a HOLD's block back, else nothing) */
             if (!free_ui) return;
-            if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) { PX_SW_HOLD(i, 1); *touched = 1; } }   /* (beta 59:
+            const uint32_t job = px_sw_job(px_sc.cur, i);
+            const int dir = px_twice_press(&mid_pair, (uint32_t)bt, ms, job);
+            if (dir) {                                 /* beta 63: a double tap: the first press's job taken back, the previous or
+                                                        * the next preset */
+                PX_CHOC_BACK(); PXM_STEP(dir); *touched = 1;
+                return;
+            }
+            PX_CHOC_KEEP(i);                           /* (beta 63: what it changes, for a double tap to take back) */
+            if (job == PX_J_HOLD) { if (!mid_cfg.each) { PX_SW_HOLD(i, 1); *touched = 1; } }   /* (beta 59:
                                                         * HOLD, until the release; a button that latches cannot hold) */
             else { PX_SW_DO(i, ms); *touched = 1; }
             return;

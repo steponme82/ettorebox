@@ -787,6 +787,44 @@ static int switches_view(const char *d)
     CHECK(cur_preset == 8u, "switches: C on PREV PRESET in SCENE 2: the previous preset");
     ui_preset_step(1); hold(0, 10);
     CHECK(cur_preset == 9u && px_sw_job(0, 0) == PX_J_ON && px_sw_job(0, PX_SW_A) == PX_J_PARAM, "switches: back on 9: its switches");
+    {   /* ettorebox beta 63: a Chocolate button pressed twice (px_midi_io.h): its job done at the first press, what it changes
+         * kept first (ui_choc_keep); the second press (or the other button of its pair, with it) takes it back (ui_choc_back)
+         * before the preset steps: a setting, a block, the boost, a preset step, a HOLD (its release then leaves the block alone) */
+        const uint32_t sc = px_sc.cur;
+        px_sr.flags |= (uint8_t)(0x10u << (sc & 3u));
+        const uint8_t dv = PRESET.p[PX_B_DRIVE][0];
+        ui_choc_keep(PX_SW_A); ui_sw_do(PX_SW_A, T);
+        const int set = PRESET.p[PX_B_DRIVE][0] != dv;
+        ui_choc_back();
+        CHECK(set && PRESET.p[PX_B_DRIVE][0] == dv && cur_preset == 9u, "twice: A's job (DRIVE's setting) taken back");
+        px_sr.sw[sc][B] = (uint8_t)(PX_J_ON << 4 | PX_B_DELAY);
+        const uint8_t on = PRESET.on[PX_B_DELAY];
+        ui_choc_keep(PX_SW_A + 1u); ui_sw_do(PX_SW_A + 1u, T);
+        const int flip = PRESET.on[PX_B_DELAY] != on;
+        ui_choc_back();
+        CHECK(flip && PRESET.on[PX_B_DELAY] == on, "twice: B's DELAY on and off taken back");
+        px_sr.sw[sc][B] = (uint8_t)(PX_J_BOOST << 4); px_sr.sw[sc][B + 1u] = px_sr.sw[sc][B + 2u] = 0u;
+        px_boost = 0;
+        ui_choc_keep(PX_SW_A + 1u); ui_sw_do(PX_SW_A + 1u, T);
+        const int bst = px_boost;
+        ui_choc_back();
+        CHECK(bst && !px_boost, "twice: B's BOOST taken back");
+        px_sr.sw[sc][B] = (uint8_t)(PX_J_HOLD << 4 | PX_B_DELAY);
+        const uint8_t on2 = PRESET.on[PX_B_DELAY];
+        ui_choc_keep(PX_SW_A + 1u); ui_sw_hold(PX_SW_A + 1u, 1);
+        const int down = PRESET.on[PX_B_DELAY] != on2;
+        ui_choc_back();
+        const uint8_t back = PRESET.on[PX_B_DELAY];
+        PRESET.on[PX_B_DELAY] = (uint8_t)!on2;           /* (the next preset's, say: the release must leave it) */
+        ui_sw_hold(PX_SW_A + 1u, 0);
+        CHECK(down && back == on2 && PRESET.on[PX_B_DELAY] == !on2, "twice: B's HOLD taken back; its release then nothing");
+        PRESET.on[PX_B_DELAY] = on2;
+        px_sr.sw[sc][B] = (uint8_t)(PX_J_NEXT << 4);
+        ui_choc_keep(PX_SW_A + 1u); ui_sw_do(PX_SW_A + 1u, T); hold(0, 10);
+        const uint32_t nx = cur_preset;
+        ui_choc_back(); hold(0, 10);
+        CHECK(nx == 10u && cur_preset == 9u, "twice: B's NEXT PRESET taken back, the preset as it was");
+    }
     px_boost = 0; px_g6 = PX_G6_DEF; sw_sel = 0;
     saved_ok[9] = 0; uis_sr_ok[9] = 0; memset(&px_sc_tab[9], 0, sizeof px_sc_tab[9]); st_gen++;
     px_live = 0; ui_home(); load_preset(9); hold(0, 10); full();
@@ -1710,12 +1748,52 @@ int main(int argc, char **argv)
         midi_knob(1);
         if (px_vol_at || uis_place != 0) { printf("midi: VOL PEDAL must turn back to AT INPUT\n"); return 1; }
         if (ft_width(&FT_SM, "BEFORE DLY") > 92u || ft_width(&FT_SM, "VOL PEDAL") > 140u) { printf("midi: VOL PEDAL's texts must fit\n"); return 1; }
+        /* ettorebox beta 63: CHOC BLUETOOTH, OFF at first (the pedal never looks for the Chocolate; the phone, the editor and the
+         * music as before), then DOUBLE TAP PREV and DOUBLE TAP NEXT, OFF at first: the button pressed twice for the previous
+         * preset and for the next, OFF or A-D, the knob skipping the other row's button: px_g6's flags, saved */
+        midi_push();
+        if (mi_row != MI_CHOCBT || (px_g6.flags & PX_G6_CHOCBT)) { printf("midi: CHOC BLUETOOTH must follow VOL PEDAL, OFF at first\n"); return 1; }
+        midi_draw(); shot(d, "midi_choc_bt_off");
+        midi_knob(1); midi_draw(); shot(d, "midi_choc_bt_on");
+        if (!(px_g6.flags & PX_G6_CHOCBT)) { printf("midi: CHOC BLUETOOTH must turn ON\n"); return 1; }
+        midi_knob(-1);
+        if (px_g6.flags & PX_G6_CHOCBT) { printf("midi: CHOC BLUETOOTH must turn back OFF\n"); return 1; }
+        midi_push();
+        if (mi_row != MI_TWP || px_twice_btn(PX_G6_TWP) || px_twice_btn(PX_G6_TWN)) { printf("midi: DOUBLE TAP PREV must follow, both OFF at first\n"); return 1; }
+        midi_draw(); shot(d, "midi_twice_prev_off");
+        midi_knob(1); midi_draw(); shot(d, "midi_twice_prev_a");
+        if (px_twice_btn(PX_G6_TWP) != 1u) { printf("midi: DOUBLE TAP PREV must step to A\n"); return 1; }
+        midi_knob(-1); midi_knob(-1);
+        if (px_twice_btn(PX_G6_TWP) != 4u) { printf("midi: DOUBLE TAP PREV must go round OFF -> D\n"); return 1; }
+        midi_push();
+        if (mi_row != MI_TWN || px_twice_btn(PX_G6_TWN)) { printf("midi: DOUBLE TAP NEXT must follow, OFF\n"); return 1; }
+        midi_knob(-1);
+        if (px_twice_btn(PX_G6_TWN) != 3u || px_twice_btn(PX_G6_TWP) != 4u) { printf("midi: DOUBLE TAP NEXT must skip D (the previous's): C\n"); return 1; }
+        midi_knob(1);
+        if (px_twice_btn(PX_G6_TWN) != 0u) { printf("midi: DOUBLE TAP NEXT must skip D again, up to OFF\n"); return 1; }
+        px_g6.base[3u * (PX_SW_A + 3u)] = (uint8_t)(PX_J_TAP << 4);   /* (D taps the tempo, as the user's) */
+        mi_row = MI_TWP; midi_draw(); shot(d, "midi_twice_prev_d_tap");
+        px_g6.base[3u * (PX_SW_A + 3u)] = 0;
+        mi_row = MI_TWN; midi_knob(1); midi_knob(1); midi_draw(); shot(d, "midi_twice_next_b");
+        if (px_twice_btn(PX_G6_TWN) != 2u || (px_g6.flags & 0xFCu) != (4u << PX_G6_TWP | 2u << PX_G6_TWN)) { printf("midi: DOUBLE TAP NEXT must be B, the flags D and B\n"); return 1; }
+        {
+            const char *const L[] = {"CHOC BLUETOOTH", "DOUBLE TAP PREV", "DOUBLE TAP NEXT"};
+            const char *const H[] = {"NOT LINKED: PHONE, MUSIC STAY", "THE PEDAL LINKS IT BY ITSELF", "OFF: EACH BUTTON ITS OWN JOB",
+                                     "A TWICE: THE PREVIOUS PRESET", "D TWICE: THE NEXT PRESET", "NOT WHILE D TAPS THE TEMPO",
+                                     "NOT WHILE D HOLDS A BLOCK", "NOT WHILE D STEPS PRESETS"};
+            for (uint32_t k = 0; k < 3u; k++)
+                if (ft_width(&FT_SM, L[k]) > 140u) { printf("midi: \"%s\" is %u px, the names 140\n", L[k], ft_width(&FT_SM, L[k])); return 1; }
+            for (uint32_t k = 0; k < 8u; k++)
+                if (ft_width(&FT_SM, H[k]) > 236u) { printf("midi: \"%s\" is %u px, the line 236\n", H[k], ft_width(&FT_SM, H[k])); return 1; }
+        }
+        px_g6.flags &= PX_G6_KEEP;                     /* (none again, as the tests after these expect) */
+        mi_row = MI_TWN;
         /* ettorebox beta 56: the controller: CHOC A-D (CC 1-4 at first), EXP CC, what the pedal sends at its heel and toe
          * (0, 127). A number by the knob (OFF, 0..125), or the last message's, holding FX; the heel and the toe never the same.
          * Beta 60: LONG A-D after CHOC D (the numbers the Chocolate sends for its long presses, CC 51-54 at first), by the knob
          * and holding FX as CHOC's; then EXP CC, OFF at first (no number until set) */
         midi_push();
-        if (mi_row != MI_CHOCA || px_g6.choc[0] != 1u) { printf("midi: CHOC A must follow VOL PEDAL, CC 1 at first\n"); return 1; }
+        if (mi_row != MI_CHOCA || px_g6.choc[0] != 1u) { printf("midi: CHOC A must follow DOUBLE TAP NEXT, CC 1 at first\n"); return 1; }
         midi_knob(-1); midi_knob(-1);
         if (px_g6.choc[0] != 0xFFu) { printf("midi: CHOC A must step down to OFF\n"); return 1; }
         midi_knob(-1);

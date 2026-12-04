@@ -683,7 +683,8 @@ int main(void)
                   px_g6.base[3] == (uint8_t)(PX_J_TAP << 4) && !px_g6.base[3u * PX_SW_A] && !px_g6.base[PX_SW_EXP] && px_g6.base[PX_SW_EXP + 3u] == 100u,
                   "globals: a copy without them (the builds before): A-D on CC 1-4, their long presses on CC 51-54, the pedal OFF; the "
                   "base FOOT L BOOST, FOOT R TAP, A-D none, the pedal AUTO");
-            px_g6_t g = { {20u, 21u, 22u, 23u}, 11u, 5u, 120u, 0u, PX_G6_KEEP, {0u, 13u, 0xFFu, 0xFFu}, {0}, {60u, 0xFFu, 0u, 125u},
+            px_g6_t g = { {20u, 21u, 22u, 23u}, 11u, 5u, 120u, 0u, (uint8_t)(PX_G6_KEEP | PX_G6_CHOCBT | 2u << PX_G6_TWP | 4u << PX_G6_TWN),
+                          {0u, 13u, 0xFFu, 0xFFu}, {0}, {60u, 0xFFu, 0u, 125u},
                           {(uint8_t)(PX_J_TAP << 4), 0u, 0u, (uint8_t)(PX_J_NOTHING << 4), 0u, 0u, (uint8_t)(PX_J_PARAM << 4 | PX_B_DRIVE), 30u, 20u,
                            (uint8_t)(PX_J_BOOST << 4), 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
                            (uint8_t)(PX_E_SET << 4 | PX_B_DELAY), (uint8_t)(2u | PX_E_DUAL), 30u, 70u, 0u, 0u} };
@@ -701,7 +702,8 @@ int main(void)
             }
             px_g6 = PX_G6_DEF;
             reboot();
-            CHECK(!memcmp(&px_g6, &g, sizeof g), "globals: they survive a power cycle (beta 62: the base switches with them)");
+            CHECK(!memcmp(&px_g6, &g, sizeof g), "globals: they survive a power cycle (beta 62: the base switches with them; beta 63: "
+                                                 "CHOC BLUETOOTH ON, DOUBLE TAP PREV B and NEXT D, the flags' bits 1-7)");
             nor[st_cur + ST_G6_OFF + 5u] ^= 0x01;
             reboot();
             CHECK(!memcmp(&px_g6, &PX_G6_DEF, sizeof px_g6), "globals: a record whose CRC fails: the defaults");
@@ -748,7 +750,7 @@ int main(void)
                 want.boost_sw = 0; want.flags = PX_G6_KEEP;
                 CHECK(!memcmp(&px_g6, &want, sizeof want),
                       "globals (beta 62): an \"OPG7\" record read: all of it; the base's defaults, CHOC C BOOST (its boost's switch); the "
-                      "flags' bits 1-6 cleared");
+                      "flags' bits 1-6 cleared (beta 63: the Chocolate not linked by Bluetooth, no double tap)");
                 o.boost_sw = 2u;                       /* (its boost on FOOT R) */
                 r = nor + st_cur + ST_G6_OFF;
                 memset(r, 0xFF, ST_G6_LEN);
@@ -775,9 +777,10 @@ int main(void)
                 c = ota_crc16(r + 4, 65u, 0); r[4u + 65u] = (uint8_t)c; r[5u + 65u] = (uint8_t)(c >> 8);
                 reboot();
                 want = o; want.exp_cc = 0xFFu; memcpy(want.lng, L0, 4); memcpy(want.base, PX_G6_DEF.base, sizeof want.base); want.boost_sw = 0;
+                want.flags = PX_G6_KEEP;                  /* (beta 63: bits 1 and 2 cleared, as every copy before OPG8) */
                 CHECK(!memcmp(&px_g6, &want, sizeof want),
                       "globals (beta 60): an \"OPG6\" record read: its A-D, travel, boost; the long presses on CC 51-54, its pedal on CC 117 "
-                      "OFF; beta 62: the base's defaults (its boost's switch FOOT L, as they have it)");
+                      "OFF; beta 62: the base's defaults (its boost's switch FOOT L, as they have it); beta 63: the flags' bits 1 and 2 clear");
                 r = nor + st_cur + ST_G6_OFF;
                 o.exp_cc = 11u;
                 memset(r, 0xFF, ST_G6_LEN);

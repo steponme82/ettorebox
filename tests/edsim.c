@@ -474,19 +474,27 @@ static void command(const char *l)
     else if (sscanf(l, "#cc %d %d", &v, &w) == 2 && v >= 0 && v < 128 && w >= 0 && w < 128) {
         /* test build 39: a Control Change from a controller (the footswitch linked over Bluetooth, or one on USB), as
          * px_midi_io.h's px_midi_in takes it: counted (MIDI_IN to a watching editor), then, ettorebox beta 60, only the
-         * Chocolate's A-D (a press: the scene's job at once, its own or the base's, beta 62; HOLD until the release), their
-         * long presses (scene 1-4) and the expression pedal (the scene's job; CC 117's own is not simulated). No number of the
-         * pedal's own any more */
+         * Chocolate's A-D (a press: the scene's job at once, its own or the base's, beta 62; HOLD until the release; beta 63: the
+         * button of SETTINGS' DOUBLE TAP PREV or NEXT pressed twice within 500 ms, the first press's job taken back and the
+         * previous or the next preset), their long presses (scene 1-4) and the expression pedal (the scene's job; CC 117's own is
+         * not simulated). No number of the pedal's own any more */
         uint32_t c = (uint32_t)v, x = (uint32_t)w, mv = master_vol;
         int mset = 0;
         const int bt = px_choc(c), lg = bt < 0 ? px_choc_long(c) : -1, down = x >= 64u || mid_cfg.each;
         mid_last[0] = PXM_CC; mid_last[1] = (uint8_t)v; mid_last[2] = (uint8_t)w;
         mid_in_n++;
         if (bt >= 0) {
+            static px_pair_t cc_pair;                    /* (beta 63: a double tap, px_midi.h px_twice_press) */
             const uint32_t i = PX_SW_A + (uint32_t)bt;
+            int dir = 0;
             if (!down) ui_sw_hold(i, 0);
-            else if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) ui_sw_hold(i, 1); }
-            else ui_sw_do(i, ms_now());
+            else if ((dir = px_twice_press(&cc_pair, (uint32_t)bt, ms_now(), px_sw_job(px_sc.cur, i))) != 0) {
+                ui_choc_back(); ui_preset_step(dir);
+            } else {
+                ui_choc_keep(i);
+                if (px_sw_job(px_sc.cur, i) == PX_J_HOLD) { if (!mid_cfg.each) ui_sw_hold(i, 1); }
+                else ui_sw_do(i, ms_now());
+            }
         }
         else if (lg >= 0) { if (down) ui_scene_recall((uint32_t)lg); }
         else if (c == px_g6.exp_cc && px_sw_exp_in(&c, &x, &PRESET) && c != PXM_CC_EXP) {

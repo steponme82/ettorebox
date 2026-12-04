@@ -2051,6 +2051,8 @@ static void save_confirm(void)
  * chain: INPUT, before each block after the first, OUTPUT */
 #if PX_OWN_FX
 enum { MI_CHAN, MI_SEND, MI_CLOCK, MI_EACH, MI_LIVE, MI_SCFEET, MI_VOLAT,   /* (beta 56: no SCENE+SWITCH, nothing is learned) */
+       MI_CHOCBT, MI_TWP, MI_TWN,                /* (ettorebox beta 63: the Chocolate by Bluetooth or not; the buttons whose
+                                                   * double tap steps the presets) */
        MI_CHOCA, MI_CHOCB, MI_CHOCC, MI_CHOCD, MI_LONGA, MI_LONGB, MI_LONGC, MI_LONGD,   /* (beta 56: the controller: the
                                                    * Chocolate's A-D; beta 60: their long presses' numbers, px_midi.h px_g6.lng) */
        MI_EXPCC, MI_EXPLO, MI_EXPHI,             /* (the expression pedal's number and travel, px_midi.h px_g6) */
@@ -2163,6 +2165,7 @@ static UI_SMALL void midi_draw(void)
 #if PX_OWN_FX   /* (beta 55: the clock sets the tempo, which the note values follow) */
     static const char *const NAME[MI_ROWS] = {"CHANNEL", "SEND", "CLOCK > TEMPO",
                                               "SWITCH", "PLAY VIEW", "SCENE FOOTSW", "VOL PEDAL",
+                                              "CHOC BLUETOOTH", "DOUBLE TAP PREV", "DOUBLE TAP NEXT",
                                               "CHOC A", "CHOC B", "CHOC C", "CHOC D", "LONG A", "LONG B", "LONG C", "LONG D",
                                               "EXP CC", "EXP HEEL", "EXP TOE",
                                               "BASE SWITCHES", "BOOST STAYS", "BOOST HERE", "INPUT", "GUITAR TONE",
@@ -2221,6 +2224,14 @@ static UI_SMALL void midi_draw(void)
     }
     v[MI_EXPLO][0] = v[MI_EXPHI][0] = 0;
     b_num(v[MI_EXPLO], px_g6.exp_lo); b_num(v[MI_EXPHI], px_g6.exp_hi);   /* (what it sends at the heel and at the toe) */
+    v[MI_CHOCBT][0] = 0;                               /* (ettorebox beta 63; DOUBLE TAP: OFF or the button, A-D) */
+    b_str(v[MI_CHOCBT], (px_g6.flags & PX_G6_CHOCBT) ? "ON" : "OFF");
+    for (uint32_t r = 0; r < 2u; r++) {
+        const uint32_t b = px_twice_btn(r ? PX_G6_TWN : PX_G6_TWP);
+        char *const t = v[r ? MI_TWN : MI_TWP];
+        t[0] = 0;
+        if (b) { t[0] = (char)('A' + b - 1u); t[1] = 0; } else b_str(t, "OFF");
+    }
     {   /* ettorebox beta 56: the boost, whether it stays from one preset to the next, this preset's amount. Beta 62: BASE
          * SWITCHES, a page PUSH opens (the boost's switch is a job there) */
         v[MI_BASE][0] = v[MI_BKEEP][0] = v[MI_BDB][0] = 0;
@@ -2303,6 +2314,20 @@ static UI_SMALL void midi_draw(void)
     uint16_t lc = UI_TXT;
     if (mi_row == MI_INPUT) ic_text(l, &lc, 1, 236u); /* (INPUT selected: the check, for the presets on SETTINGS) */
     else if (mi_row == MI_BASE) { lc = UI_ACC; b_str(l, "PUSH: SWITCHES FOR ALL PRESETS"); }   /* (beta 62) */
+    else if (mi_row == MI_CHOCBT) {                    /* (beta 63: what it means; the phone and the music stay either way) */
+        lc = UI_ACC; b_str(l, (px_g6.flags & PX_G6_CHOCBT) ? "THE PEDAL LINKS IT BY ITSELF" : "NOT LINKED: PHONE, MUSIC STAY");
+    }
+    else if (mi_row == MI_TWP || mi_row == MI_TWN) {   /* (beta 63: the button, or why its job here keeps each press) */
+        const uint32_t b = px_twice_btn(mi_row == MI_TWP ? PX_G6_TWP : PX_G6_TWN);
+        lc = UI_ACC;
+        if (!b) b_str(l, "OFF: EACH BUTTON ITS OWN JOB");
+        else {
+            const uint32_t j = px_sw_job(px_sc.cur, PX_SW_A + b - 1u);
+            const char k[2] = { (char)('A' + b - 1u), 0 };
+            if (px_twice_ok(j)) { b_str(l, k); b_str(l, mi_row == MI_TWP ? " TWICE: THE PREVIOUS PRESET" : " TWICE: THE NEXT PRESET"); }
+            else { b_str(l, "NOT WHILE "); b_str(l, k); b_str(l, j == PX_J_TAP ? " TAPS THE TEMPO" : j == PX_J_HOLD ? " HOLDS A BLOCK" : " STEPS PRESETS"); }
+        }
+    }
     else if (mi_row >= MI_CHOCA && mi_row <= MI_EXPHI) {   /* (beta 56: the controller's rows: what holding FX takes) */
         lc = UI_ACC;
         if (mid_last[0] != PXM_CC) b_str(l, "PRESS IT, THEN HOLD FX");
@@ -2393,6 +2418,14 @@ static void midi_knob(int dd)
                                                        * leaving; 49: of three) */
     else if (mi_row == MI_SCFEET) px_sc_feet ^= 1u;
     else if (mi_row == MI_VOLAT) { px_vol_at ^= 1u; PX_EXP_PLACE(px_vol_at); }   /* (test build 51: heard at once, saved on leaving) */
+    else if (mi_row == MI_CHOCBT) px_g6.flags ^= PX_G6_CHOCBT;   /* (ettorebox beta 63: at once, the Bluetooth host's next pass,
+                                                       * bt/bt_le_midi.c le_cen_poll; saved on leaving) */
+    else if (mi_row == MI_TWP || mi_row == MI_TWN) {   /* (beta 63: OFF, A-D, the other row's button skipped; saved on leaving) */
+        const uint32_t sh = mi_row == MI_TWP ? PX_G6_TWP : PX_G6_TWN, o = px_twice_btn(mi_row == MI_TWP ? PX_G6_TWN : PX_G6_TWP);
+        uint32_t b = px_twice_btn(sh);
+        do b = (b + (dd > 0 ? 1u : 4u)) % 5u; while (b && b == o);
+        px_twice_set(sh, b);
+    }
     else if (mi_row >= MI_CHOCA && mi_row <= MI_EXPCC) {   /* (beta 56: 0..125 or OFF; saved on leaving) */
         uint8_t *const c = mi_row == MI_EXPCC ? &px_g6.exp_cc : mi_row >= MI_LONGA ? &px_g6.lng[mi_row - MI_LONGA] :
                            &px_g6.choc[mi_row - MI_CHOCA];
@@ -3227,6 +3260,32 @@ static void ui_sw_hold(uint32_t i, int d)
         PRESET.on[ui_hold_b[i]] = (uint8_t)(ui_hold_was[i] - 1u);
         ui_hold_was[i] = 0;
     }
+}
+/* ettorebox beta 63: a Chocolate button pressed twice, the previous or the next preset (SETTINGS' DOUBLE TAP PREV and NEXT;
+ * px_midi_io.h, px_midi.h px_twice_press). Each button's job is done at its press, as always; what it is about to change is kept
+ * first (ui_choc_keep), and the second press takes it back (ui_choc_back) before the preset steps: the blocks, the scene, a
+ * model, a setting, the boost (a preset step and a HOLD too, though their buttons never double tap: their release then does
+ * nothing). The footswitches' way (ui_press) */
+static struct { uint16_t on; int8_t step; uint8_t i, sc, tb, tt, pb, pk, pv, bst; } ucp;
+static void ui_choc_keep(uint32_t i)
+{
+    const uint8_t *const s = px_sw_at(px_sc.cur, i);
+    const uint32_t j = px_sw_job(px_sc.cur, i), b = s[0] & 15u, k = j >= PX_J_PARAM ? j - PX_J_PARAM : 0u;
+    ucp.i = (uint8_t)i; ucp.on = (uint16_t)sc_now(); ucp.sc = (uint8_t)px_sc.cur;
+    ucp.step = (int8_t)(j == PX_J_NEXT ? 1 : j == PX_J_PREV ? -1 : 0);
+    ucp.tb = (uint8_t)(j == PX_J_AB ? b : 0xFFu); ucp.tt = j == PX_J_AB ? PRESET.type[b] : 0u;
+    ucp.pb = (uint8_t)(j >= PX_J_PARAM ? b : 0xFFu); ucp.pk = (uint8_t)k; ucp.pv = j >= PX_J_PARAM ? PRESET.p[b][k] : 0u;
+    ucp.bst = (uint8_t)(j == PX_J_BOOST);
+}
+static void ui_choc_back(void)
+{
+    if (ucp.i < PX_SW_N) ui_hold_was[ucp.i] = 0;       /* (a HOLD: its release, after the pair, leaves the next preset alone) */
+    if (ucp.step) { ui_preset_step(-ucp.step); return; }   /* (its preset step back: the preset as it was) */
+    if (ucp.sc != px_sc.cur) { ui_scene_recall(ucp.sc); sc_sel = px_sc.cur; }
+    for (int k = 0; k < PX_NBLK; k++) PRESET.on[k] = (uint8_t)(ucp.on >> k & 1u);
+    if (ucp.tb < PX_NBLK) PRESET.type[ucp.tb] = ucp.tt;
+    if (ucp.pb < PX_NBLK) PRESET.p[ucp.pb][ucp.pk & 7u] = ucp.pv;
+    if (ucp.bst) px_boost ^= 1u;
 }
 /* ettorebox beta 54: STOMP, the footswitches in SWITCHES' view; beta 56: each does its job in the scene playing (i: FOOT L 0, FOOT
  * R 1). Beta 62: its own or the base's; none does nothing (never the presets: those are PRESETS'). What it did is kept, for both

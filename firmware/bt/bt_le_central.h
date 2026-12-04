@@ -270,3 +270,43 @@ static uint32_t attc_rx(attc_t *c, const uint8_t *p, uint32_t n)
     }
     return ATTC_R_NONE;                                 /* (anything else: ignored, the request still awaited) */
 }
+
+/* ---- ettorebox beta 63: who linked the pedal. A central on the pedal's peripheral side is a phone, a computer, the editor, or
+ * a footswitch that links BLE MIDI devices by itself: the Chocolate Plus on H (the user's, 2026-12-03: its link up with DLY
+ * held, the pedal's own scanning off, "P12" in the LE line; switched off, the link ended, D08). SETTINGS' CHOC BLUETOOTH OFF
+ * (or DLY) must keep it away too, so the pedal asks every central its GAP name: Read By Type 0x2A00 over the central's whole
+ * table, one request as ATT allows. The answer: [0x09][pair length][handle][name], cut to the MTU (19 bytes of name at 23);
+ * an error (no such attribute) or no answer: not a footswitch, the link kept */
+static const char *const LE_WHO_NAMES[] = {   /* (upper case, compared without case) */
+    "FOOTCTRL", "CHOCOLATE",                  /* (LE_CEN_NAMES: the advertised names the central role matches) */
+    "FOOT CONTROLLER", "FOOTCONTROLLER",      /* ("Foot Controller Plus", the Chocolate Plus's name as the user reads it) */
+};
+#define LE_WHO_NAMES_N (sizeof LE_WHO_NAMES / sizeof LE_WHO_NAMES[0])
+#define LE_WHO_REQ_N 7u
+enum { LE_WHO_NONE, LE_WHO_ASK, LE_WHO_ASKED, LE_WHO_OTHER, LE_WHO_FOOT };   /* (a link's: to ask, asked, a phone or anything
+                                                                 * else, the footswitch) */
+static void le_who_req(uint8_t *q)                    /* Read By Type, handles 0x0001-0xFFFF, the 16-bit UUID 0x2A00 */
+{
+    q[0] = 0x08u; q[1] = 0x01u; q[2] = 0x00u; q[3] = 0xFFu; q[4] = 0xFFu; q[5] = 0x00u; q[6] = 0x2Au;
+}
+/* the answer p[0..n) to le_who_req: 1 an answer (the name, its first cap - 1 bytes, in name, zero-ended; empty for an error),
+ * 0 not one (another response) */
+static int le_who_ans(const uint8_t *p, uint32_t n, char *name, uint32_t cap)
+{
+    uint32_t k = 0;
+    if (n >= 2u && p[0] == 0x01u && p[1] == 0x08u) { if (cap) name[0] = 0; return 1; }   /* (an error to it: no name) */
+    if (n < 4u || p[0] != 0x09u) return 0;
+    if (p[1] >= 2u) {
+        const uint32_t len = (uint32_t)p[1] - 2u, avail = n - 4u < len ? n - 4u : len;
+        for (; cap && k < avail && k + 1u < cap; k++) { const uint8_t c = p[4u + k]; name[k] = (char)(c >= 0x20u && c < 0x7Fu ? c : '?'); }
+    }
+    if (cap) name[k] = 0;
+    return 1;
+}
+static int le_who_is_foot(const char *name)          /* a footswitch's name */
+{
+    const uint32_t n = (uint32_t)strlen(name);
+    uint32_t k;
+    for (k = 0; k < LE_WHO_NAMES_N; k++) if (le_cen_name_has((const uint8_t *)name, n, LE_WHO_NAMES[k])) return 1;
+    return 0;
+}

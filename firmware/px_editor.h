@@ -23,7 +23,12 @@
 #define ED_H1 0x4Fu
 #define ED_H2 0x50u
 #if PX_OWN_FX
-#define ED_PROTO 13u                            /* 13: ettorebox beta 62: the base switches (px_midi.h px_g6.base) after
+#define ED_PROTO 14u                            /* 14: ettorebox beta 63: GLOBALS ends with one byte more, after the base:
+                                                 * bit 0 the Chocolate linked by Bluetooth (SETTINGS' CHOC BLUETOOTH, px_midi.h
+                                                 * PX_G6_CHOCBT), bits 1-3 the button pressed twice for the previous preset
+                                                 * (DOUBLE TAP PREV: 0 none, 1-4 A-D), bits 4-6 the next's (DOUBLE TAP NEXT;
+                                                 * the same as the previous: none); a write without it keeps all three;
+                                                 * 13: ettorebox beta 62: the base switches (px_midi.h px_g6.base) after
                                                  * GLOBALS' long presses, read and written; a switch's job of 4 bits (BOOST,
                                                  * NOTHING, PARAM + k), its fourth bit in the table's byte 22 on the wire
                                                  * (ed_sw_byte), in SCENE and GLOBALS; GLOBALS' boost switch always 0 (a job
@@ -345,8 +350,9 @@ static int ed_g6_take(const uint8_t *a, px_g6_t *g)
     uint32_t i;
     for (i = 0; i < 4u; i++) g->choc[i] = a[i] == 127u ? 0xFFu : a[i];
     g->exp_cc = a[4] == 127u ? 0xFFu : a[4]; g->exp_lo = a[5]; g->exp_hi = a[6];
-    g->boost_sw = 0; g->flags = (uint8_t)(a[8] & PX_G6_KEEP);   /* (beta 62: an older editor's boost switch is not taken: the base
-                                                        * keeps the boost's job; BOOST STAYS alone) */
+    g->boost_sw = 0; g->flags = (uint8_t)((g->flags & ~PX_G6_KEEP) | (a[8] & PX_G6_KEEP));   /* (beta 62: an older editor's boost
+                                                        * switch is not taken: the base keeps the boost's job; BOOST STAYS alone.
+                                                        * Beta 63: the other flags as g has them, GLOBALS' last byte's) */
     for (i = 0; i < 4u; i++) g->start[i] = a[9u + i] == 127u ? 0xFFu : a[9u + i];
     for (i = 0; i < 52u; i++) g->boost[i] = a[13u + i];
     return px_g6_valid(g);
@@ -809,6 +815,11 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
             if (n >= ED_G6_LEN + 5u + PX_SR_SW) {      /* (protocol 13: the base switches after them) */
                 if (ed_sw_ok(a + ED_G6_LEN + 5u)) ed_sw_from(g.base, a + ED_G6_LEN + 5u); else rc = 1;
             }
+            if (n >= ED_G6_LEN + 6u + PX_SR_SW) {      /* (protocol 14: the Chocolate by Bluetooth, the double taps' buttons) */
+                const uint32_t f = a[ED_G6_LEN + 5u + PX_SR_SW], pv = (f >> 1) & 7u, nx = (f >> 4) & 7u;
+                g.flags = (uint8_t)((g.flags & PX_G6_KEEP) | ((f & 1u) ? PX_G6_CHOCBT : 0u) | (pv <= 4u ? pv : 0u) << PX_G6_TWP |
+                                    (nx <= 4u && nx != pv ? nx : 0u) << PX_G6_TWN);
+            }
             if (rc || !ed_g6_take(a, &g)) rc = 1;
             else {
                 px_g6 = g; px_boost = (uint8_t)(a[ED_G6_LEN] & 1u);
@@ -819,6 +830,8 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         ed_b((uint32_t)rc); ed_g6_put(&px_g6); ed_b(px_boost);
         for (uint32_t i = 0; i < 4u; i++) ed_b(px_g6.lng[i]);   /* (protocol 12) */
         for (uint32_t i = 0; i < PX_SR_SW; i++) ed_b(ed_sw_byte(px_g6.base, i));   /* (protocol 13) */
+        ed_b(((px_g6.flags & PX_G6_CHOCBT) ? 1u : 0u) | px_twice_btn(PX_G6_TWP) << 1 | px_twice_btn(PX_G6_TWN) << 4);   /* (protocol
+                                                        * 14) */
         break;
     case ED_PATH:                                      /* protocol 10 (ettorebox beta 56): the playing preset's parallel section,
                                                         * path B (px_midi.h px_path_*): nothing (read), or split, merge, path B's

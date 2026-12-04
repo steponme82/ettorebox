@@ -167,6 +167,28 @@ static uint16_t le_cen_intv;
 static uint32_t le_raw, le_raw_kick, le_scan_opens;   /* (the log: advertising reports at the callback, before any test; the
                                                         * report count at the last ask; scanner starts asked) */
 static uint8_t le_cen_off;                 /* openpocket.c: DLY held at power-on, no central role this boot */
+/* ettorebox beta 63: the central role is wanted only with SETTINGS' CHOC BLUETOOTH on (px_midi.h PX_G6_CHOCBT, off at first),
+ * and never with DLY held at power-on. The user's noise came with the Chocolate's link: off, the pedal neither scans for the
+ * footswitch nor keeps its link, and both LE links are the phones' (the editor, MIDI apps). The music (classic) is apart. The
+ * host's task follows a change at its next pass (le_cen_poll); the main loop wakes it (bt_le_watch) */
+#if PX_OWN_FX
+#define le_cen_wanted() (!le_cen_off && (px_g6.flags & PX_G6_CHOCBT) != 0u)
+#else
+#define le_cen_wanted() (!le_cen_off)
+#endif
+static uint16_t le_cen_cut;                /* (beta 63: the footswitch's link the setting asked to end, 0 none) */
+/* beta 63: who each central linked to the pedal is (bt_le_central.h le_who_*). The Chocolate Plus on H links BLE MIDI devices
+ * by itself, as a phone does: with the central role unwanted (CHOC BLUETOOTH OFF, or DLY) its link is ended as soon as its
+ * name shows it, its MIDI never read, and its address, kept until power-off, is ended at once when it comes back. The cen line
+ * shows the last central's address and name and the links ended so */
+#define LE_WHO_WAIT_MS 100u                        /* (the name asked that long after the link came) */
+#define LE_WHO_ANS_MS 3000u                        /* (no answer by then: not a footswitch, kept) */
+static uint8_t le_who[LE_LINKS], le_who_ad[LE_LINKS][7];   /* (each central's step, address type and address) */
+static uint32_t le_who_ms[LE_LINKS];
+static uint16_t le_who_cut[LE_LINKS];              /* (the link asked to end, once) */
+static uint8_t le_who_last[7], le_who_foot[7], le_who_foot_set;   /* (the last central's; the footswitch's, once known) */
+static char le_who_name[20];                       /* (the last name answered, 19 bytes as the MTU of 23 gives: matched, logged) */
+static uint32_t le_who_kicks;
 static uint8_t le_cen_st, le_cen_scan;     /* the step; scanning asked for */
 static uint8_t le_cen_hold;                /* pairing asked: the request waits for the link's encryption */
 static uint32_t le_cen_ms, le_cen_kick;    /* when the step (or the request out) began; scanning asked again, every 2 s */
@@ -247,6 +269,7 @@ static void le_adv_more(void);
 static void le_scan_on(uint32_t on);
 static void le_cen_rest(uint32_t now);
 static void le_cen_poll(uint32_t now);
+static void le_who_poll(uint32_t now);
 /* the host's task, after each of its messages (btstack_task.c calls this hook; the library's is weak). Up to test build 26 an
  * empty one in bt_glue.c. Also, while a link is free, advertising is asked again every 2 s: asked while it runs it does nothing
  * (ll_adv.c ll_adv_open: already open), and it starts it again if an enable after a link's end found no free entity yet */
@@ -285,6 +308,7 @@ void ble_profile_loop(void)
             le_ph_asks++;
         }
     }
+    le_who_poll(ble_ms());                                     /* (beta 63: who linked the pedal) */
     le_cen_poll(ble_ms());                                     /* (test build 28: the central role) */
 }
 /* link i came or went: nothing of the last one's on it is kept or sent (px_editor.h ed_bt_lost: its frame, its pushes) */
@@ -333,6 +357,36 @@ static int le_att_send(uint16_t con, const uint8_t *pdu, uint32_t n)
     if (l2cap_send_prepared_connectionless(con, 4, (uint16_t)n)) { l2cap_release_packet_buffer(); return -1; }
     return 0;
 }
+/* beta 63: every pass of the host's task, each central's step: its name asked (bt_le_central.h le_who_req; the answer comes to
+ * le_att_client), no answer in time taken as a phone's, and the footswitch's link ended, once, while the central role is
+ * unwanted (le_cen_wanted: CHOC BLUETOOTH OFF, or DLY) */
+static int le_who_busy(void)
+{
+    uint32_t i;
+    for (i = 0; i < LE_LINKS; i++)
+        if (le_lk.conn[i] && le_lk.role[i] == LE_ROLE_PERIPH && (le_who[i] == LE_WHO_ASK || le_who[i] == LE_WHO_ASKED ||
+            (le_who[i] == LE_WHO_FOOT && !le_cen_wanted() && le_who_cut[i] != le_lk.conn[i]))) return 1;
+    return 0;
+}
+static void le_who_poll(uint32_t now)
+{
+    uint32_t i;
+    for (i = 0; i < LE_LINKS; i++) {
+        const uint16_t con = le_lk.conn[i];
+        if (!con || le_lk.role[i] != LE_ROLE_PERIPH) continue;
+        if (le_who[i] == LE_WHO_ASK && now - le_who_ms[i] >= LE_WHO_WAIT_MS) {
+            uint8_t q[LE_WHO_REQ_N];
+            le_who_req(q);
+            if (!le_att_send(con, q, LE_WHO_REQ_N)) { le_who[i] = LE_WHO_ASKED; le_who_ms[i] = now; }
+        } else if (le_who[i] == LE_WHO_ASKED && now - le_who_ms[i] >= LE_WHO_ANS_MS) {
+            le_who[i] = LE_WHO_OTHER;                          /* (no answer: a phone's, or anything else's: kept) */
+        } else if (le_who[i] == LE_WHO_FOOT && !le_cen_wanted() && le_who_cut[i] != con) {
+            le_who_cut[i] = con;
+            le_who_kicks++;
+            ble_user_cmd_prepare(LE_CMD_DISCONNECT, 1, (int)con);
+        }
+    }
+}
 /* scanning again later (a scan turn over, a connection not made, the watchdog). Test build 31: advertising's turn first when
  * it was held (PAUSE), so that a phone always finds the pedal between the scanner's turns */
 static void le_cen_rest(uint32_t now)
@@ -346,6 +400,18 @@ static void le_adv_release(void)                               /* (test build 34
     le_adv_held = 0;
     le_adv_more();
 }
+/* ettorebox beta 63: the central role on or off while the pedal runs (le_cen_wanted), in the host's task. Off: no scanning, a
+ * connection under way cancelled, advertising free (the footswitch's link, if up, is cut in le_cen_poll); on: the footswitch
+ * looked for from the next pass, as at power-on (scanning while no phone is linked) */
+static void le_cen_set(int on)
+{
+    if (on) { le_lk.cen = 1; le_cen_st = LE_CEN_OFF; le_cen_cut = 0; return; }
+    if (le_cen_scan) le_scan_on(0);
+    if (le_cen_st == LE_CEN_INIT) ble_user_cmd_prepare(LE_CMD_CREATE_CONN_CANCEL, 0);
+    le_lk.cen = 0; le_cen_st = LE_CEN_OFF;
+    le_adv_held = 0;
+    le_adv_more();                                             /* (both links the phones' now) */
+}
 static void le_cen_drop(uint16_t con)                          /* the footswitch's link goes: it is found again from scanning */
 {
     le_cen_fails++;
@@ -358,7 +424,16 @@ static void le_cen_poll(uint32_t now)
 {
     const int i = le_cen_slot();
     const int alone = LE_SCAN_ALONE && !le_links_count(&le_lk, LE_ROLE_PERIPH);   /* (test build 31: no phone linked) */
-    if (!le_lk.cen || !le_adv_ok) return;                      /* (the role off, or the stack not up yet) */
+    if (!le_adv_ok) return;                                    /* (the stack not up yet) */
+    if ((int)le_lk.cen != le_cen_wanted()) le_cen_set(!le_lk.cen);   /* (beta 63: SETTINGS' CHOC BLUETOOTH changed) */
+    if (!le_lk.cen) {                                          /* (the role off: a footswitch's link still up is cut, once) */
+        if (i >= 0 && le_lk.conn[i] != le_cen_cut) {
+            le_cen_cut = le_lk.conn[i];
+            le_ac.st = ATTC_FAIL; le_ac.req_n = 0; le_ac.busy = 0; le_cen_hold = 0;
+            ble_user_cmd_prepare(LE_CMD_DISCONNECT, 1, (int)le_cen_cut);
+        }
+        return;
+    }
     if (le_cen_st == LE_CEN_OFF && le_links_want_scan(&le_lk)) {
         if (alone && le_lk.adv) { (void)ble_user_cmd_prepare(LE_CMD_ADV_ENABLE, 1, 0); le_lk.adv = 0; }   /* (closed first) */
         le_adv_held = (uint8_t)alone;
@@ -454,6 +529,12 @@ static void le_att_client(uint8_t type, uint16_t con, uint8_t *p, uint16_t n)
     uint32_t r;
     if (i < 0 || le_lk.role[i] != LE_ROLE_CENTRAL) {           /* (a phone's link: the server's, as with no client) */
         const le_att_handler_t srv = *(const le_att_handler_t *)(const void *)(att_global_info + 4);
+        if (i >= 0 && type == 8u && le_who[i] == LE_WHO_ASKED && le_who_ans(p, n, le_who_name, sizeof le_who_name)) {
+            le_who[i] = le_who_is_foot(le_who_name) ? LE_WHO_FOOT : LE_WHO_OTHER;   /* (beta 63: the answer to the pedal's
+                                                                 * own request, its name: not the server's) */
+            if (le_who[i] == LE_WHO_FOOT) { memcpy(le_who_foot, le_who_ad[i], 7); le_who_foot_set = 1; }
+            return;
+        }
         if (type == 8u && srv) { le_att_fwd++; srv(type, con, p, n); }
         return;
     }
@@ -499,6 +580,8 @@ static int le_att_write(uint16_t con, uint16_t handle, uint16_t mode, uint16_t o
     (void)mode; (void)offset; (void)sig;
     if (handle == LE_H_MIDI) {                                 /* (px_midi_io.h: the USB path's px_midi_in, test build 27 the
                                                                 * editor's SysEx too, kept for the link it came on) */
+        if (i >= 0 && le_who[i] == LE_WHO_FOOT && !le_cen_wanted()) return 0;   /* (beta 63: the footswitch's, unwanted:
+                                                                 * not read while its link ends) */
         le_writes++;
         px_midi_ble_write_link(i >= 0 ? (uint32_t)i : LE_LINKS, buf, size);
     } else if (handle == LE_H_MIDI_CCC && size >= 1u) {
@@ -544,8 +627,9 @@ static void le_on_event(uint8_t type, uint16_t chan, uint8_t *p, uint16_t size)
             le_drop_ms = ms_now();                              /* (test build 28: the log's D08@31500) */
             le_life_ms = le_drop_ms - le_link_t0[i];            /* (test build 31: how long it lasted) */
             le_link_reset((uint32_t)i);                         /* (test build 27: the editor's reply and frame on that link) */
+            le_who[i] = LE_WHO_NONE; le_who_cut[i] = 0;         /* (beta 63) */
             if (le_lk.role[i] == LE_ROLE_CENTRAL) {
-                le_cen_hold = 0; le_ac.busy = 0; le_ac.req_n = 0;
+                le_cen_hold = 0; le_ac.busy = 0; le_ac.req_n = 0; le_cen_cut = 0;
                 le_cen_end = p[5]; le_cen_life = le_life_ms;    /* (test build 34: the footswitch's own, in the cen line) */
                 if (p[5] == 0x3Eu) le_cen_3e++;
                 le_cen_rest(ble_ms());                          /* (scanning again later; advertising's turn first if held) */
@@ -585,6 +669,10 @@ static void le_on_event(uint8_t type, uint16_t chan, uint8_t *p, uint16_t size)
                                                                  * LE_PH_ASK_MS later in ble_profile_loop) */
                     le_ph_h = (uint16_t)h; le_ph_ms = ble_ms(); le_ph_ask = 1;
                     le_ph_intv0 = (uint16_t)(q[0] | q[1] << 8); le_ph_tmo0 = (uint16_t)(q[4] | q[5] << 8);
+                    le_who_ad[i][0] = p[7]; memcpy(le_who_ad[i] + 1, p + 8, 6); memcpy(le_who_last, le_who_ad[i], 7);
+                    le_who_name[0] = 0; le_who_cut[i] = 0; le_who_ms[i] = ble_ms();   /* (beta 63: who it is: its name asked;
+                                                                 * the footswitch known this boot, ended at once) */
+                    le_who[i] = le_who_foot_set && !memcmp(le_who_foot, le_who_ad[i], 7) ? LE_WHO_FOOT : LE_WHO_ASK;
                 }
                 le_adv_more();                                  /* (test build 27: the other link stays open to a central) */
             }
@@ -618,9 +706,10 @@ void ble_profile_init(void)
     att_server_register_packet_handler(le_on_event);
     hci_event_callback_set(le_on_event);
     le_l2cap_register_packet_handler(le_on_event);
-    if (!le_cen_off) att_dispatch_register_client(le_att_client);   /* (test build 28: the footswitch's responses and
-                                                                 * notifications; test build 31: only with the central role on, so
-                                                                 * that with it off (DLY) the routing is test build 27's) */
+    att_dispatch_register_client(le_att_client);               /* (test build 28: the footswitch's responses and notifications;
+                                                                 * test build 31: only with the central role on, so that with it
+                                                                 * off (DLY) the routing was test build 27's; beta 63: always,
+                                                                 * for the answer to "who are you" from every central) */
 }
 
 /* on the stack's INIT_OK (bt_a2dp.c), once: this pedal's LE address, then advertising */
@@ -633,14 +722,16 @@ static void bt_le_advertise(void)
     le_mac[5] = 0x06;                                           /* (the most significant octet: 0x02 is the classic address's) */
     le_controller_set_mac(le_mac);
     BT_CRUMB("le advertise");
-    le_lk.cen = !le_cen_off;                                    /* (test build 28: the central role, unless DLY was held) */
+    le_lk.cen = le_cen_wanted() ? 1u : 0u;                      /* (test build 28: the central role, unless DLY was held; beta
+                                                                 * 63: only with SETTINGS' CHOC BLUETOOTH on) */
     le_adv_more();
 }
 
 /* test build 28: an LE link up (bt_a2dp.c: the classic scans' kick then waits longer) */
 static uint32_t bt_le_up(void) { return le_links_up(&le_lk); }
-/* test build 34: the footswitch linked, or the central role off (bt_a2dp.c: the last phone's call-back waits for it) */
-static int bt_le_cen_settled(void) { return !le_lk.cen || le_cen_slot() >= 0; }
+/* test build 34: the footswitch linked, or the central role off (bt_a2dp.c: the last phone's call-back waits for it). Beta 63:
+ * off, too, while the setting turns it off (the host's next pass) */
+static int bt_le_cen_settled(void) { return !le_lk.cen || !le_cen_wanted() || le_cen_slot() >= 0; }
 /* test build 28: the LE side's watchdog, from the main loop (ble_test_poll: the host's task may have nothing to do then).
  * Something should be on air (advertising, scanning or a link) and neither LE interrupt has moved for LE_WD_MS (advertising
  * alone moves them every 500 ms): ble_profile_loop turns advertising and scanning off and on again. WD in the LE line */
@@ -672,7 +763,10 @@ static uint32_t le_cen_wake_ms;
 static void bt_le_watch(uint32_t now)
 {
     le_hw_sample();
-    if (le_lk.cen && le_adv_ok && !(le_cen_st == LE_CEN_LINK && le_ac.st == ATTC_READY) && now - le_cen_wake_ms >= LE_CEN_WAKE_MS) {
+    if (le_adv_ok && ((int)le_lk.cen != le_cen_wanted() || (le_lk.cen && !(le_cen_st == LE_CEN_LINK && le_ac.st == ATTC_READY)) ||
+                      le_who_busy()) &&
+        now - le_cen_wake_ms >= LE_CEN_WAKE_MS) {             /* (beta 63: and the setting changed, for the host to follow; a
+                                                                 * central's name to ask or await, the footswitch's link to end) */
         le_cen_wake_ms = now;
         stack_run_loop_resume();
     }
@@ -820,7 +914,8 @@ void bt_le_line(char *out)
  * connectable ones (CN), the best RSSI of a name-matched address (B), the last one's flags (1 MIDI UUID, 2 name, 4 connectable: 6
  * is enough) and RSSI (LF), the addresses connected to that had no BLE MIDI (SK); then the scanner's: reports posted to the host
  * (RH, test build 31, bt_a2dp.c), read (RAW), the scanner opened again (SO); the LE radio entities last (le_hw_text), the first
- * words cut off should a line pass 223 characters. With the role off, "CEN KEY" and the radio entities */
+ * words cut off should a line pass 223 characters. With the role off, "CEN KEY" (DLY at power-on) or "CEN SETOFF" (beta 63:
+ * SETTINGS' CHOC BLUETOOTH off) and the radio entities */
 #if defined(__clang__)   /* (ettorebox beta 55: a status line's text, compiled for size: the flash is full) */
 __attribute__((minsize))
 #endif
@@ -829,7 +924,16 @@ void bt_le_cen_line(char *out)
     static const char *const ST[5] = {"OFF", "SCAN", "INIT", "LINK", "PAUSE"};
     char t[300], *o = t;
     uint32_t i;
-    o = ble__put(o, "CEN "); o = ble__put(o, !le_lk.cen ? (le_cen_off ? "KEY" : "OFF") : ST[le_cen_st < 5u ? le_cen_st : 0u]);
+    o = ble__put(o, "CEN "); o = ble__put(o, !le_lk.cen ? (le_cen_off ? "KEY" : le_cen_wanted() ? "OFF" : "SETOFF") :
+                                         ST[le_cen_st < 5u ? le_cen_st : 0u]);   /* (beta 63: SETOFF, SETTINGS' CHOC BLUETOOTH) */
+    if (!le_lk.cen && le_lk.made) {                            /* (beta 63: the last central that linked the pedal, its address
+                                                                 * type / address and the name it answered; X: the footswitch's
+                                                                 * links ended: "WHO 0/B0C5F4C8246D "FootCtrl" X3") */
+        o = ble__put(o, " WHO "); o = bt__dec(o, le_who_last[0]); *o++ = '/';
+        for (i = 6; i--;) o = bt__hex(o, le_who_last[1u + i], 2);
+        o = ble__put(o, " \""); o = ble__put(o, le_who_name); *o++ = '"';
+        o = ble__put(o, " X"); o = bt__dec(o, le_who_kicks);
+    }
     if (le_lk.cen) {
         if (le_adv_held) o = ble__put(o, " AH");
         /* test build 34: the footswitch's links apart from a phone's: the last one's end (CD reason / life in ms), the 3E
