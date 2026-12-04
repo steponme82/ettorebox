@@ -474,6 +474,35 @@ await check("GLOBALS (protocol 13): the base switches after the long presses, a 
   }
   assert.equal(decodeSwitches([...new Array(22).fill(0x10), 0, 0]).sw[0].job, 1, "a pedal before 13: byte 22 is 0, a job of 3 bits");
 });
+await check("GLOBALS (protocol 14): the Chocolate by Bluetooth and the double taps' buttons in one byte after the base; sent to a pedal of 14 only", async () => {
+  const g65 = [1, 2, 3, 4, 127, 0, 127, 0, 0, 127, 127, 127, 127, ...new Array(52).fill(0)], base = [0, 0, 0, 4 << 4, ...new Array(19).fill(0), 1];
+  const sent = [], ed = new Editor({ inputs: new Map(), outputs: new Map() });
+  let ctl = 0;
+  ed.request = async (cmd, a) => { sent.push({ cmd, a }); return [0, ...g65, 0, 51, 52, 53, 54, ...base, ctl]; };
+  ed.info = { proto: 14 };
+  assert.ok(ed.hasChocLink && ed.hasBase);
+  let g = await ed.globals();
+  assert.equal(g.chocBt, false, "bit 0 clear: not linked by Bluetooth (the pedal's start)");
+  assert.equal(g.twicePrev, 0); assert.equal(g.twiceNext, 0, "bits 1-3 and 4-6 clear: no double tap (the pedal's start)");
+  await ed.setGlobals({ ...g, chocBt: true, twicePrev: 1, twiceNext: 3 });
+  assert.equal(sent.at(-1).a.length, 65 + 1 + 4 + 24 + 1);
+  assert.equal(sent.at(-1).a.at(-1), 1 | 1 << 1 | 3 << 4, "linked, A the previous, C the next: 51, after the base");
+  await ed.setGlobals({ ...g, twicePrev: 4, twiceNext: 4 });
+  assert.equal(sent.at(-1).a.at(-1), 4 << 1, "D for both: the next's none, as the pedal does");
+  await ed.setGlobals({ ...g, twicePrev: 9, twiceNext: -1 });
+  assert.equal(sent.at(-1).a.at(-1), 0, "past D or below none: none");
+  ctl = 1 | 2 << 1 | 4 << 4; g = await ed.globals();
+  assert.equal(g.chocBt, true); assert.equal(g.twicePrev, 2); assert.equal(g.twiceNext, 4, "B the previous, D the next");
+  ctl = 7 << 1 | 5 << 4; g = await ed.globals();
+  assert.equal(g.twicePrev, 0); assert.equal(g.twiceNext, 0, "a value past D read: none");
+  ed.info = { proto: 13 };
+  assert.ok(!ed.hasChocLink);
+  await ed.setGlobals({ ...g, chocBt: false });
+  assert.equal(sent.at(-1).a.length, 65 + 1 + 4 + 24, "a pedal of 13: no byte after the base (it keeps its own)");
+  ed.request = async () => [0, ...g65, 0, 51, 52, 53, 54, ...base];
+  g = await ed.globals();
+  assert.equal(g.chocBt, null); assert.equal(g.twicePrev, null); assert.equal(g.twiceNext, null, "a pedal of 13 sends none: null, the rows not shown");
+});
 await check("the catalogue kept under the pedal, its version and its fingerprint: the same not read again, another read again, older ones dropped", async () => {
   const ls = new Map(), had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   globalThis.localStorage = storage(ls);

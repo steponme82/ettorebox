@@ -1,7 +1,7 @@
 # ettorebox manual
 
 ettorebox is guitar firmware for the M-VAVE BlackBox, built on [OpenPocket](https://github.com/isod89/openpocket). This
-manual covers beta 62: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
+manual covers beta 63: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
 Bluetooth, USB, the web editor, and what is inside. Up to beta 51 the pedal showed OpenPocket's name (start-up screen,
 Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-input-the-gt-page)), with an input check that
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
@@ -19,7 +19,8 @@ PIT, and the web editor draws each model as the gear it stands for. Beta 60 lets
 beta 61 gives the pedal two Bluetooth names; beta 62 gives the seven controls (the two footswitches, the Chocolate's A to D,
 the expression pedal) a base for every preset, FOOT L the boost and FOOT R the tap, changed per scene on a page as Helix's,
 adds a switch that moves a setting between two values, and the footswitches step presets only where you ask for it
-([6.3](#63-each-scenes-switches)).
+([6.3](#63-each-scenes-switches)). Beta 63 links the Chocolate by Bluetooth only when you ask for it (its link brought noise),
+and a Chocolate button of your choice pressed twice steps the presets ([6](#6-controllers-the-chocolate-and-midi)).
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -127,7 +128,7 @@ Hold one while switching the pedal on, until the start-up screen has gone. It co
 | Key | That start |
 | --- | --- |
 | **CAB** | One core: the effects run on the main core only (the way out if a start on two cores ever fails) |
-| **DLY** | No footswitch search: the pedal does not look for the Chocolate |
+| **DLY** | No footswitch search: the pedal does not look for the Chocolate, even with SETTINGS' CHOC BLUETOOTH on, and ends the link of a Chocolate Plus that links it by itself (on H) |
 | **REV** | Bluetooth off: to compare the sound with and without the radio |
 
 ## 3. The screens
@@ -538,10 +539,29 @@ Press both footswitches and let go: they go to their next mode, and PLAY's view 
 
 ## 6. Controllers: the Chocolate and MIDI
 
+Three SETTINGS rows for the Chocolate, since beta 63:
+
+- **CHOC BLUETOOTH** (OFF at first): whether the pedal looks for the Chocolate over Bluetooth and links it
+  ([6.1](#61-the-m-vave-chocolate-over-bluetooth)). The Chocolate's link brought noise into the sound, so the pedal leaves it
+  alone unless you turn this ON. The phone's music, the editor and the MIDI apps over Bluetooth work either way, and the
+  Chocolate by cable too ([6.2](#62-the-chocolate-by-usb-cable)). Changed while the pedal runs, it acts within a second: OFF
+  ends a link that is up. OFF also keeps away a Chocolate Plus on H, which links Bluetooth MIDI devices by itself as a phone
+  does: the pedal asks every device that links it for its name, and ends the Chocolate's link at once.
+- **DOUBLE TAP PREV** and **DOUBLE TAP NEXT** (OFF at first): the button that steps to the previous preset when you press
+  it **twice** within half a second, and the one for the next, each OFF or A to D. Say A for the previous and B for the
+  next, and keep D for the tap tempo. One button cannot do both: the knob skips the other row's. In every mode, the first
+  press does its job at once, as always, and the second takes that job back before the preset changes, so nothing of it
+  stays. A chosen button whose job in the scene playing is TAP, NEXT or PREVIOUS PRESET, or HOLD keeps each press its own
+  (the line under the rows says so: `NOT WHILE D TAPS THE TEMPO`). The buttons not chosen do their job at every press,
+  however close together. A and B pressed together cannot step presets: on the Chocolate they are its E (C and D its
+  F), kept for its own banks, and it sends nothing for them. Nothing to set on the Chocolate: keep A to D on their
+  numbers.
+
 ### 6.1 The M-VAVE Chocolate over Bluetooth
 
-The regular Chocolate is a Bluetooth peripheral only, so the pedal is its central: switch both on, and within a few
-seconds the pedal finds it, links and listens to it, with no phone in between. Nothing to pair by hand.
+The regular Chocolate is a Bluetooth peripheral only, so the pedal is its central. With SETTINGS' **CHOC BLUETOOTH** on
+(beta 63; up to beta 62 always), switch both on, and within a few seconds the pedal finds it, links and listens to it, with
+no phone in between. Nothing to pair by hand. With it OFF, as at first, the pedal never looks for it.
 
 - The Chocolate must be in a MIDI mode, the kind in which a phone lists it as "FootCtrl Bluetooth". In CubeSuite's
   "Manufacturer" mode (`CU` on its display) it is a keyboard, not a MIDI device, and the pedal skips it.
@@ -550,7 +570,16 @@ seconds the pedal finds it, links and listens to it, with no phone in between. N
 - The first Chocolate the pedal links after power-on is the only one it takes until the next power-off (another player's
   Chocolate on stage is never taken).
 - A Chocolate connected to a phone's app does not advertise, so the pedal cannot find it: close the app.
-- Holding DLY at power-on skips the search for that start.
+- Holding DLY at power-on skips the search for that start, and keeps a Chocolate Plus on H away as CHOC BLUETOOTH OFF does.
+- **A Chocolate Plus on H links the pedal by itself**, as a phone would: it looks for Bluetooth MIDI devices and links the
+  first it finds (beta 63's first build showed it: its link up with DLY held). With CHOC BLUETOOTH on that link is welcome
+  and A to D work through it. OFF, the pedal asks the device that links it for its name: "FootCtrl", "Chocolate" or "Foot
+  Controller" is the Chocolate, and its link ends within a second; it may come back and be sent away again. The log's
+  `cen` line names the last device that linked the pedal and counts the Chocolate's links ended (`WHO 0/B0C5F4C8246D
+  "FootCtrl" X3`).
+- The Chocolate first, then the phone: while a phone's or a tablet's editor or MIDI app is linked over Bluetooth, the pedal
+  does not look for the Chocolate. So CHOC BLUETOOTH turned on from the editor over Bluetooth links the Chocolate once that
+  link ends.
 
 ### 6.2 The Chocolate by USB cable
 
@@ -558,7 +587,8 @@ seconds the pedal finds it, links and listens to it, with no phone in between. N
 from its HOST port to the pedal's USB-C, and the pedal stays on USB PORT **COMPUTER**, as at every power-on. The pedal reads
 its switches as a computer's MIDI, so A to D work as over Bluetooth. PLAY's battery reads `USB` while the
 Chocolate gives the cable its 5 V. Checked on a pedal with the Chocolate's own USB-C powered; on its battery alone, not
-yet. If a press acts twice (the Chocolate linked by Bluetooth as well), tell us.
+yet. On H the Chocolate Plus also links the pedal by Bluetooth by itself: with SETTINGS' CHOC BLUETOOTH OFF (beta 63's
+start) the pedal ends that link, so a press never acts twice and the radio stays quiet.
 
 **A footswitch that is only a USB device** (a Chocolate on U): SETTINGS' **USB PORT** on **FOOTSW** makes the pedal's USB-C port the USB MIDI host of a footswitch by cable. The pedal gives
 no 5 V on its port, so an OTG adapter with a charging input goes between them, with a charger or a power bank in it (it
@@ -706,7 +736,9 @@ time the editor stopped**, lists its last steps, which say where it stopped. Sen
 
 ### What runs at once
 
-One phone for music (A2DP), the Chocolate (the pedal as its central) and the editor (a second Bluetooth LE link), together.
+One phone for music (A2DP), the Chocolate (the pedal as its central, with SETTINGS' CHOC BLUETOOTH on) and the editor (a
+second Bluetooth LE link), together. With CHOC BLUETOOTH OFF, as at first (beta 63), both LE links are the phones' and
+tablets' (the editor, MIDI apps).
 
 ## 8. USB
 
@@ -789,7 +821,8 @@ its place on the board takes its colour; while it is off, it stands in the dark.
   remove. Since beta 56 the Bluetooth image has no cabinets, no IR slots and no factory captures: the page shows none.
 - **MIDI:** what is connected and what it sends, the pedal's map named for the current preset, the **Controller** (the
   numbers the Chocolate's A to D and the expression pedal send, its heel and toe, whether the boost stays from one preset
-  to the next, this preset's amount: SETTINGS' rows), the **Base switches** (beta 62: the seven controls' jobs in every
+  to the next, this preset's amount: SETTINGS' rows; beta 63: **Chocolate by Bluetooth** and **Double tap**, SETTINGS'
+  CHOC BLUETOOTH, DOUBLE TAP PREV and NEXT, written at once), the **Base switches** (beta 62: the seven controls' jobs in every
   preset, SETTINGS' BASE SWITCHES, chosen as a scene's and written at once), the controls learned by this page for a
   controller plugged into the computer (they work while the page is open), and these settings: SWITCH, INPUT, TAILS, BT
   POWER, OUTPUT, USB SEND, USB RETURN, GUITAR, GUITAR TONE, PICKUP, PLAY VIEW, the scene footswitches, **Volume pedal** and
@@ -819,6 +852,9 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 13 for this fir
 | PLAY VIEW | CHAIN, SWITCHES, SCENES | CHAIN | PLAY's view, and so the footswitches' mode (also: hold CAB, or both footswitches) |
 | SCENE FOOTSW | SCENES, PRESETS | SCENES | what the footswitches do in SCENES' view |
 | VOL PEDAL | AT INPUT, BEFORE DLY | AT INPUT | where the expression pedal's volume acts |
+| CHOC BLUETOOTH | OFF, ON | OFF | ON: the pedal looks for the Chocolate over Bluetooth and links it; OFF: never, and a Chocolate Plus on H that links the pedal by itself is sent away (the phone, the editor, the music as ever). Beta 63; before, always ON ([6](#6-controllers-the-chocolate-and-midi)) |
+| DOUBLE TAP PREV | OFF, A to D | OFF | the button that, pressed twice within half a second, steps to the previous preset (the first press's job taken back; not while its job is TAP, a preset step or HOLD). Beta 63 |
+| DOUBLE TAP NEXT | OFF, A to D | OFF | the same for the next preset; never the previous's button |
 | CHOC A to CHOC D | OFF, CC 0 to CC 125 | CC 1 to CC 4 | the Chocolate's buttons, a press: its job in the scene playing (the scene's own or the base's), at once. Hold FX on the row to take the number just heard |
 | LONG A to LONG D | OFF, CC 0 to CC 125 | CC 51 to CC 54 | the same buttons' long presses, as the Chocolate sends them: scenes 1 to 4 in every preset |
 | EXP CC | OFF, CC 0 to CC 125 | OFF | the expression pedal's number (its job: the scene's own or the base's); none until it is set |
@@ -850,7 +886,11 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 13 for this fir
 | The page does not find the pedal | A data cable (not a charge-only one); close M-EFCS, DAWs and other tabs that hold the MIDI port; Chrome or Edge |
 | The page refuses the pedal: V22 or later | As it should: ettorebox cannot be installed on it yet ([1](#before-you-install)) |
 | The phone does not list the pedal | Wait for `BT VISIBLE`; check REV was not held at power-on; switch the pedal off (USB out too), wait 10 s, on again |
-| The Chocolate does not link | Both on, the Chocolate in a MIDI mode and not connected to a phone's app; DLY not held at power-on; one Chocolate per power-on |
+| The Chocolate does not link | SETTINGS' CHOC BLUETOOTH on (OFF at first since beta 63); both on, the Chocolate in a MIDI mode and not connected to a phone's app; DLY not held at power-on; one Chocolate per power-on |
+| Noise or ticks with the Chocolate linked by Bluetooth | SETTINGS' CHOC BLUETOOTH OFF (beta 63's start), and the Chocolate by cable ([6.2](#62-the-chocolate-by-usb-cable)) |
+| The Chocolate still links with CHOC BLUETOOTH OFF | A Chocolate Plus on H links by itself: the pedal ends its link within a second. If it stays, `node tools/op.mjs log --count 1`: the `cen` line's `WHO` gives the name it answered |
+| A button pressed twice does not change preset | SETTINGS' DOUBLE TAP PREV or NEXT on that button; the two presses within half a second; its job not TAP, NEXT or PREVIOUS PRESET, or HOLD (the line under the row says so; SWITCHES' view shows the job). A and B pressed together cannot: the Chocolate keeps them for its banks and sends nothing |
+| A button pressed twice quickly changes the preset | It is the one chosen in DOUBLE TAP PREV or NEXT: leave more than half a second between the presses, or set that row to OFF |
 | A controller does nothing | SETTINGS: `LAST:` shows what arrived; check CHANNEL and the CHOC and EXP rows; a switch's job is the scene's or the base's: SWITCHES' view shows it (the knob on its tile, the footer) |
 | The footswitches do not change preset | As they should in STOMP and SCENES (beta 62): both footswitches, let go, until the footer says `FOOTSW: PRESETS`; or give a switch NEXT or PREV |
 | Crackles, or `DSP` red | A lighter preset (heavy: drives, high-gain amps, organs, the big reverbs); the diagnostics' costliest blocks |

@@ -523,6 +523,10 @@ export class Editor {
   // in every preset, where a scene has none of its own; a switch's job of 4 bits (BOOST, NOTHING, a setting between two values);
   // the boost a job (GLOBALS' boost switch always 0)
   get hasBase() { return !!(this.info && this.info.proto >= 13); }
+  // protocol 14 (ettorebox beta 63): GLOBALS' last byte: the Chocolate linked by Bluetooth (SETTINGS' CHOC BLUETOOTH, off at
+  // first) and the buttons pressed twice for the previous and the next preset (DOUBLE TAP PREV and NEXT: 0 none, 1-4 A-D; none
+  // at first)
+  get hasChocLink() { return !!(this.info && this.info.proto >= 14); }
   // protocol 11 (ettorebox beta 59): a scene's name of up to 8 characters (3 before)
   get sceneNameMax() { return this.info && this.info.proto >= 11 ? 8 : 3; }
   _sc(r) {
@@ -582,16 +586,26 @@ export class Editor {
     const long = q.i + 4 <= q.a.length ? [q.b(), q.b(), q.b(), q.b()].map(off) : null;
     // (protocol 13: the base switches, a scene's table's shape (decodeSwitches); null where a pedal before it has none)
     const base = long && q.i + SCENE_SW <= q.a.length ? decodeSwitches(q.bytes(SCENE_SW)) : null;
-    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn, long, base };
+    // (protocol 14: the Chocolate by Bluetooth, bit 0; the double taps' buttons, bits 1-3 and 4-6; null where a pedal before it
+    // has none)
+    const ctl = base && q.i < q.a.length ? q.b() : null, btn = (x) => (x <= 4 ? x : 0);
+    const chocBt = ctl === null ? null : !!(ctl & 1);
+    const twicePrev = ctl === null ? null : btn((ctl >> 1) & 7), twiceNext = ctl === null ? null : btn((ctl >> 4) & 7);
+    return { rc, choc, expCc, expHeel, expToe, boostSw, boostStays: !!(flags & 1), start, boostDb: boost.map((b) => (b ? b - 1 : 6)), boostRaw: boost, boostOn, long, base, chocBt, twicePrev, twiceNext };
   }
   async globals() { return this._globals(await this.request(C.GLOBALS)); }
   async boost(on) { return this._globals(await this.request(C.GLOBALS, [on ? 1 : 0])); }   // (the boost alone, nothing written)
-  // (the long presses to a pedal of protocol 12 and up, the base switches after them to one of 13 and up: left out, the pedal keeps
-  // its own; a pedal of 13 takes no boost switch, the boost a job of the base switches)
+  // (the long presses to a pedal of protocol 12 and up, the base switches after them to one of 13 and up, the Chocolate's byte
+  // after those to one of 14 and up: left out, the pedal keeps its own; a pedal of 13 takes no boost switch, the boost a job of
+  // the base switches)
   async setGlobals(g) {
     const v = (x) => (x === null || x === undefined ? 127 : x & 127);
     const raw = g.boostRaw ? [...g.boostRaw] : g.boostDb.map((d) => (d === 6 ? 0 : 1 + d));
-    const tail = this.hasLong && g.long ? [...g.long.map(v), ...(this.hasBase && g.base ? encodeSwitches(g.base) : [])] : [];
+    const base = this.hasBase && g.base ? encodeSwitches(g.base) : [];
+    const btn = (x) => (Number.isInteger(x) && x >= 0 && x <= 4 ? x : 0), tp = btn(g.twicePrev), tn = btn(g.twiceNext) === tp ? 0 : btn(g.twiceNext);
+    const ctl = base.length && this.hasChocLink && typeof g.chocBt === "boolean" && typeof g.twicePrev === "number" && typeof g.twiceNext === "number"
+      ? [(g.chocBt ? 1 : 0) | tp << 1 | tn << 4] : [];   // (the same button for both: the next's none, as the pedal does)
+    const tail = this.hasLong && g.long ? [...g.long.map(v), ...base, ...ctl] : [];
     return this._globals(await this.request(C.GLOBALS, [...g.choc.map(v), v(g.expCc), g.expHeel & 127, g.expToe & 127, this.hasBase ? 0 : (g.boostSw | 0) & 127,
       g.boostStays ? 1 : 0, ...g.start.map(v), ...raw.map((b) => b & 127), g.boostOn ? 1 : 0, ...tail], 4000));
   }

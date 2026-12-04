@@ -739,6 +739,18 @@ function controllerRows10(row) {
     Array.from({ length: 13 }, (_, i) => h("option", { value: String(i), text: `+${i} dB` })));
   db.value = String(g6.boostDb[slot]);
   const twelve = !!(app.ed && app.ed.hasLong && g6.long);   // (protocol 12, ettorebox beta 60: the long presses' own numbers)
+  // (protocol 14, ettorebox beta 63: whether the pedal links the Chocolate by Bluetooth; the buttons whose double tap steps the
+  // presets, none at first; one button for both: the other's none, as on the pedal)
+  const btTick = h("input", { type: "checkbox", id: "g6chocbt", checked: !!g6.chocBt, onchange: () => saveGlobals({ chocBt: btTick.checked }) });
+  const twSel = (id, label, key, other) => {
+    const e = h("select", { id, "aria-label": label, onchange: () => {
+      const b = +e.value, p = { [key]: b };
+      if (b && g6[other] === b) p[other] = 0;
+      saveGlobals(p);
+    } }, ["Off", ...LET].map((t, i) => h("option", { value: String(i), text: t })));
+    e.value = String(g6[key]);
+    return e;
+  };
   return [
     row("Chocolate A to D", LET.map((l, i) => h("label", { class: "set-lab" }, h("span", { text: l }),
       ccSelect(`g6choc${l}`, `The Chocolate's ${l} sends`, g6.choc[i], (v) => { const c = [...g6.choc]; c[i] = v; saveGlobals({ choc: c }); }))),
@@ -747,6 +759,12 @@ function controllerRows10(row) {
     twelve && row("Long presses", LET.map((l, i) => h("label", { class: "set-lab" }, h("span", { text: l }),
       ccSelect(`g6long${l}`, `The Chocolate's ${l} sends for a long press`, g6.long[i], (v) => { const c = [...g6.long]; c[i] = v; saveGlobals({ long: c }); }))),
       "Scenes 1 to 4, in every preset. The Chocolate tells a long press itself: set it to send these numbers for one."),
+    typeof g6.chocBt === "boolean" && row("Chocolate by Bluetooth", [h("label", { class: "tick" }, btTick, " The pedal links it by itself")],
+      "Off at first: the pedal never looks for the Chocolate and sends it away when it links by itself (on H), so the noise of its link goes. The phone, this editor and the music by Bluetooth stay as they are; by cable the Chocolate works either way. On: it is looked for while no phone or tablet is linked by Bluetooth. On the pedal: SETTINGS, CHOC BLUETOOTH."),
+    typeof g6.twicePrev === "number" && row("Double tap", [
+      h("label", { class: "set-lab" }, h("span", { text: "previous" }), twSel("g6twprev", "The button pressed twice for the previous preset", "twicePrev", "twiceNext")),
+      h("label", { class: "set-lab" }, h("span", { text: "next" }), twSel("g6twnext", "The button pressed twice for the next preset", "twiceNext", "twicePrev"))],
+      "The button chosen here, pressed twice within half a second, steps to the previous or the next preset; its first press's job is taken back. Off at first. Not while that button taps the tempo, steps the presets or holds a block. The Chocolate keeps A and B together (and C and D) for its own banks and sends nothing for them. On the pedal: SETTINGS, DOUBLE TAP PREV and NEXT."),
     row("Expression pedal", [ccSelect("g6expcc", "The expression pedal sends", g6.expCc, (v) => saveGlobals({ expCc: v })),
       h("label", { class: "set-lab" }, h("span", { text: "heel" }), num("g6expheel", "What the pedal sends at its heel", g6.expHeel, (v) => saveGlobals({ expHeel: v }))),
       h("label", { class: "set-lab" }, h("span", { text: "toe" }), num("g6exptoe", "What the pedal sends at its toe", g6.expToe, (v) => saveGlobals({ expToe: v })))],

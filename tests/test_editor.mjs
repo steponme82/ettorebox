@@ -27,7 +27,8 @@ const FX = !!process.env.EDSIM_FX;           // the Bluetooth audio image's (tes
 const NOFIT = !!process.env.EDSIM_NOFIT;     // ettorebox beta 57's (-DPX_AMP_FIT=0): no fitted amp, INFO "FX12"; beta 58 "FX13"; 59 "FX14";
                                              // 60 "FX15"
 const FXV = NOFIT ? "v39 FX15" : "v39 FX11";
-const FXP = 13;                              // the Bluetooth image's editor protocol (ettorebox beta 62: GLOBALS' base switches, a job's
+const FXP = 14;                              // the Bluetooth image's editor protocol (ettorebox beta 63: GLOBALS' last byte, the Chocolate
+                                             // by Bluetooth and a button twice; 13, beta 62: GLOBALS' base switches, a job's
                                              // fourth bit; 12, beta 60: GLOBALS' long presses, INFO's catalogue fingerprint; the pedal
                                              // reads only A-D, their long presses and the pedal)
 const SIM = process.env.EDSIM || join(ROOT, "build", BLE ? "edsim_bt" : "edsim");
@@ -621,6 +622,23 @@ if (FX) {
       g = await ed.setGlobals({ ...b13, base: baseA(8) });
       ok(g.rc === 0 && jobs(g.base) === "8,4,8,0,0,0|0", "GLOBALS (protocol 13): the base as before (A BOOST)");
     }
+    {   // protocol 14 (ettorebox beta 63): GLOBALS' last byte, the Chocolate by Bluetooth (off at first) and the double taps'
+        // buttons (none at first); an editor of 13 sends no byte, all three stay
+      const p14 = ed.info;
+      ok(g.chocBt === false && g.twicePrev === 0 && g.twiceNext === 0, "GLOBALS (protocol 14): the Chocolate not linked by Bluetooth, no double tap, at first");
+      const c1 = await ed.setGlobals({ ...g, chocBt: true, twicePrev: 2, twiceNext: 4 });
+      ed.info = { ...p14, proto: 13 };
+      const c13 = await ed.setGlobals({ ...c1, chocBt: false, twicePrev: 0, twiceNext: 0 });
+      ed.info = p14;
+      ok(c1.rc === 0 && c1.chocBt === true && c1.twicePrev === 2 && c1.twiceNext === 4 && c13.rc === 0 && c13.chocBt === true &&
+         c13.twicePrev === 2 && c13.twiceNext === 4,
+         "GLOBALS (protocol 14): linked by Bluetooth, B the previous, D the next: written, read back; an editor of 13 sends no byte, all stay");
+      const same = await ed.setGlobals({ ...c13, twicePrev: 3, twiceNext: 3 });
+      ok(same.rc === 0 && same.twicePrev === 3 && same.twiceNext === 0, "GLOBALS (protocol 14): C for both: the next's none");
+      g = await ed.setGlobals({ ...same, chocBt: false, twicePrev: 0, twiceNext: 0 });
+      ok(g.rc === 0 && g.chocBt === false && g.twicePrev === 0 && g.twiceNext === 0 && g.boostStays === c13.boostStays,
+         "GLOBALS (protocol 14): back as at first, BOOST STAYS untouched");
+    }
     g = await ed.setGlobals({ ...g, choc: [1, 2, 3, 4], boostOn: false });
     g = await ed.boost(true);
     ok(g.rc === 0 && g.boostOn && g.choc.join() === "1,2,3,4" && (await ed.state()).boost.on, "GLOBALS, one byte: the boost on alone (the LIVE page's BOOST)");
@@ -913,7 +931,7 @@ if (FX) {
     sc = await ed.sceneSwitches(sc0, t);
     const gb = await ed.globals(), base = { sw: gb.base.sw.map((x, i) => (i === 2 || i === 5 ? { job: 8, block: 0, a: 0, b: 0 } : { ...x })), exp: { ...gb.base.exp } };
     g = await ed.setGlobals({ ...gb, base });
-    await cc(3, 127, 150); await cc(3, 0, 60);
+    await cc(3, 127, 150); await cc(3, 0, 400);         // (beta 63: the next press half a second later, no pair pressed twice)
     const p1 = (await now()).p[dly][2];
     await cc(3, 127, 150); await cc(3, 0, 60);
     const p2 = (await now()).p[dly][2];
@@ -931,12 +949,38 @@ if (FX) {
   ok(g.rc === 0 && o1.boost && o1.on[dly] === b2.on[dly] && o2.boost, "#cc: A on BASE, the base's BOOST: the boost on at its press, the DELAY not switched; its release nothing");
   let m = await ed.pedalMap();
   m = await ed.setPedalMap(true, m.entries, m.inputDb, m.tails, m.btPower, m.outMode, m.usb, m.more, m.eq);
+  await sleep(500);                                    // (beta 63: half a second after A's press, so this one is no second press)
   await cc(1, 0, 150);
   ok(m.rc === 0 && m.each && !(await now()).boost, "#cc: SWITCH LATCH: A's 0 is a press too (the boost off)");
   for (let i = 0; i < 40 && !(got.length && got.at(-1).count === (sent & 127)); i++) await sleep(20);
   ok(got.length > 0 && got.every((x) => x.type === "cc") && got.at(-1).count === (sent & 127) && got.at(-1).n1 === 1 && got.at(-1).n2 === 0,
      `MIDI_IN: all ${sent} Control Changes counted, read or not, the last pushed with the count (${got.length} pushes)`);
   ed.onMidiIn = null;
+  {   // ettorebox beta 63: a double tap (DOUBLE TAP PREV and NEXT, GLOBALS' last byte, protocol 14; none at first): the button
+      // chosen pressed twice within 500 ms, the first press's job taken back, the previous or the next preset (the Chocolate
+      // keeps A+B and C+D for its banks and sends nothing for them); a button not chosen, each press its own job. Here A is on
+      // the base's BOOST, D on NOTHING (both take a double tap), and SWITCH on LATCH: presses only. (The boost after a step is
+      // the new preset's: its take-back is uisim's)
+    const p0 = (await now()).slot;
+    s.cc(4, 127); s.cc(4, 127); sent += 2; await sleep(600);
+    const none = (await now()).slot;
+    let gp = await ed.setGlobals({ ...(await ed.globals()), twicePrev: 1, twiceNext: 4 });
+    s.cc(1, 127); s.cc(1, 127); sent += 2; await sleep(300);
+    const pa = (await now()).slot;
+    s.cc(4, 127); s.cc(4, 127); sent += 2; await sleep(600);
+    const pd = (await now()).slot;
+    ok(none === p0 && gp.rc === 0 && gp.twicePrev === 1 && gp.twiceNext === 4 && pa !== p0 && pd === p0,
+       `#cc: none at first, D twice no step; A for the previous, D for the next: A twice the previous preset (${p0} -> ${pa}), D twice the next (${pd})`);
+    gp = await ed.setGlobals({ ...(await ed.globals()), twicePrev: 0, twiceNext: 2 });   // (read again: GLOBALS carries the boost too)
+    const s1 = await now();
+    s.cc(4, 127); s.cc(4, 127); s.cc(1, 127); sent += 3; await sleep(600);
+    const so = await now();
+    s.cc(1, 127); sent += 1; await sleep(600);           // (A's BOOST back as it was)
+    const sb = await now();
+    gp = await ed.setGlobals({ ...(await ed.globals()), twiceNext: 0 });
+    ok(so.slot === s1.slot && so.boost !== s1.boost && sb.boost === s1.boost && gp.rc === 0 && gp.twicePrev === 0 && gp.twiceNext === 0,
+       "#cc: B alone for the next: D twice and A once, no preset step (each its own job: A's BOOST switched); then none again");
+  }
   await bleCheck(s);
   await s.end();
 }
