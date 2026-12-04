@@ -11,6 +11,7 @@ import { decode, ccParam, ccOn, ccToggle, ccType, ccTarget, resolve, action, lea
   PL_DUAL, plKind, dualOk, dualDefault, MAP_HOLD, isHold, holdDst, switchJobs, pressMode } from "./pxmidi.js";
 import { note as diaryNote, traced } from "./eddiary.js";
 import { scenesNow, switchWords, expWords, openSwitch, BASE, SW_LABEL } from "./edscenes.js";   // (protocol 13: the base switches)
+import { WAH_SPOTS } from "./pxedit.js";   // (protocol 15: the WAH SWEET SPOT's values)
 
 const KEY = "openpocket-midi-v1";
 let cfg = { mappings: [], pc: true };
@@ -751,6 +752,11 @@ function controllerRows10(row) {
     e.value = String(g6[key]);
     return e;
   };
+  // (protocol 15, ettorebox beta 64: where along the travel the WAH played by the expression pedal changes fastest; Even at
+  // first, the sweep the same all along)
+  const wahSel = h("select", { id: "g6wahspot", "aria-label": "Where the wah changes fastest along the pedal", onchange: () => saveGlobals({ wahSpot: +wahSel.value }) },
+    WAH_SPOTS.map((v) => h("option", { value: String(v), text: v ? `${v} %${v === 65 ? " (Cry Baby)" : ""}` : "Even" })));
+  if (typeof g6.wahSpot === "number") wahSel.value = String(g6.wahSpot);
   return [
     row("Chocolate A to D", LET.map((l, i) => h("label", { class: "set-lab" }, h("span", { text: l }),
       ccSelect(`g6choc${l}`, `The Chocolate's ${l} sends`, g6.choc[i], (v) => { const c = [...g6.choc]; c[i] = v; saveGlobals({ choc: c }); }))),
@@ -769,6 +775,8 @@ function controllerRows10(row) {
       h("label", { class: "set-lab" }, h("span", { text: "heel" }), num("g6expheel", "What the pedal sends at its heel", g6.expHeel, (v) => saveGlobals({ expHeel: v }))),
       h("label", { class: "set-lab" }, h("span", { text: "toe" }), num("g6exptoe", "What the pedal sends at its toe", g6.expToe, (v) => saveGlobals({ expToe: v })))],
       twelve && g6.expCc === null ? "Off: the pedal reads none until its number is set. What it does is each scene's own." : "What it does is each scene's own."),
+    typeof g6.wahSpot === "number" && row("Wah sweet spot", [h("label", { class: "set-lab" }, h("span", { text: "fastest at" }), wahSel)],
+      "Where along the pedal the wah moves most, for the wah played by the expression pedal. Even: the same all along. 65 %: most of the sweep toward the toe, slow at both ends, as a Cry Baby feels. Lower: the vowel moves early, near the heel. On the pedal: SETTINGS, WAH SWEET SPOT."),
     row("Boost", [!app.ed.hasBase && bsw, h("label", { class: "tick" }, keep, " Stays across presets"),
       h("label", { class: "set-lab" }, h("span", { text: "this preset" }), db)],
       app.ed.hasBase ? "The chain's last fader pushed up; the pedal's screen turns dark red while it is on. A switch on Boost turns it on and off (at first the base's FOOT L)."

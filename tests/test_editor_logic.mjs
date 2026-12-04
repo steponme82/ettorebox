@@ -11,7 +11,7 @@ import { ccParam, ccOn, ccToggle, ccType, ccTarget, toCc, fromCc, typeToCc, type
   pedalDst, pedalTarget, pedalLearn, switchMode, PEDAL_MAP_N, MAP_PRESS, MAP_EACH, MAP_VALUE, CC_NEXT, CC_PREV, CC_SCENE0, SCENES, presetEntry, sameTgt,
   PL_DUAL, plKind, dualOk, dualDefault, B_GATE, B_PITCH, B_SFX, MAP_HOLD, HOLD_MS, isHold, holdDst, switchJobs, entryTgt, pedalForget, expJob,
   pressMode } from "../docs/pxmidi.js";
-import { cleanSceneName, Editor, NOTES, syncTop, usesNotes, noteName, encodePreset, presetFromJSON, presetToJSON, clonePreset, C, J, encodeSwitches, decodeSwitches } from "../docs/pxedit.js";
+import { cleanSceneName, Editor, NOTES, syncTop, usesNotes, noteName, encodePreset, presetFromJSON, presetToJSON, clonePreset, C, J, encodeSwitches, decodeSwitches, WAH_SPOTS, wahSpotOk } from "../docs/pxedit.js";
 import { knobIndex, indexKnob, slotRef, presetSlot, retarget, usage, packedName, renamePacked, cleanSlotName, Library, pedalKey, planMove, smartName } from "../docs/pxlib.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -502,6 +502,33 @@ await check("GLOBALS (protocol 14): the Chocolate by Bluetooth and the double ta
   ed.request = async () => [0, ...g65, 0, 51, 52, 53, 54, ...base];
   g = await ed.globals();
   assert.equal(g.chocBt, null); assert.equal(g.twicePrev, null); assert.equal(g.twiceNext, null, "a pedal of 13 sends none: null, the rows not shown");
+});
+await check("GLOBALS (protocol 15): the WAH SWEET SPOT in one byte after the Chocolate's; sent to a pedal of 15 only", async () => {
+  const g65 = [1, 2, 3, 4, 127, 0, 127, 0, 0, 127, 127, 127, 127, ...new Array(52).fill(0)], base = [0, 0, 0, 4 << 4, ...new Array(19).fill(0), 1];
+  const sent = [], ed = new Editor({ inputs: new Map(), outputs: new Map() });
+  let spot = 0;
+  ed.request = async (cmd, a) => { sent.push({ cmd, a }); return [0, ...g65, 0, 51, 52, 53, 54, ...base, 1 << 1, spot]; };
+  ed.info = { proto: 15 };
+  assert.ok(ed.hasWahSpot && ed.hasChocLink);
+  let g = await ed.globals();
+  assert.equal(g.wahSpot, 0, "0: EVEN (the pedal's start)"); assert.equal(g.twicePrev, 1, "the Chocolate's byte as before");
+  await ed.setGlobals({ ...g, wahSpot: 65 });
+  assert.equal(sent.at(-1).a.length, 65 + 1 + 4 + 24 + 1 + 1);
+  assert.equal(sent.at(-1).a.at(-1), 65, "65 %, after the Chocolate's byte"); assert.equal(sent.at(-1).a.at(-2), 1 << 1, "the Chocolate's byte kept");
+  await ed.setGlobals({ ...g, wahSpot: 66 });
+  assert.equal(sent.at(-1).a.at(-1), 66, "a spot the pedal does not take, sent as it is (the pedal refuses it)");
+  spot = 80; g = await ed.globals(); assert.equal(g.wahSpot, 80);
+  spot = 85; g = await ed.globals(); assert.equal(g.wahSpot, 0, "a value past 80 read: EVEN");
+  spot = 15; g = await ed.globals(); assert.equal(g.wahSpot, 0, "below 20: EVEN");
+  ed.info = { proto: 14 };
+  assert.ok(!ed.hasWahSpot);
+  await ed.setGlobals({ ...g, wahSpot: 40 });
+  assert.equal(sent.at(-1).a.length, 65 + 1 + 4 + 24 + 1, "a pedal of 14: nothing after the Chocolate's byte (it keeps its own)");
+  ed.request = async () => [0, ...g65, 0, 51, 52, 53, 54, ...base, 0];
+  g = await ed.globals();
+  assert.equal(g.wahSpot, null, "a pedal of 14 sends none: null, the row not shown");
+  assert.deepEqual(WAH_SPOTS, [0, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80]);
+  assert.ok(WAH_SPOTS.every(wahSpotOk) && ![1, 15, 19, 21, 66, 81, 85, 127, -5, 65.5].some(wahSpotOk), "the pedal's own values (px_wahspot_ok)");
 });
 await check("the catalogue kept under the pedal, its version and its fingerprint: the same not read again, another read again, older ones dropped", async () => {
   const ls = new Map(), had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");

@@ -286,6 +286,16 @@ engine is told (`px_exp_auto`) that the pedal stays the wah's while it rests: ne
 guitar for the moment before the wah comes back. `tests/engine/exp.c` and `tests/midiio.c` check it; the web editor reads the
 catalogue again (INFO "v42 FX10").
 
+Ettorebox beta 64 adds SETTINGS' **WAH SWEET SPOT**: where along the expression pedal's travel the WAH (not LFO WAH, not AUTO
+WAH) sweeps fastest. The WAH's frequency stays `heel·2^(2.65·y)`; on EVEN (0, the start) `y` is the calibrated travel `x`, as
+before; at a spot `c` (0.20 to 0.80) it is `c·(x/c)²` below `c` and `1 − (1 − c)·((1 − x)/(1 − c))²` above: the same at both
+ends, twice as steep at `c`, flat at the ends, smooth (C1) through `(c, c)`. It acts only where the pedal plays the WAH
+(`ex_wah`), before the 15 ms smoothing; the WAH's PEDAL setting is unchanged. The curve is a flash function (`wah_spot`, kept
+out of the RAM code window), the setting a byte the engine reads (`px_wah_spot`). Stored in the globals record's spare byte,
+outside its CRC (`firmware/px_store.h`), so older builds read the record unchanged. `tests/engine/exp.c` measures it on the
+filter's impulse response: at 65 % the peak moves 0.57 octaves between pedal values 75 and 89, 12 % of the travel round the spot (0.30 on EVEN), the
+heel and the toe the same. Editor protocol 15 carries it (`GLOBALS`' last byte).
+
 ## SYN PAD
 
 A smooth chord held under your playing, for as long as you want. Strum a chord and press the **left footswitch** (or press

@@ -27,7 +27,8 @@ const FX = !!process.env.EDSIM_FX;           // the Bluetooth audio image's (tes
 const NOFIT = !!process.env.EDSIM_NOFIT;     // ettorebox beta 57's (-DPX_AMP_FIT=0): no fitted amp, INFO "FX12"; beta 58 "FX13"; 59 "FX14";
                                              // 60 "FX15"
 const FXV = NOFIT ? "v39 FX15" : "v39 FX11";
-const FXP = 14;                              // the Bluetooth image's editor protocol (ettorebox beta 63: GLOBALS' last byte, the Chocolate
+const FXP = 15;                              // the Bluetooth image's editor protocol (ettorebox beta 64: GLOBALS' last byte, the WAH SWEET
+                                             // SPOT; 14, beta 63: the byte before it, the Chocolate
                                              // by Bluetooth and a button twice; 13, beta 62: GLOBALS' base switches, a job's
                                              // fourth bit; 12, beta 60: GLOBALS' long presses, INFO's catalogue fingerprint; the pedal
                                              // reads only A-D, their long presses and the pedal)
@@ -639,6 +640,22 @@ if (FX) {
       ok(g.rc === 0 && g.chocBt === false && g.twicePrev === 0 && g.twiceNext === 0 && g.boostStays === c13.boostStays,
          "GLOBALS (protocol 14): back as at first, BOOST STAYS untouched");
     }
+    {   // protocol 15 (ettorebox beta 64): GLOBALS' last byte, the WAH SWEET SPOT (EVEN at first); an editor of 14 sends none, it
+        // stays; a spot off the pedal's steps refused, the one set kept; left on 65 % for the power cycle below
+      const p15 = ed.info;
+      ok(g.wahSpot === 0, "GLOBALS (protocol 15): the WAH SWEET SPOT EVEN at first");
+      const w65 = await ed.setGlobals({ ...g, wahSpot: 65 });
+      ed.info = { ...p15, proto: 14 };
+      const w14 = await ed.setGlobals({ ...w65, wahSpot: 30, twicePrev: 2 });
+      ed.info = p15;
+      const w66 = await ed.setGlobals({ ...w14, wahSpot: 66, twicePrev: 0 }), w85 = await ed.setGlobals({ ...w14, wahSpot: 85 });
+      ok(w65.rc === 0 && w65.wahSpot === 65 && w14.rc === 0 && w14.wahSpot === 65 && w14.twicePrev === 2 && w66.rc === 1 && w66.wahSpot === 65 &&
+         w66.twicePrev === 2 && w85.rc === 1 && w85.wahSpot === 65,
+         "GLOBALS (protocol 15): 65 % written, read back; an editor of 14 sends none, it stays; 66 and 85 refused with the rest of the write, 65 kept");
+      const w0 = await ed.setGlobals({ ...w85, wahSpot: 0, twicePrev: 0 });
+      g = await ed.setGlobals({ ...w0, wahSpot: 65 });
+      ok(w0.rc === 0 && w0.wahSpot === 0 && w0.twicePrev === 0 && g.rc === 0 && g.wahSpot === 65, "GLOBALS (protocol 15): EVEN again, then 65 %");
+    }
     g = await ed.setGlobals({ ...g, choc: [1, 2, 3, 4], boostOn: false });
     g = await ed.boost(true);
     ok(g.rc === 0 && g.boostOn && g.choc.join() === "1,2,3,4" && (await ed.state()).boost.on, "GLOBALS, one byte: the boost on alone (the LIVE page's BOOST)");
@@ -855,8 +872,8 @@ if (FX) {
   {
     const g8 = await ed.globals();
     ok(g8.rc === 0 && g8.long && g8.long.join() === "60,,53,54" && g8.expCc === 117 && g8.choc.join() === "1,2,3,4" &&
-       g8.base && g8.base.sw.map((x) => x.job).join() === "8,4,8,0,0,0",
-       "power cycle: LONG A on CC 60, LONG B OFF, EXP CC 117, the base's A on BOOST still there (protocols 12, 13: the store's OPG8)");
+       g8.base && g8.base.sw.map((x) => x.job).join() === "8,4,8,0,0,0" && g8.wahSpot === 65,
+       "power cycle: LONG A on CC 60, LONG B OFF, EXP CC 117, the base's A on BOOST, the WAH SWEET SPOT on 65 % still there (protocols 12, 13, 15: the store's OPG8 and its spare byte)");
   }
   ok((await ed.state()).slot === other, "power cycle: the pedal starts on the slot saved last");
   sc = await ed.scenes();

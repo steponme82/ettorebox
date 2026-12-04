@@ -655,7 +655,9 @@ let challenge = "", authOk = false, tokenOk = false, bearerOk = true, pick = "42
   await go("sound");
   sim.stdin.end();
   await page.evaluate(() => window.__simGone());
-  await page.waitForSelector('body[data-conn="lost"]', { timeout: 8000 });
+  // (beta 64: 8 s was too short since the editor became patient over Bluetooth, and the run stopped here, before the phone's
+  // checks; with 45 s it says the pedal is lost in time)
+  await page.waitForSelector('body[data-conn="lost"]', { timeout: 45000 });
   ok(await page.isVisible("#lostbar") && await page.locator("#shell").evaluate((e) => e.inert), "the pedal unplugged: said at the top, the editor held still");
   await shot("editor_9_lost.png");
   startSim();
@@ -721,6 +723,24 @@ const lv = await page.evaluate(() => {
 });
 ok(lv.shown === 0 && lv.tiles === 12 && !lv.ctl && /learns no controls/.test(lv.say) && lv.sw <= 390,
   `phone: LIVE shows the blocks (${lv.tiles}, ${lv.on} on), no foot controller with a pedal that learns none`);
+// (beta 64) the block in focus right under the board, its settings there; a gear tapped is chosen (ringed, the pedal shows it),
+// LIVE stays the page in view
+const chosen = () => page.evaluate(() => {
+  const live = document.querySelector(".ph-live"), p = live.querySelector(".lv-blk"), pg = document.querySelector(".ph-pager");
+  return { under: !!p && live.querySelector(".lv-blocks").nextElementSibling.contains(p), name: p ? p.querySelector(".ph-name").textContent : "",
+    sel: [...live.querySelectorAll(".lv-b.sel")].map((e) => e.getAttribute("aria-label").split(",")[0]), faders: p ? p.querySelectorAll(".ph-track").length : 0,
+    other: [...live.querySelectorAll(".lv-b:not(.sel)")].map((e) => e.getAttribute("aria-label").split(",")[0]).find((n) => n !== "NOISE GATE") || "",
+    shown: Math.round(pg.scrollLeft / pg.clientWidth), pages: pg.children.length };
+});
+const ch0 = await chosen();
+ok(ch0.under && ch0.sel.length === 1 && ch0.sel[0] === ch0.name && ch0.faders > 0,
+  `phone: LIVE, the block in focus right under the board (${ch0.name}, ${ch0.faders} faders), its gear ringed`);
+await page.click(`.ph-live .lv-b[aria-label^="${ch0.other},"]`);
+await sleep(400);
+const ch1 = await chosen(), ps1 = await pedalState();
+ok(ch1.name === ch0.other && ch1.sel.length === 1 && ch1.sel[0] === ch0.other && ch1.shown === 0 && ch1.pages === 13
+  && ps1.focus === ps1.order[await page.evaluate((n) => [...document.querySelectorAll(".ph-live .lv-b")].findIndex((e) => e.getAttribute("aria-label").startsWith(`${n},`)), ch0.other)],
+  `phone: a gear tapped on LIVE: ${ch1.name} under the board, ringed, the pedal shows it, LIVE still in view`);
 await shot("editor_10_phone_live.png");
 await page.click(".ph-chip[data-b]");                                    // (back to a block's page)
 await sleep(700);

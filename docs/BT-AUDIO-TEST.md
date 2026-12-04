@@ -1961,6 +1961,78 @@ for 64 samples against 4.9, TAPE FLUTE 5.4, without vector instructions): the CP
 
 7. The editor (reload the page): SYN lists RHODES with its five settings.
 
+## Test build 64 (ettorebox beta 64): the scene big on PLAY with its level, ON green and OFF red, back to PLAY by itself, the WAH's sweet spot
+
+Beta 63 with (MANUAL.md, sections 3, 4, 9 and 10):
+- **PLAY: the scene first.** The preset is a small row at the top (its number in amber, its name, `EDITED` at the right).
+  Under it, an amber panel with the scene playing, big: its number and its name (`4 SOLO`). A preset with no scene shows its
+  own name there instead. The amp is gone from PLAY (the AMP block says it), and so is the row under the chain with the
+  selected block's name and model, and the footer. A strip at the bottom comes back only to say something (MOVE's hints,
+  `USB FOOTSW LOST`, the overload, the USB block's notes, the guided learn). SWITCHES' view has the same top; SCENES' view
+  keeps its own, without the amp.
+- **The scene's LEVEL under the chain** (CHAIN view): `LEVEL`, a bar (0 dB at its middle mark) and the value, PRESET LVL
+  as the scene playing has it. The knob's last stop, past the chain's end (one step back from the first block): `LEVEL` in
+  white. PUSH: the value in amber, the knob sets it (5 steps at a time when turned fast); PUSH again, HOME or 5 s without a
+  touch to stop. Or, with LEVEL selected, PUSH held and the knob turned: it changes at once, and letting PUSH go does
+  nothing else (no SAVE); on a block PUSH held and the knob still change its model. A scene changed meanwhile: the row stays open on the new scene's level. The row gives way to the strip
+  (MOVE, a warning, the USB notes, the learn) unless it is selected.
+- **WAH SWEET SPOT**, a SETTINGS row after EXP TOE: `EVEN` (as before, the start) or 20 % to 80 % in steps of 5: where
+  along the expression pedal's travel the WAH changes most, twice as fast there as on EVEN, slowing to nothing at both ends.
+  Heel and toe sound as before. Only the WAH played by the expression pedal (AUTO, or a scene's EXP on it); its PEDAL
+  setting, LFO WAH and AUTO WAH are as they were. It is kept in the globals record's spare byte, outside its CRC: beta 63
+  and older read the record as before (they write 0xFF there, read as EVEN). Measured on the engine (tests/engine/exp.c,
+  65 %): the peak moves 0.57 octaves between pedal values 75 and 89 (12 % of the travel round 65 %), 0.30 on EVEN;
+  the heel and the toe the same.
+- **ON and OFF you can read from the floor.** On a block's page the ON row is the box at the band's right end: `ON` in black
+  on green while the block plays, `OFF` in white on red while it does not, a white ring round it while the knob is on it.
+- **The expression pedal's line is back.** At the screen's right edge, on PLAY and on the block pages, while SETTINGS'
+  EXP CC is set: green when the pedal is the volume, red when it moves an effect (the WAH or the WHAMMY on, a setting of a
+  block that is on), no line when it moves nothing. Before, only a two-job pedal had it.
+- **Back to PLAY by itself.** A page opened from PLAY (a block's page, a setting opened, the preset list, SETTINGS, a
+  switch's menu, path B's page) goes back to PLAY after 5 s without a touch. Once you changed something there it stays
+  until you leave it. MIDI arriving keeps SETTINGS open. A block chosen in the web editor opens its page on the pedal, back
+  to PLAY 5 s later.
+- **The web editor on a phone:** LIVE shows the block chosen right under the board, with its settings (switch, scenes,
+  model, faders); tap a gear to choose another (a white ring), the pedal shows it too. The expression pedal, the
+  footswitches and the Chocolate's buttons come after it.
+- **The web editor** (protocol 15): the MIDI section's Controller has **Wah sweet spot** (Even, 20 % to 80 %), written at
+  once; GLOBALS ends with its byte (a write without it keeps the pedal's; a value off the steps refuses the write).
+
+The room it takes: flash 27,972 bytes free (beta 63: 29,352), main RAM 1,888 free (1,888), the RAM code window
+920 free (1,256; the first beta 64 build without the sweet spot had 1,240: 320 bytes are its part of the engine's RAM
+code). `INFO` says "v42 FX15". The start-up screen says
+`BETA 64`. The release image is unchanged (`d96b2adf`).
+
+### What to check
+
+1. The start-up screen says `BETA 64`.
+2. PLAY in a preset with scenes: the scene's number and name big in amber; the preset's number and name small above it; no
+   amp, nothing under the chain. Change scene (SCENES mode, a long press on the Chocolate): the panel follows at once. A
+   preset with no scene: its name big in the panel.
+3. Turn the knob along the chain: the white ring moves; no name and model under the chain (open a block to see them).
+4. MOVE (as before): its hints on a strip at the bottom. Leave MOVE: the strip goes.
+5. A block's page: `ON` on green, PUSH on it: `OFF` on red. Readable from where you stand?
+6. EXP CC set (SETTINGS), EXP on AUTO: green line at the right edge; the WAH on: red; the WAH off: green again. EXP CC OFF:
+   no line.
+7. Open a block's page and touch nothing: PLAY again after 5 s. Open it and change a setting: it stays. Back to PLAY with
+   HOME, open it again: 5 s again. The same with SETTINGS (no MIDI arriving), the preset list (HOME on PLAY) and a
+   switch's menu in SWITCHES' view.
+8. The tuner, SAVE and MOVE stay as long as you like.
+9. The editor on the phone (LIVE): tap a gear: it is ringed, its settings come up right under the board, and the pedal
+   shows its page, back to PLAY 5 s later. A fader there moves the sound as on the block's own page.
+10. The LEVEL row: from the first block turn the knob one step back: `LEVEL` in white. PUSH, turn: the level moves while
+    you play, the value in amber, `EDITED` at the top. PUSH: white again. Change scene (Chocolate, long press): the row shows
+    that scene's level; set it too, go back: each kept its own. HOLD to save, change preset and back: both levels kept.
+11. `LEVEL` selected (white), PUSH held, turn: the level changes at once; let PUSH go: no SAVE page, LEVEL still white.
+    With the ring on a block instead, PUSH held and turned changes its model, as before.
+12. LEVEL in amber, touch nothing: white again after 5 s (the sound as you left it).
+13. WAH SWEET SPOT: set EXP HEEL and EXP TOE first (hold FX on each with the pedal there). A preset with the WAH on the
+    expression pedal: rock it on `EVEN`, then on `65%`: the heel and the toe sound the same, the "wow" crowds into the upper
+    half and the ends feel calmer. Try 40 % and 75 % too; keep the one that feels like your wah. Power off and on: the row
+    keeps it.
+14. The editor's MIDI section: **Wah sweet spot** shows the pedal's value; change it there: SETTINGS shows it.
+15. If anything goes wrong: `node tools/op.mjs log --count 1` right after, before anything else.
+
 ## Test build 63 (ettorebox beta 63): the Chocolate by Bluetooth only when asked, a double tap for the presets
 
 Beta 62 with (MANUAL.md, section 6):

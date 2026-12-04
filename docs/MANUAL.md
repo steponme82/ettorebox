@@ -1,7 +1,7 @@
 # ettorebox manual
 
 ettorebox is guitar firmware for the M-VAVE BlackBox, built on [OpenPocket](https://github.com/isod89/openpocket). This
-manual covers beta 63: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
+manual covers beta 64: installing it, every control and page of the pedal, the sounds, presets and scenes, controllers,
 Bluetooth, USB, the web editor, and what is inside. Up to beta 51 the pedal showed OpenPocket's name (start-up screen,
 Bluetooth, USB); beta 53 made the GT page the preset's input ([4](#the-presets-input-the-gt-page)), with an input check that
 tells you, and sets, the level your guitar needs ([4](#the-input-check)); beta 54 gave the two footswitches three modes
@@ -20,7 +20,11 @@ beta 61 gives the pedal two Bluetooth names; beta 62 gives the seven controls (t
 the expression pedal) a base for every preset, FOOT L the boost and FOOT R the tap, changed per scene on a page as Helix's,
 adds a switch that moves a setting between two values, and the footswitches step presets only where you ask for it
 ([6.3](#63-each-scenes-switches)). Beta 63 links the Chocolate by Bluetooth only when you ask for it (its link brought noise),
-and a Chocolate button of your choice pressed twice steps the presets ([6](#6-controllers-the-chocolate-and-midi)).
+and a Chocolate button of your choice pressed twice steps the presets ([6](#6-controllers-the-chocolate-and-midi)). Beta 64
+puts the scene playing first on PLAY, with its level under the chain for the knob ([PLAY](#play)), shows ON on green and OFF
+on red, goes back to PLAY by itself after 5 seconds ([Back to PLAY by itself](#back-to-play-by-itself)), brings back the
+expression pedal's line, and lets you choose where along the pedal the WAH moves most
+([The WAH's sweet spot](#the-wahs-sweet-spot)).
 
 It is a beta. Keep M-VAVE's own firmware file at hand, and read [Before you install](#before-you-install) first.
 
@@ -141,28 +145,45 @@ The main screen.
   below, red at 15 % and below; `USB` on the 5 V supply); on the right, Bluetooth's state and the DSP load, `BT PLAY 42%`.
   Bluetooth's state: `BT START` (starting), `BT VISIBLE` (a phone can find it), `BT LINK` (a phone is linked), `BT PLAY`
   (music is playing). The load turns amber above 80 %, red with `!` when a block ran late.
-- **The preset:** its number, big; beside it the amp (a NAM amp shows its model; `NO AMP` when off) and, under it, the USB
-  block's model while it is on. Beside it: **`EDITED`** when the sound differs from its saved slot (the footer then reads
-  `HOLD: SAVE`); else, in a preset with scenes, the scene playing (its name, or `SCENE 2`). The preset's name below.
+- **The preset** (beta 64: small, the scene comes first): one row at the top, its number in amber, then its name in a
+  preset with scenes, and **`EDITED`** at the right when the sound differs from its saved slot (HOLD then saves it).
+- **The scene playing, big** (beta 64): an amber panel under the preset's row, the scene's number and its name (`4 SOLO`;
+  `SCENE` while it has none). A preset with no scene shows its own name there, big, instead. The amp is not on PLAY any more:
+  open the AMP block to see which one plays.
 - **The chain, as Helix draws it** (beta 56): the twelve blocks in two rows of six, in the preset's order, a line through
   them and from the first row's end down to the second's start. A block is filled in its colour when on, dark when off; the
   selected one has a white ring. Path B ([Parallel paths](#parallel-paths-path-b)) is a third row under its half: a dot
-  where it splits off the line, its blocks, a dot where it merges back. The selected block's name and model are under the
-  chain; on a dot, `SPLIT` or `MERGE` and the two paths' levels.
+  where it splits off the line, its blocks, a dot where it merges back. PUSH on a dot opens path B's page, with the two
+  paths' levels.
 - **The knob** walks the chain in its order, the split and the merge included, as Helix's joystick left and right.
-- **The right edge:** in a preset with a two-job expression pedal, a line says its job: **green** the volume, **red** the
-  effect's setting ([6.4](#64-the-two-job-expression-pedal)). It shows on the block pages too.
-- **The footer:** what PUSH and the holds do here.
+- **The right edge:** while SETTINGS' EXP CC is set, a line says what the expression pedal moves in the scene playing:
+  **green** the volume, **red** an effect (the WAH or the WHAMMY on, or a block's setting,
+  [6.4](#64-the-two-job-expression-pedal)); no line when it moves nothing (EXP CC OFF, a job of NOTHING, a setting whose
+  block is off). It shows on the block pages too.
+- **The scene's LEVEL** (beta 64): the row under the chain, `LEVEL`, a bar and the value (`+0.3 DB`; the mark in the bar's
+  middle is 0 dB). It is PRESET LVL as the scene playing has it: each scene keeps its own, so it is the first thing to set
+  while looking for a sound, without opening the GT block. The knob reaches it one step past the chain's end (one step back
+  from the first block): the word `LEVEL` turns white.
+  - **PUSH** on it: the value turns amber and the knob sets it (faster when turned fast). PUSH again, HOME, or 5 seconds
+    without a touch to stop.
+  - **PUSH held and the knob turned** with LEVEL selected: it changes at once, without the amber step; nothing else
+    happens when PUSH is let go (no SAVE). On a block PUSH held and the knob still change its model, as before.
+  - A changed level is a change like the others: `EDITED`, HOLD to save. Changing scene while setting it keeps the row
+    open, on the new scene's level.
+  - **No footer** otherwise: the row gives way to a strip at the bottom only to say something: the hints while MOVE is on, a
+    warning (`USB FOOTSW LOST`, an overload), a note from the USB block, the guided learn. With LEVEL selected the row stays
+    and the warning waits. SWITCHES' and SCENES' views have no LEVEL row.
 
 **Overload guard:** if the DSP ever runs over the safety limit, the effects are bypassed until the next change. A red bar
-says `OVERLOAD: SOUND BYPASSED`, and the footer says `TURN A BLOCK OFF`.
+says `OVERLOAD: SOUND BYPASSED`, and the strip at the bottom says `TURN A BLOCK OFF`.
 
 **Hold CAB** to turn PLAY's view round. Both footswitches turn it too, and with it what the footswitches do
 ([The footswitches' three modes](#the-footswitches-three-modes)):
 
 - **CHAIN:** as above.
 - **SWITCHES** (beta 62): what each control does in the scene playing, in seven tiles laid out as the controls are:
-  `FOOT L`, `FOOT R` and the expression pedal (`EXP`) above, the Chocolate's A to D under. The knob picks a tile (a white
+  `FOOT L`, `FOOT R` and the expression pedal (`EXP`) above, the Chocolate's A to D under, under the same top as CHAIN's
+  (the preset's row, the scene big). The knob picks a tile (a white
   ring) and the footer says its job in full; **PUSH** opens its menu, as on Helix ([6.3](#63-each-scenes-switches)).
 - **SCENES:** the preset's four scenes, the one playing lit, the knob's in a ring, each with the Chocolate's button that
   recalls it (`HOLD A`). The knob picks one, PUSH recalls it. Here holding FX does not open SETTINGS: hold CAB back to CHAIN
@@ -173,10 +194,18 @@ The view is kept with the settings at the next save.
 ### A block's page
 
 The block's band on its colour (with the preset's number), then its rows: **ON**, **MODEL**, and up to five settings, each
-with its value and a bar. Values show in real units where a bare number would mean little (`450 MS`, `+5TH`, `+1.5 DB`).
-The DSP load sits at the
-bottom right. While a NAM model loads, MODEL reads `LOADING`. The GT page has six rows, a little shorter: the gate's, then
-the preset's input ([4](#the-presets-input-the-gt-page)).
+with its value and a bar. ON is the box at the band's right end (beta 64): **`ON` on green** while the block plays, **`OFF`
+on red** while it does not, ringed in white while the knob is on it; PUSH there switches the block. Values show in real
+units where a bare number would mean little (`450 MS`, `+5TH`, `+1.5 DB`). The DSP load sits at the bottom right. While a
+NAM model loads, MODEL reads `LOADING`. The GT page has six rows, a little shorter: the gate's, then the preset's input
+([4](#the-presets-input-the-gt-page)).
+
+### Back to PLAY by itself
+
+Since beta 64 a page opened from PLAY goes back there after **5 seconds without a touch**: a block's page (a setting opened
+too), the preset list, SETTINGS, a switch's menu, path B's page. Once you change something there (a setting, a model, ON,
+a switch's job, a SETTINGS row), it stays until you leave it, as before; back on PLAY the count starts again. MIDI arriving
+keeps SETTINGS open (its `LAST:` line). The tuner, SAVE, MOVE and the input check never go back by themselves.
 
 ### The preset list
 
@@ -396,6 +425,24 @@ Beta 55. A wah you never stomp: it is heard while you rock the pedal, and rests 
   rests). It never makes the preset EDITED, and SAVE keeps the WAH as switched.
 - **Held still on one spot** (the toe on a long note), the wah rests after the time: give that song a longer one, or `OFF`.
 
+### The WAH's sweet spot
+
+Beta 64. Where along the expression pedal's travel the WAH changes most: SETTINGS' **WAH SWEET SPOT**, the same in every preset.
+
+- **EVEN** (the start, and every pedal before beta 64): the sweep is the same all along, octave for octave, as up to beta 63.
+- **20 % to 80 %**, in steps of 5: around that point of the travel the wah moves twice as fast as on EVEN, and towards the
+  two ends it slows down to nothing. Heel and toe are the same sounds as on EVEN; only the way between them changes. The
+  info line says `MOST SENSITIVE AT 65%`.
+- **About 65 %** feels like a Cry Baby: the heel has a little dead travel, the vowel opens in the upper half, the last bit
+  before the toe barely moves. Lower values (35 % to 45 %) move the "wow" towards the heel, for a short or stiff pedal.
+- **Only the WAH played by the expression pedal** (its AUTO job, or a scene's EXP on the WAH, plain or two-job). The WAH's
+  PEDAL setting, LFO WAH, AUTO WAH and the other jobs (the volume, a block's setting) stay as they are.
+- **Set EXP HEEL and EXP TOE first** ([10](#10-settings-row-by-row)): the percent is of the travel between them. A small
+  pedal with a short throw (a mini expression pedal of about 20 degrees) gains the most from them: hold FX on each row with
+  the pedal at that end.
+- **Older builds** read the settings as they were: the sweet spot sits in a byte they leave alone, so going back to beta 63
+  loses nothing else.
+
 ### The preset's input: the GT page
 
 Everything that happens before the chain belongs to the preset, on its GT page: after the gate's THRESH and RELEASE and the
@@ -507,8 +554,8 @@ acoustic sound with the amp off, one per scene.
 - **The footswitches in SCENES' view:** SETTINGS' **SCENE FOOTSW**: **SCENES** (the default) or **PRESETS**. In a preset
   with no scene yet they do nothing (beta 62; before, they stepped the presets): make the first with the knob and PUSH (or in
   the web editor), or go to PRESETS.
-- **SCENES' view, for playing live** (beta 60): the preset's number and name in one row (EDITED at the right, else the amp
-  playing); under it, small, what a press of A, B, C and D does in the scene playing, each in its block's colour while the
+- **SCENES' view, for playing live** (beta 60): the preset's number and name in one row (EDITED at the right; beta 64 no
+  longer shows the amp there); under it, small, what a press of A, B, C and D does in the scene playing, each in its block's colour while the
   block is on (the boost red while on, the scene playing amber), and the expression pedal's job (or `NO NUMBER` while EXP CC
   is OFF); then the four scenes, each with the button whose long press recalls it (`LONG A`).
 - **Tone and input:** each scene can have a guitar tone of its own (the web editor's scenes grid, TONE: **Preset**, or one
@@ -822,14 +869,17 @@ its place on the board takes its colour; while it is off, it stands in the dark.
 - **MIDI:** what is connected and what it sends, the pedal's map named for the current preset, the **Controller** (the
   numbers the Chocolate's A to D and the expression pedal send, its heel and toe, whether the boost stays from one preset
   to the next, this preset's amount: SETTINGS' rows; beta 63: **Chocolate by Bluetooth** and **Double tap**, SETTINGS'
-  CHOC BLUETOOTH, DOUBLE TAP PREV and NEXT, written at once), the **Base switches** (beta 62: the seven controls' jobs in every
+  CHOC BLUETOOTH, DOUBLE TAP PREV and NEXT; beta 64: **Wah sweet spot**, SETTINGS' WAH SWEET SPOT; written at once), the **Base switches** (beta 62: the seven controls' jobs in every
   preset, SETTINGS' BASE SWITCHES, chosen as a scene's and written at once), the controls learned by this page for a
   controller plugged into the computer (they work while the page is open), and these settings: SWITCH, INPUT, TAILS, BT
   POWER, OUTPUT, USB SEND, USB RETURN, GUITAR, GUITAR TONE, PICKUP, PLAY VIEW, the scene footswitches, **Volume pedal** and
   the **general EQ**. CHANNEL, SEND, CLOCK > TEMPO, USB AUDIO and USB PORT are set on the pedal. The monitor names what a
   message does: the Chocolate's A, the scene's job; its long press (CC 51), scene 1; any other number, not read.
 - **LIVE, on a phone:** the first page of the phone's Sound section, what plays right now: the preset, its scene and tempo,
-  the blocks on and off, the **BOOST** (a tap turns it on or off; dark red while on), what the expression pedal does in this
+  the blocks on and off, and **right under them the block chosen, with its settings** (beta 64): tap a gear and it is ringed
+  in white, its switch, its scenes, its model and its faders come up under the board, as on its own page, and the pedal
+  opens its page too (back to PLAY by itself 5 s later). Swiping to a block's page chooses it as well. Below them the
+  **BOOST** (a tap turns it on or off; dark red while on), what the expression pedal does in this
   scene (a two-job pedal's job by its block; a WAH with AUTO OFF: heard only while it moves), the pedal's **FOOT L** and
   **FOOT R** and the Chocolate's **A** to **D** with their numbers: what a press does in this scene, and under it the long
   press (`LONG`, scenes 1 to 4); the base's jobs in italics. A button lights when you press it, a tile when its block is on
@@ -839,7 +889,7 @@ Keys: `/` searches the presets, `[` and `]` step to the previous and next one, C
 chosen in the list. The connection's details (click the pill at the top right) name the firmware: `ettorebox (OpenPocket
 v42 FX15)`.
 
-The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 13 for this firmware).
+The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 15 for this firmware).
 
 ## 10. SETTINGS, row by row
 
@@ -859,6 +909,7 @@ The protocol: [EDITOR-PROTOCOL.md](EDITOR-PROTOCOL.md) (protocol 13 for this fir
 | LONG A to LONG D | OFF, CC 0 to CC 125 | CC 51 to CC 54 | the same buttons' long presses, as the Chocolate sends them: scenes 1 to 4 in every preset |
 | EXP CC | OFF, CC 0 to CC 125 | OFF | the expression pedal's number (its job: the scene's own or the base's); none until it is set |
 | EXP HEEL, EXP TOE | 0 to 127 | 0, 127 | what the pedal sends at its heel and at its toe; hold FX on the row with the pedal there to take it |
+| WAH SWEET SPOT | EVEN, 20% to 80% | EVEN | where along the pedal the WAH it plays changes most; about 65 % feels like a Cry Baby ([The WAH's sweet spot](#the-wahs-sweet-spot)). Beta 64 |
 | BASE SWITCHES | PUSH: its page | FOOT L BOOST, FOOT R TAP | the seven controls' jobs in every preset, where a scene gives them none of its own ([6.3](#63-each-scenes-switches)); beta 62, in BOOST SWITCH's place |
 | BOOST STAYS | OFF, ON | OFF | ON: the boost stays as it is from one preset to the next; OFF: a preset starts without it |
 | BOOST HERE | +0 DB to +12 DB | +6 DB | this preset's boost |
