@@ -18,7 +18,7 @@
 #endif
 #define FELUCCA_ID "FM-1_900"
 /* the Bluetooth audio test build (docs/BT-AUDIO-TEST.md): its boot text and its id for the second core's bar (app_main) */
-#define BT_TEST_BUILD 63
+#define BT_TEST_BUILD 64
 #define BT_STR_(x) #x
 #define BT_STR(x) BT_STR_(x)
 #define BT_TEST_BUILD_TEXT BT_STR(BT_TEST_BUILD)
@@ -299,6 +299,7 @@ static void lcd_text(uint32_t x, uint32_t y, const char *str, uint16_t fg, uint1
 #if PX_OWN_FX   /* test build 51: px_midi.h tells the engine the two-job pedal's block and SETTINGS' VOL PEDAL */
 #define PX_EXP_DUAL(b) px_exp_dual((int)(b))
 #define PX_EXP_PLACE(at) px_exp_place((int)(at))
+#define PX_WAH_SPOT(v) px_wah_spot((int)(v))           /* (ettorebox beta 64: SETTINGS' WAH SWEET SPOT) */
 static uint32_t pxm_ms(void);                          /* ettorebox beta 55: MIDI's clock (px_midi.h PXM_MS; below px_usb.h) */
 #define PXM_MS() pxm_ms()
 #endif

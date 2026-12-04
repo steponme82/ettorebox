@@ -311,6 +311,14 @@ static uint8_t px_vol_at;
 #ifndef PX_EXP_DUAL
 #define PX_EXP_DUAL(b) ((void)0)                       /* (the firmware's: the engine's px_exp_dual, the two-job pedal's block) */
 #endif
+/* ettorebox beta 64: SETTINGS' WAH SWEET SPOT, every preset (engine px_wah_spot): where along the expression pedal's travel the
+ * WAH moves fastest, 0 EVEN (as before), else 20..80 (%) by 5. Kept in the globals' record's spare byte (px_store.h st_g6_pack:
+ * 0xFF there, as every build before wrote it, is EVEN), so an older build still reads the record */
+static uint8_t px_wahspot;
+#ifndef PX_WAH_SPOT
+#define PX_WAH_SPOT(v) ((void)0)                       /* (the firmware's: the engine's px_wah_spot) */
+#endif
+static int px_wahspot_ok(uint32_t v) { return !v || (v >= 20u && v <= 80u && v % 5u == 0u); }
 static void px_midi_dual_sync(uint32_t slot);         /* (below: the engine told the block of the preset's two-job pedal) */
 /* test build 50: the scenes' names, typed in the web editor, every preset, shown on the pedal in place of SCENE 2. Only the
  * playing preset's are in RAM: px_scn as it plays (the editor changes them, SAVE writes them), px_scn_saved as its slot has them

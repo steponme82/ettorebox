@@ -497,6 +497,11 @@ void px_exp_place(int at);
  * The pedal is then the WAH's even while the firmware has it resting (firmware/px_audio.h ui_to_px hands it over off): never
  * the volume, so the heel does not silence the guitar before the wah comes back in */
 void px_exp_auto(int on);
+/* ettorebox beta 64: the WAH's sweet spot (SETTINGS' WAH SWEET SPOT, every preset): where along the expression pedal's travel
+ * the WAH moves fastest. 0 EVEN (as before: the same octaves for each bit of the travel), else 20..80 (%): there it moves
+ * twice as fast, slower toward the heel and the toe, still at both ends (a Cry Baby's feel, toward its toe at 60-70). The WAH
+ * played by the pedal only (its PEDAL setting stays as it was) */
+void px_wah_spot(int pct);
 #endif
 void px_engine_process(px_engine *e, const float *in, float *out, int n);
 enum { PX_PART_ALL, PX_PART_PRE, PX_PART_NAM, PX_PART_POST };   /* v37: px_engine_part's stages (see px_dsp.c) */

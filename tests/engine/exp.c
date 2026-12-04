@@ -16,6 +16,9 @@
  *     shifter's copy, up to 32 ms late, made a comb); at the toe (124 to 127) the interval exactly: -1 OCT, half the note
  *   - without a pedal, PEDAL: 100 the interval (+2 OCT: four times the note), 0 the note
  *   - SFX's WAH: the heel's peak about 370 Hz, the toe's about 2.35 kHz, 2.65 octaves apart, the ends 4 values wide
+ * Ettorebox beta 64:
+ *   - WAH SWEET SPOT at 65 %: the ends as EVEN's, the spot where EVEN has it, lower before, higher after, about twice EVEN's
+ *     octaves around it
  * Test build 48:
  *   - PRESET LVL (the GT page's, a pedal learned on it a volume pedal): 0 silence, 1 -47 dB, 2 dB a step to -9 dB at 20, then
  *     0.3 dB a step as before (50 = 0 dB, 64 = +4.2 dB); its texts; turned from 50 to 0 it fades, no step 1.5 times wider than the
@@ -229,6 +232,29 @@ int main(void)
         printf("  WAH's peak: pedal 0 %.0f Hz, 3 %.0f Hz, 124 %.0f Hz, 127 %.0f Hz\n", pk[0], pk[1], pk[2], pk[3]);
         ok(pk[0] > 330.0f && pk[0] < 420.0f && pk[3] > 2100.0f && pk[3] < 2600.0f && pk[0] == pk[1] && pk[2] == pk[3],
            "WAH: the heel's peak about 370 Hz, the toe's about 2.35 kHz, the ends 4 values wide");
+    }
+    {   /* ettorebox beta 64: WAH SWEET SPOT (px_wah_spot) at 65 %: the heel and the toe as EVEN's; at 65 % of the travel where EVEN
+         * has it (the curve goes through it); before it lower (the heel's side slower), after it higher; around it about twice
+         * EVEN's octaves for the same bit of the travel. The peak from an impulse's answer, 1 % steps */
+        static const int POS[7] = {0, 39, 75, 82, 89, 112, 127};
+        float pe[7], ps[7];
+        for (int s = 0; s < 2; s++) {
+            px_wah_spot(s ? 65 : 0);
+            for (int i = 0; i < 7; i++) {
+                float best = 0.0f, *const pk = s ? &ps[i] : &pe[i];
+                memset(in, 0, sizeof in); in[(int)(0.3f * SR)] = 0.05f;
+                px_exp_set(-1); px_engine_init(&e, SR); px_engine_set(&e, &p); px_exp_set(POS[i]);
+                for (int k = 0; k < (int)(0.6f * SR); k += B) px_engine_process(&e, in + k, out + k, B);
+                *pk = 0.0f;
+                for (float f = 200.0f; f < 4000.0f; f *= 1.01f) { const float a = amp_at(out, f, 0.3f, 0.5f); if (a > best) { best = a; *pk = f; } }
+            }
+        }
+        px_wah_spot(0);
+        const float oe = log2f(pe[4] / pe[2]), os = log2f(ps[4] / ps[2]);
+        printf("  EVEN: pedal 0 %.0f Hz, 39 %.0f, 82 %.0f, 112 %.0f, 127 %.0f; 75 to 89 %.2f octaves\n", pe[0], pe[1], pe[3], pe[5], pe[6], oe);
+        printf("  65%%:  pedal 0 %.0f Hz, 39 %.0f, 82 %.0f, 112 %.0f, 127 %.0f; 75 to 89 %.2f octaves\n", ps[0], ps[1], ps[3], ps[5], ps[6], os);
+        ok(ps[0] == pe[0] && ps[6] == pe[6] && fabsf(log2f(ps[3] / pe[3])) < 0.06f && ps[1] < 0.8f * pe[1] && ps[5] > 1.08f * pe[5] &&
+           os > 1.6f * oe, "WAH SWEET SPOT 65%: the ends as EVEN, 65% where EVEN has it, lower before, higher after, twice as quick there");
     }
     {   /* test build 48: PRESET LVL down to silence */
         static const int V[] = {0, 1, 10, 19, 20, 50, 64};

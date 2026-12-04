@@ -4754,6 +4754,20 @@ void px_exp_dual(int b)
 void px_exp_place(int at) { px_exp_at = (uint8_t)(at != 0); }
 static volatile uint8_t px_exp_aw;                     /* ettorebox beta 55 (px_dsp.h): the WAH's AUTO OFF has the pedal */
 void px_exp_auto(int on) { px_exp_aw = (uint8_t)(on != 0); }
+/* ettorebox beta 64 (px_dsp.h): the WAH's sweet spot c (0: EVEN). The travel x to the sweep's y, through (c, c): c (x/c)^2
+ * before it, 1 - (1-c) ((1-x)/(1-c))^2 after: the slope 2 at c on both sides (no kink), 0 at the heel and at the toe. Once a
+ * block, in flash (px_engine_part is RAM code) */
+static volatile uint8_t px_wspot;
+void px_wah_spot(int pct) { px_wspot = (uint8_t)(pct >= 20 && pct <= 80 ? pct : 0); }
+static __attribute__((noinline)) float wah_spot(float x)
+{
+    const uint32_t s = px_wspot;
+    if (!s) return x;
+    const float c = (float)s * 0.01f;
+    if (x <= c) { const float t = x / c; return c * t * t; }
+    const float t = (1.0f - x) / (1.0f - c);
+    return 1.0f - (1.0f - c) * t * t;
+}
 static inline __attribute__((always_inline)) float px_exp2(float x)   /* 2^x, |x| <= 2 (24 semitones): no table */
 {
     float s = 1.0f;
@@ -6140,6 +6154,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
                        (sfx_t == PX_SFX_LFOWAH || sfx_t == PX_SFX_WAH);   /* (beta 55: AUTO OFF's resting WAH keeps it) */
     if (part == PX_PART_ALL || part == PX_PART_PRE) px_exp_block(e, p, ex_wham, ex_wah, ex_don && !ex_wham && !ex_wah, n);
     const float ex_x = px_exp.pos <= 3 ? 0.0f : px_exp.pos >= 124 ? 1.0f : (float)(px_exp.pos - 3) * (1.0f / 121.0f);   /* (build 45: ends) */
+    const float ex_xw = ex_wah && sfx_t == PX_SFX_WAH ? wah_spot(ex_x) : ex_x;   /* (beta 64: the WAH's sweet spot) */
     int ex_vi = ns;                                    /* where the volume goes: the first DELAY or REVERB, else the end; 51: */
     if (!px_exp_at) ex_vi = st[0] == PX_B_GATE ? 1 : 0;   /* or right after the input (after the GATE when it comes first) */
     else for (int i = 0; i < ns; i++) if (st[i] == PX_B_DELAY || st[i] == PX_B_REVERB) { ex_vi = i; break; }
@@ -6562,7 +6577,7 @@ PX_HOT void px_engine_part(px_engine *e, const float *in, float *out, int n, int
 #if PX_OWN_FX
                 case PX_SFX_WAH: {                     /* test build 45: the pedal (else PEDAL), 15 ms smoothed, on a wah's
                                                         * exponential taper; the resonance over 12 dB of the lows */
-                    e->sfx_ph += ((ex_wah ? ex_x : e->sfx_d) - e->sfx_ph) * (1.0f / 661.0f);
+                    e->sfx_ph += ((ex_wah ? ex_xw : e->sfx_d) - e->sfx_ph) * (1.0f / 661.0f);
                     const float w = PI_F * e->sfx_c * px_exp2(e->sfx_ph * e->sfx_inc) / sr;
                     const float f = 2.0f * w * (1.0f - w * w * (1.0f / 6.0f));   /* (2 sin w) */
                     const float hp = x - e->sfx_lo - e->sfx_qd * e->sfx_bp;

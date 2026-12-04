@@ -209,7 +209,9 @@ static void st_eq_load(uint32_t base)                  /* the copy's EQ, or flat
  * (the long presses' numbers last); an "OPG6" copy is read with the long presses on CC 51-54, and its expression pedal on CC 117,
  * the number every build before gave it, goes OFF (nothing is read from a controller until it is set). Beta 62: "OPG8", the 93
  * bytes (the base switches last, px_g6.base); an older copy gets the base's defaults (FOOT L the boost, FOOT R the tap) with its
- * boost's switch put there (st_g6_base_from), and flags' bits 1-6 (beta 62's first builds, never released) cleared */
+ * boost's switch put there (st_g6_base_from), and flags' bits 1-6 (beta 62's first builds, never released) cleared. Beta 64: the
+ * spare byte after the CRC, WAH SWEET SPOT (px_midi.h px_wahspot: 20..80, else EVEN, 0xFF as written before), outside the CRC
+ * so that the builds before still read the record; read with an "OPG8" record whose CRC holds, else EVEN */
 #define ST_G6_OFF 0x1F80u
 #define ST_G6_LEN (4u + sizeof(px_g6_t) + 3u)
 #define ST_G6_MAGIC 0x3847504Fu                         /* "OPG8" */
@@ -223,7 +225,8 @@ static void st_g6_pack(uint8_t *b)
     b[0] = 'O'; b[1] = 'P'; b[2] = 'G'; b[3] = '8';
     memcpy(b + 4, &px_g6, sizeof px_g6);
     const uint32_t c = ota_crc16(b + 4, sizeof px_g6, 0);
-    b[4u + sizeof px_g6] = (uint8_t)c; b[5u + sizeof px_g6] = (uint8_t)(c >> 8); b[6u + sizeof px_g6] = 0xFFu;
+    b[4u + sizeof px_g6] = (uint8_t)c; b[5u + sizeof px_g6] = (uint8_t)(c >> 8);
+    b[6u + sizeof px_g6] = px_wahspot ? px_wahspot : 0xFFu;   /* (beta 64: the spare byte, WAH SWEET SPOT; EVEN 0xFF as before) */
 }
 static void st_g6_base_from(px_g6_t *g)               /* (beta 62: an older copy's boost switch, now the base's BOOST) */
 {
@@ -241,6 +244,7 @@ static void st_g6_load(uint32_t base)                  /* the copy's globals, or
     px_g6_t g = PX_G6_DEF;
     uint32_t n;
     px_g6 = PX_G6_DEF;
+    px_wahspot = 0; PX_WAH_SPOT(0);                    /* (beta 64: EVEN unless an "OPG8" record's spare byte says otherwise) */
     if (!base || ota_fread(base + ST_G6_OFF, b, ST_G6_LEN)) return;
     const uint32_t m = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
     if (m == ST_G6_MAGIC) n = sizeof g;
@@ -251,7 +255,9 @@ static void st_g6_load(uint32_t base)                  /* the copy's globals, or
     memcpy(&g, b + 4, n);                              /* (OPG6: the long presses stay the defaults'; OPG6, OPG7: the base) */
     if (n == ST_G6_LEN6 && g.exp_cc == 117u) g.exp_cc = 0xFFu;
     if (n < sizeof g) st_g6_base_from(&g);
-    if (px_g6_valid(&g)) px_g6 = g;
+    if (!px_g6_valid(&g)) return;
+    px_g6 = g;
+    if (n == sizeof g && px_wahspot_ok(b[6u + n])) { px_wahspot = b[6u + n]; PX_WAH_SPOT(px_wahspot); }   /* (beta 64) */
 }
 #include "px_scstore.h"                                 /* ettorebox beta 56: the presets' scene records, in their own area */
 static void st_sc_load(uint32_t base)                  /* the copy's scenes, or none */
