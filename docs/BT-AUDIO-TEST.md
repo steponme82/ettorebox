@@ -1961,6 +1961,102 @@ for 64 samples against 4.9, TAPE FLUTE 5.4, without vector instructions): the CP
 
 7. The editor (reload the page): SYN lists RHODES with its five settings.
 
+## Test build 63 (ettorebox beta 63): the Chocolate by Bluetooth only when asked, a double tap for the presets
+
+Beta 62 with (MANUAL.md, section 6):
+- **CHOC BLUETOOTH**, a SETTINGS row, **OFF** at first: the pedal no longer looks for the Chocolate over Bluetooth, and ends its
+  link if it is up. The Chocolate's link brought noise into the sound; starting with DLY held (no search) took it away. The
+  phone's music (A2DP), the editor and MIDI apps (BLE MIDI) stay: with the central role off both LE links are the phones'.
+  **ON**: the pedal looks for it as in beta 62 (scanning while no phone is linked by Bluetooth). Changed while the pedal runs,
+  the Bluetooth host follows within 0.2 s. DLY held at power-on still keeps it off for that start. The log's LE line says
+  `CEN SETOFF` while the setting keeps the role off (`CEN KEY` with DLY).
+- **The Chocolate Plus on H links the pedal by itself.** The first build of beta 63 (package 247930e4) showed it on the
+  user's pedal: with DLY held (`CEN KEY`, no scanning) the Chocolate was linked all the same, as a phone is (`LE 1 ... P12`,
+  paired, subscribed); switched off, that link ended (`LE 0 ... D08`). On H the Chocolate Plus looks for Bluetooth MIDI
+  devices and links them, so neither the setting nor DLY, which only stop the pedal's own search, kept it away. Now the
+  pedal asks every device that links it for its GAP name (Read By Type 0x2A00, bt/bt_le_central.h `le_who_*`): a name with
+  "FootCtrl", "Chocolate" or "Foot Controller" is the footswitch, and with CHOC BLUETOOTH OFF or DLY its link ends at once,
+  its MIDI unread; its address is kept until power-off and ended at once when it comes back. The `cen` line shows the last
+  device that linked the pedal, its address type / address, its name and the Chocolate's links ended:
+  `CEN SETOFF WHO 0/B0C5F4C8246D "FootCtrl" X2`. The ATT client is now registered with DLY too (the name's answer).
+- **DOUBLE TAP PREV** and **DOUBLE TAP NEXT**, two SETTINGS rows, **OFF** at first: the button (A to D) that steps to the
+  previous preset when pressed twice within half a second, and the one for the next; one button cannot do both (the knob
+  skips the other row's). In every mode the first press does its job at once, as always; the second takes it back (a block,
+  a setting, a model, a scene, the boost) before the preset steps. A chosen button whose job in the scene playing is TAP,
+  NEXT or PREVIOUS PRESET, or HOLD keeps each press its own, and the line under the row says so (`NOT WHILE D TAPS THE
+  TEMPO`). The buttons not chosen act at each press, however close: the user's D taps the tempo. How it got here: the
+  first build took A and B pressed together (CHOC A+B C+D), and on the user's pedal nothing arrived for them (`LAST:`
+  unchanged), because the Chocolate keeps A+B and C+D (its E and F) for its own banks; the third (package bdd7265a) took A
+  or B twice for the previous and C or D for the next, which a D on the tap could not live with.
+- **The web editor** (protocol 14): the MIDI section's Controller has **Chocolate by Bluetooth** and **Double tap** (the
+  previous preset's button, the next's), written at once.
+
+The room it takes: flash 29,352 bytes free (beta 62: 32,180), main RAM 1,888 free (1,984), the RAM code window 1,256
+free (1,256). `INFO` says "v42 FX15". The start-up screen says `BETA 63`. The release image is unchanged (`d96b2adf`).
+
+### What to check
+
+1. The start-up screen says `BETA 63`. SETTINGS: after VOL PEDAL, `CHOC BLUETOOTH OFF`, `DOUBLE TAP PREV OFF` and
+   `DOUBLE TAP NEXT OFF`.
+2. The Chocolate on, the pedal on: the Chocolate does not stay linked (on H it may link for a moment and be sent away). Play:
+   the noise that came with its link is gone. The phone's music and the editor over Bluetooth work as before. The log's
+   `cen` line: `CEN SETOFF WHO .../... "<its name>" X<links ended>`. X climbing fast (the Chocolate coming back again and
+   again) and the noise with it: tell us, with the log.
+3. `CHOC BLUETOOTH` to ON, HOME: within a few seconds the Chocolate links (no phone linked by Bluetooth meanwhile). Back to OFF:
+   its link ends within a second, and the noise with it.
+4. The Chocolate by cable (MANUAL.md 6.2) with CHOC BLUETOOTH OFF: A to D work, never twice.
+5. Both DOUBLE TAP rows OFF: every button pressed twice quickly does its job twice, no preset change.
+6. `DOUBLE TAP PREV` on A, `DOUBLE TAP NEXT` on B (turning NEXT, A is skipped). A pressed twice quickly: the previous
+   preset; B twice: the next. A's job (say the delay on) is not left behind in the preset you left: go back to it and check.
+7. D on TAP: tap a tempo with it, quickly: it stays a tap, never a preset change. Put D on DOUBLE TAP NEXT for a moment:
+   the line under the row says `NOT WHILE D TAPS THE TEMPO`, and tapping still taps. Back to B.
+8. A, then A again after more than half a second: its job twice, no preset change. A then B quickly: each its own job.
+9. If the double tap does nothing: SETTINGS, press the button twice and see that `LAST:` shows its number; the line under
+   its DOUBLE TAP row says whether its job keeps each press (TAP, a preset step, HOLD).
+10. If anything goes wrong: `node tools/op.mjs log --count 1` right after, before anything else.
+
+## Test build 62 (ettorebox beta 62): base switches for every preset, a menu on each tile, presets only in PRESETS
+
+Beta 61 with (MANUAL.md, sections 5 and 6.3):
+- **Base switches for every preset.** SETTINGS' new row **BASE SWITCHES** (in BOOST SWITCH's place; PUSH opens its page)
+  gives each of the seven controls (FOOT L, FOOT R, the Chocolate's A to D, EXP) a job wherever a scene gives it none. At
+  first FOOT L **BOOST**, FOOT R **TAP**, A to D **NOTHING**, EXP **AUTO**. A BOOST SWITCH set in beta 61 becomes a BOOST in
+  the base (on FOOT R, the tap goes to FOOT L).
+- **Each scene over it.** In a scene each control is **BASE** (the base's job, the default) or a job of its own, **NOTHING**
+  too. The last step of a change: **FOR THIS SCENE** or **FOR THIS PRESET** (the same in its four scenes).
+- **SWITCHES' view as Helix's.** Seven tiles, FOOT L, FOOT R and EXP above, A to D under. The knob moves a white ring over
+  them, the footer says the tile's job in full (`FOOT R: TAP (BASE)`), PUSH opens its menu straight on its job.
+- **New jobs:** **BOOST** (the boost is a job now), **NOTHING**, and **a block's setting between two values**: a press sets
+  its ON value, pressed again its OFF one; the tile is lit at ON.
+- **The presets change only in PRESETS** (or in SCENES with SCENE FOOTSW on PRESETS, or by a switch on NEXT or PREV). In STOMP
+  a footswitch with no job does nothing; in SCENES, a preset with no scene does nothing; PRESETS steps the presets and nothing
+  else (no boost, no pad).
+- **The web editor** (protocol 13): the MIDI section's **Base switches**; the scenes' grid and LIVE show the base's jobs in
+  italics; the switch dialog has the base's job, Nothing, Boost, **A setting between two values**, and **Change it in every
+  scene of this preset**. Scene 4's own switches now reach the editor (one bit of it was lost on the wire since beta 56).
+
+The room it takes: flash 32,180 bytes free (beta 61: 36,004), main RAM 1,984 free (2,016), the RAM code window 1,256 free
+(1,256). `INFO` says "v42 FX15". The start-up screen says `BETA 62`. The release image is unchanged (`d96b2adf`).
+
+### What to check
+
+1. The start-up screen says `BETA 62`. SETTINGS, BASE SWITCHES, PUSH: FOOT L `BOOST`, FOOT R `TAP`, CHOC A to D `NOTHING`,
+   EXP `AUTO`. HOME twice: back to SETTINGS.
+2. Both footswitches until the footer says `FOOTSW: STOMP`: FOOT L turns the boost on and off (the screen dark red), FOOT R
+   taps the tempo. Neither changes preset.
+3. The knob in SWITCHES' view moves the white ring over the seven tiles; the footer names each tile's job.
+4. A WAH on in the preset. PUSH on FOOT R's tile: turn to `WAH ON/OFF`, PUSH, `FOR THIS SCENE`, PUSH: back to PLAY. FOOT R
+   now switches the wah, and never changes preset.
+5. PUSH on CHOC B's tile: turn to a drive's `GAIN`, PUSH, ON 30 with the knob, PUSH, OFF 20, PUSH, turn to
+   `FOR THIS PRESET`, PUSH. B on the Chocolate: the gain goes to 30 (the tile lit), again to 20.
+6. PUSH on EXP's tile: a block's setting, its heel and toe, then `OFF: VOLUME`. The pedal moves it.
+7. Both footswitches until `FOOTSW: PRESETS`: the footswitches step the presets, and nothing else. In SCENES, a preset with no
+   scene: the footswitches do nothing.
+8. SAVE, switch off and on: the scene's jobs and the base are still there.
+9. The editor (reload the page), MIDI section, **Base switches**: set CHOC C to the delay on and off. The pedal's BASE
+   SWITCHES shows it at once; the scenes' grid shows C in italics.
+10. If anything goes wrong: `node tools/op.mjs log --count 1` right after, before anything else.
+
 ## Test build 61 (ettorebox beta 61): two Bluetooth names, and the web editor's diary
 
 Beta 60 with (MANUAL.md, section 7):

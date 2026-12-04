@@ -92,6 +92,10 @@ static int sw_last = -1, sw_n;                           /* ettorebox beta 56: a
 #define PX_SW_DO(i, ms) (sw_last = (int)(i), sw_n++)
 static int hold_last = -1, hold_d = -1, hold_n;        /* ettorebox beta 59: HOLD, a switch down or let go (ui.h ui_sw_hold) */
 #define PX_SW_HOLD(i, d) (hold_last = (int)(i), hold_d = (d), hold_n++)
+static int keep_last = -1, keep_n, back_n;             /* ettorebox beta 63: what a button's job changes, kept; taken back by its pair
+                                                        * (ui.h ui_choc_keep, ui_choc_back) */
+#define PX_CHOC_KEEP(i) (keep_last = (int)(i), keep_n++)
+#define PX_CHOC_BACK() (back_n++)
 #endif
 #include "px_midi_io.h"
 #if PX_OWN_FX
@@ -115,8 +119,9 @@ static void reset(void)
     cur_preset = 5; load_preset(5);
 #if PX_OWN_FX
     memset(&px_sr, 0, sizeof px_sr); px_sc.cur = 0; px_g6 = PX_G6_DEF; px_boost = 0;   /* (beta 56; beta 60: EXP CC OFF, LONG 51-54) */
-    sw_n = hold_n = scene_n = step_n = steps = exp_n = pad_presses = tap_notes = 0;   /* (the stand-ins' counts) */
-    sw_last = hold_last = hold_d = scene_last = exp_last = -1;
+    sw_n = hold_n = scene_n = step_n = steps = exp_n = pad_presses = tap_notes = keep_n = back_n = 0;   /* (the stand-ins' counts) */
+    sw_last = hold_last = hold_d = scene_last = exp_last = keep_last = -1;
+    memset(&mid_pair, 0, sizeof mid_pair);           /* (beta 63: no pair's first press) */
     mid_in_n = 0; memset(mid_last, 0, sizeof mid_last);
 #endif
     px_midi_service();                              /* first look: the pedal learns what it is playing */
@@ -483,15 +488,15 @@ int main(void)
         midi_enqueue(cc(0, 8 + PX_B_EQ, 127), 1); px_midi_service();
         int moment = PRESET.on[PX_B_EQ] == was;
         mid_cfg.each = 1;
-        midi_enqueue(cc(0, 1, 127), 2); midi_enqueue(cc(0, 1, 0), 3); px_midi_service();
+        midi_enqueue(cc(0, 1, 127), 2); midi_enqueue(cc(0, 1, 0), 600); px_midi_service();   /* (beta 63: 500 ms apart, not twice) */
         const int a = sw_n == 2 && sw_last == (int)PX_SW_A && hold_n == 0;
-        midi_enqueue(cc(0, 53, 0), 4); px_midi_service();
+        midi_enqueue(cc(0, 53, 0), 700); px_midi_service();
         const int l = scene_n == 1 && scene_last == 2;
         px_sw_clear(px_sc.cur);
         px_sr.sw[px_sc.cur & 3u][3u * (PX_SW_A + 1u)] = (uint8_t)(PX_J_HOLD << 4 | PX_B_DELAY);
-        midi_enqueue(cc(0, 2, 127), 5); midi_enqueue(cc(0, 2, 0), 6); px_midi_service();
-        const int h = hold_n == 0 && sw_n == 2;
-        midi_enqueue(cc(0, 8 + PX_B_EQ, 127), 7); midi_enqueue(cc(0, 8 + PX_B_EQ, 0), 8); px_midi_service();
+        midi_enqueue(cc(0, 2, 127), 1300); midi_enqueue(cc(0, 2, 0), 1301); px_midi_service();   /* (beta 63: apart from A's, no pair) */
+        const int h = hold_n == 0 && sw_n == 2 && back_n == 0;
+        midi_enqueue(cc(0, 8 + PX_B_EQ, 127), 1400); midi_enqueue(cc(0, 8 + PX_B_EQ, 0), 1401); px_midi_service();
         mid_cfg.each = 0;
         ok(moment && a && l && h && PRESET.on[PX_B_EQ] == was,
            "SWITCH LATCH: A's 127 and its 0 two presses, LONG C's 0 scene 3, a HOLD job nothing; CC 15 nothing either way");
@@ -726,6 +731,71 @@ int main(void)
         }
         fake_ms = 0;
     }
+    {   /* ettorebox beta 63: a double tap (SETTINGS' DOUBLE TAP PREV and DOUBLE TAP NEXT: which button, none at first; px_midi.h
+         * px_twice_press). The Chocolate keeps A+B and C+D for its banks and sends nothing for them, so the button chosen for the
+         * previous preset pressed twice less than 500 ms apart steps back, the next's forward. The first press does its job at
+         * once, kept (ui_choc_keep); the second takes it back (ui_choc_back), no job of its own. Releases between them change
+         * nothing. 500 ms or more apart, another button between, a button not chosen (the user's D, the tempo's tap), or a job
+         * that wants each press (TAP, a preset step, HOLD): each press its own job. On SETTINGS' page: nothing */
+        reset();
+        midi_enqueue(cc(0, 1, 127), 10000); midi_enqueue(cc(0, 1, 0), 10100); midi_enqueue(cc(0, 1, 127), 10300);
+        midi_enqueue(cc(0, 1, 0), 10400); px_midi_service();
+        ok(px_twice_btn(PX_G6_TWP) == 0u && px_twice_btn(PX_G6_TWN) == 0u && sw_n == 2 && back_n == 0 && step_n == 0 && hold_n == 2,
+           "no button at first: A twice, each its own job");
+        px_twice_set(PX_G6_TWP, 1u); px_twice_set(PX_G6_TWN, 3u);
+        ok(px_g6.flags == (1u << PX_G6_TWP | 3u << PX_G6_TWN), "A for the previous preset, C for the next: flags' bits 2-4 and 5-7");
+        int s0 = sw_n, h0 = hold_n;
+        midi_enqueue(cc(0, 1, 127), 11000); midi_enqueue(cc(0, 1, 0), 11100); midi_enqueue(cc(0, 1, 127), 11300); px_midi_service();
+        ok(sw_n == s0 + 1 && sw_last == (int)PX_SW_A && keep_last == (int)PX_SW_A && back_n == 1 && step_n == 1 && steps == -1,
+           "A twice 300 ms apart: A's job, taken back; the previous preset, no second job");
+        midi_enqueue(cc(0, 1, 0), 11400); px_midi_service();
+        ok(sw_n == s0 + 1 && step_n == 1 && hold_n == h0 + 2, "A twice: its releases only a HOLD's let-go");
+        midi_enqueue(cc(0, 3, 127), 12000); midi_enqueue(cc(0, 3, 0), 12150); midi_enqueue(cc(0, 3, 127), 12490); px_midi_service();
+        ok(sw_n == s0 + 2 && sw_last == (int)PX_SW_A + 2 && back_n == 2 && step_n == 2 && steps == 0,
+           "C twice 490 ms apart: C's job taken back, the next preset");
+        s0 = sw_n;
+        midi_enqueue(cc(0, 4, 127), 13000); midi_enqueue(cc(0, 4, 127), 13200); midi_enqueue(cc(0, 2, 127), 13500);
+        midi_enqueue(cc(0, 2, 127), 13600); px_midi_service();
+        ok(sw_n == s0 + 4 && back_n == 2 && step_n == 2, "D and B, chosen for neither, twice: each press its own job");
+        midi_enqueue(cc(0, 1, 127), 14000); midi_enqueue(cc(0, 1, 127), 14500); px_midi_service();
+        ok(sw_n == s0 + 6 && back_n == 2 && step_n == 2, "A twice 500 ms apart: each its own job");
+        midi_enqueue(cc(0, 3, 127), 15000); midi_enqueue(cc(0, 3, 127), 15100); midi_enqueue(cc(0, 3, 127), 15200); px_midi_service();
+        ok(sw_n == s0 + 8 && back_n == 3 && step_n == 3 && steps == 1, "C three times: the first two the next preset, the third a press of its own");
+        midi_enqueue(cc(0, 1, 127), 16000); midi_enqueue(cc(0, 3, 127), 16010); midi_enqueue(cc(0, 1, 127), 16300); px_midi_service();
+        ok(sw_n == s0 + 11 && back_n == 3 && step_n == 3, "A, C, A: no double tap, each its own job");
+        midi_enqueue(cc(0, 4, 127), 16400); midi_enqueue(cc(0, 1, 127), 16500); px_midi_service();
+        ok(sw_n == s0 + 13 && back_n == 3 && step_n == 3, "A, then D, then A 200 ms after the first: D between, no double tap");
+        {   /* (a job that wants each press: twice is its own, no double tap) */
+            px_g6.base[3u * (PX_SW_A + 2u)] = (uint8_t)(PX_J_TAP << 4);
+            px_g6.base[3u * PX_SW_A] = (uint8_t)(PX_J_HOLD << 4 | PX_B_DELAY);
+            s0 = sw_n; h0 = hold_n;
+            midi_enqueue(cc(0, 3, 127), 17000); midi_enqueue(cc(0, 3, 0), 17050); midi_enqueue(cc(0, 3, 127), 17200); px_midi_service();
+            const int tap = sw_n == s0 + 2 && back_n == 3 && step_n == 3;
+            midi_enqueue(cc(0, 1, 127), 18000); midi_enqueue(cc(0, 1, 0), 18100); midi_enqueue(cc(0, 1, 127), 18200); px_midi_service();
+            const int hold = sw_n == s0 + 2 && hold_n == h0 + 4 && hold_last == (int)PX_SW_A && hold_d == 1 && back_n == 3 && step_n == 3;
+            midi_enqueue(cc(0, 1, 0), 18300); px_midi_service();
+            ok(tap && hold && !px_twice_ok(PX_J_NEXT) && !px_twice_ok(PX_J_PREV) && px_twice_ok(PX_J_SCENE) && px_twice_ok(PX_J_BOOST),
+               "C on TAP, A on HOLD pressed twice: each press its own job; a preset step's button the same");
+            memset(px_g6.base + 3u * PX_SW_A, 0, 12u);
+        }
+        px_twice_set(PX_G6_TWN, 1u);
+        ok(px_twice_btn(PX_G6_TWP) == 0u && px_twice_btn(PX_G6_TWN) == 1u, "A chosen for the next preset too: the previous's row OFF");
+        s0 = sw_n;
+        midi_enqueue(cc(0, 1, 127), 19000); midi_enqueue(cc(0, 1, 127), 19200); midi_enqueue(cc(0, 3, 127), 19300);
+        midi_enqueue(cc(0, 3, 127), 19400); px_midi_service();
+        ok(sw_n == s0 + 3 && back_n == 4 && step_n == 4 && steps == 2, "A twice now the next preset; C, chosen for neither, its own job");
+        px_g6.flags = (uint8_t)(7u << PX_G6_TWP | 5u << PX_G6_TWN);
+        ok(px_twice_btn(PX_G6_TWP) == 0u && px_twice_btn(PX_G6_TWN) == 0u, "a value past D in the flags: no button");
+        px_g6.flags = 0; px_twice_set(PX_G6_TWP, 1u); px_twice_set(PX_G6_TWN, 3u);
+        ui_mode = M_MIDI;
+        midi_enqueue(cc(0, 1, 127), 20000); midi_enqueue(cc(0, 1, 127), 20100); px_midi_service();
+        ui_mode = M_CHAIN;
+        ok(sw_n == s0 + 3 && back_n == 4 && step_n == 4, "on SETTINGS' page: no job, no double tap");
+        mid_cfg.each = 1;                                /* (SWITCH LATCH: every message a press, twice the same) */
+        midi_enqueue(cc(0, 3, 127), 21000); midi_enqueue(cc(0, 3, 0), 21250); px_midi_service();
+        mid_cfg.each = 0;
+        ok(sw_n == s0 + 4 && back_n == 5 && step_n == 5 && steps == 3, "SWITCH LATCH: C's 127 and its 0 250 ms apart, the next preset");
+    }
     {   /* test build 41: the Chocolate by cable (SETTINGS' USB PORT on FOOTSW). chip/usb_host.c puts its packets in usb.c's ring
          * (source 1), so they act as a computer's; nothing is sent to it; while it is connected Bluetooth's musical messages are
          * not read (a Chocolate linked both ways would act twice); lost, Bluetooth is read again; back on COMPUTER the pedal's
@@ -754,10 +824,10 @@ int main(void)
         px_midi_service();
         ok(pop_out() == pc(0, 12) && pop_out() == 0, "COMPUTER again: a preset change on the pedal is sent, as before");
     }
-    {   /* ettorebox beta 56, beta 60: the boost from a controller. CC 69 does nothing any more. The Chocolate's button that is the
-         * boost's switch (SETTINGS' BOOST SWITCH on CHOC A: CC 1) switches it at its press, at once, and its job in the scene is
-         * not done; its release is nothing to the boost; its long press (CC 51) scene 1, the boost as it was; another button is not
-         * it; on SETTINGS' page a press does nothing; SWITCH LATCH: every message switches it */
+    {   /* ettorebox beta 56, beta 60: the boost from a controller. CC 69 does nothing any more. Beta 62: the boost is a switch's
+         * job (the base's or a scene's, ui.h ui_sw_do; up to beta 61 SETTINGS' BOOST SWITCH): the Chocolate's A on the base's
+         * BOOST is its press, at once, as any job; its release nothing but a HOLD's; its long press (CC 51) scene 1; on SETTINGS'
+         * page a press does nothing; SWITCH LATCH: every message its job */
         reset();
         midi_enqueue(cc(0, PXM_CC_BOOST, 127), 1); px_midi_service();
         const int on69 = px_boost;
@@ -765,28 +835,22 @@ int main(void)
         midi_enqueue(cc(0, PXM_CC_BOOST, 0), 2); px_midi_service();
         ok(!on69 && px_boost, "boost: CC 69 does nothing any more (127 not on, 0 not off)");
         px_boost = 0;
-        px_g6.boost_sw = 3u;                              /* (CHOC A, on CC 1) */
+        px_g6.base[3u * PX_SW_A] = (uint8_t)(PX_J_BOOST << 4);   /* (CHOC A, on CC 1: the base's BOOST) */
         fake_ms = 3; midi_enqueue(cc(0, 1, 127), 3); px_midi_service();
-        const int at_press = px_boost == 1 && sw_n == 0;
+        const int at_press = sw_n == 1 && sw_last == (int)PX_SW_A && px_sw_job(px_sc.cur, PX_SW_A) == PX_J_BOOST;
         fake_ms = 4; midi_enqueue(cc(0, 1, 0), 4); px_midi_service();
-        ok(at_press && px_boost && sw_n == 0 && scene_n == 0, "boost: CHOC A its switch: on at the press, at once, A's job not done; the release nothing to it");
-        fake_ms = 5; midi_enqueue(cc(0, 1, 127), 5); midi_enqueue(cc(0, 1, 0), 6); px_midi_service();
-        ok(!px_boost, "boost: a second press, off");
+        ok(at_press && sw_n == 1 && scene_n == 0, "boost: CHOC A on the base's BOOST: its job at the press, at once; the release nothing");
         fake_ms = 1000; midi_enqueue(cc(0, 51, 127), 1000); fake_ms = 1700; midi_enqueue(cc(0, 51, 0), 1700); px_midi_service();
-        ok(!px_boost && scene_n == 1 && scene_last == 0, "boost: A's long press (CC 51): scene 1, the boost as it was");
-        midi_enqueue(cc(0, 2, 127), 1800); midi_enqueue(cc(0, 2, 0), 1900); px_midi_service();
-        ok(!px_boost && sw_n == 1 && sw_last == (int)PX_SW_A + 1, "boost: CHOC B (CC 2) is not its switch: its press, its own job");
+        ok(sw_n == 1 && scene_n == 1 && scene_last == 0, "boost: A's long press (CC 51): scene 1, no job");
         ui_mode = M_MIDI;
         midi_enqueue(cc(0, 1, 127), 2000); px_midi_service();
         ui_mode = M_CHAIN;
         midi_enqueue(cc(0, 1, 0), 2100); px_midi_service();
-        const int page = !px_boost;
+        const int page = sw_n == 1;
         mid_cfg.each = 1;
-        midi_enqueue(cc(0, 1, 127), 2200); px_midi_service();
-        const int e1 = px_boost;
-        midi_enqueue(cc(0, 1, 0), 2300); px_midi_service();
+        midi_enqueue(cc(0, 1, 127), 2200); midi_enqueue(cc(0, 1, 0), 2800); px_midi_service();   /* (beta 63: 500 ms apart, not twice) */
         mid_cfg.each = 0;
-        ok(page && e1 && !px_boost && sw_n == 1, "boost: on SETTINGS' page A's press nothing; SWITCH LATCH: 127 on, then 0 off");
+        ok(page && sw_n == 3, "boost: on SETTINGS' page A's press nothing; SWITCH LATCH: 127 its job, 0 its job again (on, off)");
         px_boost = 1; px_g6.flags = 0; PX_BOOST_KEEP();
         const int gone = !px_boost;
         px_boost = 1; px_g6.flags = PX_G6_KEEP; PX_BOOST_KEEP();

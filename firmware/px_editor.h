@@ -23,7 +23,16 @@
 #define ED_H1 0x4Fu
 #define ED_H2 0x50u
 #if PX_OWN_FX
-#define ED_PROTO 12u                            /* 12: ettorebox beta 60: GLOBALS' long presses (px_midi.h px_g6.lng, after
+#define ED_PROTO 14u                            /* 14: ettorebox beta 63: GLOBALS ends with one byte more, after the base:
+                                                 * bit 0 the Chocolate linked by Bluetooth (SETTINGS' CHOC BLUETOOTH, px_midi.h
+                                                 * PX_G6_CHOCBT), bits 1-3 the button pressed twice for the previous preset
+                                                 * (DOUBLE TAP PREV: 0 none, 1-4 A-D), bits 4-6 the next's (DOUBLE TAP NEXT;
+                                                 * the same as the previous: none); a write without it keeps all three;
+                                                 * 13: ettorebox beta 62: the base switches (px_midi.h px_g6.base) after
+                                                 * GLOBALS' long presses, read and written; a switch's job of 4 bits (BOOST,
+                                                 * NOTHING, PARAM + k), its fourth bit in the table's byte 22 on the wire
+                                                 * (ed_sw_byte), in SCENE and GLOBALS; GLOBALS' boost switch always 0 (a job
+                                                 * now), flags BOOST STAYS alone; 12: ettorebox beta 60: GLOBALS' long presses (px_midi.h px_g6.lng, after
                                                  * the boost's byte, read and written), INFO's catalogue fingerprint (3 bytes
                                                  * after the name's length, ed_cat_sum); the pedal reads no number of its own
                                                  * from a controller any more (px_midi_io.h); 11: ettorebox beta 59: scene names of up to 8 letters (SCENE: 4, n, 8
@@ -246,8 +255,21 @@ static uint32_t ed_bpm10_of(const uint8_t *a) { const uint32_t v = a[0] | (uint3
 #if PX_OWN_FX
 /* protocol 10 (ettorebox beta 56): a scene's sound (px_midi.h px_snap_of: each block's model and five settings, GT's guitar
  * input left out) and its switches (px_sr.sw: 6 switches of 3 bytes, the expression pedal's 4; its two-job bit, 0x80 on the
- * pedal, is 0x40 here: SysEx bytes are 7 bits) */
-static uint32_t ed_sw_byte(const uint8_t *s, uint32_t i) { return i == PX_SW_EXP + 1u ? (s[i] & 7u) | (s[i] & PX_E_DUAL ? 0x40u : 0u) : s[i]; }
+ * pedal, is 0x40 here: SysEx bytes are 7 bits). Protocol 13 (ettorebox beta 62): a job's fourth bit (BOOST 8 and up), 0x80 of
+ * a switch's first byte on the pedal, is bit i of byte 22 here (PX_SW_EXT, spare on the pedal); the base's table the same */
+static uint32_t ed_sw_byte(const uint8_t *s, uint32_t i)
+{
+    if (i == PX_SW_EXP + 1u) return (s[i] & 7u) | (s[i] & PX_E_DUAL ? 0x40u : 0u);
+    if (i == PX_SW_EXT) { uint32_t x = 0; for (uint32_t k = 0; k < PX_SW_N; k++) x |= (uint32_t)(s[3u * k] >> 7) << k; return x; }
+    return i < PX_SW_EXP && i % 3u == 0u ? s[i] & 0x7Fu : s[i];
+}
+static void ed_sw_from(uint8_t *s, const uint8_t *q)  /* (a table from the wire, as ed_sw_byte sends it) */
+{
+    memcpy(s, q, PX_SR_SW);
+    for (uint32_t k = 0; k < PX_SW_N; k++) s[3u * k] = (uint8_t)((q[3u * k] & 0x7Fu) | (q[PX_SW_EXT] >> k & 1u) << 7);
+    s[PX_SW_EXT] = 0;
+    s[PX_SW_EXP + 1u] = (uint8_t)((q[PX_SW_EXP + 1u] & 7u) | (q[PX_SW_EXP + 1u] & 0x40u ? PX_E_DUAL : 0u));
+}
 static int ed_snap_ok(const uint8_t *q)
 {
     for (uint32_t b = 0; b < PX_NBLK; b++) {
@@ -281,9 +303,7 @@ static int ed_sw_ok(const uint8_t *q)
 }
 static void ed_sw_set(uint32_t sn, const uint8_t *q)
 {
-    uint8_t *const s = px_sr.sw[sn];
-    memcpy(s, q, PX_SR_SW);
-    s[PX_SW_EXP + 1u] = (uint8_t)((q[PX_SW_EXP + 1u] & 7u) | (q[PX_SW_EXP + 1u] & 0x40u ? PX_E_DUAL : 0u));
+    ed_sw_from(px_sr.sw[sn], q);
     px_sr.flags |= (uint8_t)(0x10u << sn);
     if (sn == px_sc.cur) px_midi_dual_sync(cur_preset);
 }
@@ -314,7 +334,8 @@ static uint32_t ed_cat_sum(void)
     return h;
 }
 #endif
-/* GLOBALS: choc A-D, exp cc, exp heel, exp toe, boost switch, flags, the 4 starting points, the 52 boosts (127: OFF or none) */
+/* GLOBALS: choc A-D, exp cc, exp heel, exp toe, boost switch (0 from beta 62: the boost is a job of the base switches), flags,
+ * the 4 starting points, the 52 boosts (127: OFF or none) */
 #define ED_G6_LEN (4u + 5u + 4u + 52u)
 static void ed_g6_put(const px_g6_t *g)
 {
@@ -328,7 +349,10 @@ static int ed_g6_take(const uint8_t *a, px_g6_t *g)
 {
     uint32_t i;
     for (i = 0; i < 4u; i++) g->choc[i] = a[i] == 127u ? 0xFFu : a[i];
-    g->exp_cc = a[4] == 127u ? 0xFFu : a[4]; g->exp_lo = a[5]; g->exp_hi = a[6]; g->boost_sw = a[7]; g->flags = a[8];
+    g->exp_cc = a[4] == 127u ? 0xFFu : a[4]; g->exp_lo = a[5]; g->exp_hi = a[6];
+    g->boost_sw = 0; g->flags = (uint8_t)((g->flags & ~PX_G6_KEEP) | (a[8] & PX_G6_KEEP));   /* (beta 62: an older editor's boost
+                                                        * switch is not taken: the base keeps the boost's job; BOOST STAYS alone.
+                                                        * Beta 63: the other flags as g has them, GLOBALS' last byte's) */
     for (i = 0; i < 4u; i++) g->start[i] = a[9u + i] == 127u ? 0xFFu : a[9u + i];
     for (i = 0; i < 52u; i++) g->boost[i] = a[13u + i];
     return px_g6_valid(g);
@@ -760,6 +784,8 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                                                         * sound, the one playing as it is now (127: none kept), then its switches */
         for (k = 0; k < PX_SC_N; k++) for (i = 0; i < PX_SR_SW; i++) ed_b(ed_sw_byte(px_sr.sw[k], i));
         ed_scn(px_scn, PX_SCN_HEAD, PX_SCN_LEN); ed_scn(px_scn_saved, PX_SCN_HEAD, PX_SCN_LEN);   /* (protocol 11: letters 4 to 8) */
+        ed_b(px_sr.flags >> 7);                        /* (protocol 13: the flags' bit 7, scene 4's switches of its own, which
+                                                        * the 7-bit byte above loses) */
         break;
 #endif
 #if PX_OWN_FX
@@ -781,12 +807,20 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
                                                         * nothing written (the LIVE page's BOOST, as CC 69) */
         rc = 0;
         if (n >= ED_G6_LEN + 1u) {
-            px_g6_t g;
+            px_g6_t g = px_g6;                         /* (what an older editor does not send stays) */
             uint32_t i;
             for (i = 0; i < 4u; i++)                   /* (protocol 12: the long presses after the boost's byte; an editor before
                                                         * it sends none, and they stay) */
                 g.lng[i] = n >= ED_G6_LEN + 5u ? (a[ED_G6_LEN + 1u + i] == 127u ? 0xFFu : a[ED_G6_LEN + 1u + i]) : px_g6.lng[i];
-            if (!ed_g6_take(a, &g)) rc = 1;
+            if (n >= ED_G6_LEN + 5u + PX_SR_SW) {      /* (protocol 13: the base switches after them) */
+                if (ed_sw_ok(a + ED_G6_LEN + 5u)) ed_sw_from(g.base, a + ED_G6_LEN + 5u); else rc = 1;
+            }
+            if (n >= ED_G6_LEN + 6u + PX_SR_SW) {      /* (protocol 14: the Chocolate by Bluetooth, the double taps' buttons) */
+                const uint32_t f = a[ED_G6_LEN + 5u + PX_SR_SW], pv = (f >> 1) & 7u, nx = (f >> 4) & 7u;
+                g.flags = (uint8_t)((g.flags & PX_G6_KEEP) | ((f & 1u) ? PX_G6_CHOCBT : 0u) | (pv <= 4u ? pv : 0u) << PX_G6_TWP |
+                                    (nx <= 4u && nx != pv ? nx : 0u) << PX_G6_TWN);
+            }
+            if (rc || !ed_g6_take(a, &g)) rc = 1;
             else {
                 px_g6 = g; px_boost = (uint8_t)(a[ED_G6_LEN] & 1u);
                 rc = st_commit() ? 2 : 0;
@@ -795,6 +829,9 @@ static UI_SMALL void ed_handle(const uint8_t *a, uint32_t n)   /* a: the args, a
         else if (n) rc = 1;
         ed_b((uint32_t)rc); ed_g6_put(&px_g6); ed_b(px_boost);
         for (uint32_t i = 0; i < 4u; i++) ed_b(px_g6.lng[i]);   /* (protocol 12) */
+        for (uint32_t i = 0; i < PX_SR_SW; i++) ed_b(ed_sw_byte(px_g6.base, i));   /* (protocol 13) */
+        ed_b(((px_g6.flags & PX_G6_CHOCBT) ? 1u : 0u) | px_twice_btn(PX_G6_TWP) << 1 | px_twice_btn(PX_G6_TWN) << 4);   /* (protocol
+                                                        * 14) */
         break;
     case ED_PATH:                                      /* protocol 10 (ettorebox beta 56): the playing preset's parallel section,
                                                         * path B (px_midi.h px_path_*): nothing (read), or split, merge, path B's

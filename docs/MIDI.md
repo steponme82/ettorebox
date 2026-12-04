@@ -13,7 +13,9 @@ controller. It reads only the numbers SETTINGS names: the Chocolate's A to D (CH
 the button's job in the scene playing, at once), their long presses (LONG A to LONG D, CC 51 to 54 at first: the Chocolate
 tells a long press itself; scenes 1 to 4) and the expression pedal (EXP CC, OFF at first); Program Change and the clock as
 below. Every other message is only shown (the MIDI page, the web editor's monitor). With SEND on it still sends the numbers
-below for what you change on it. [MANUAL.md](MANUAL.md), "6. Controllers".
+below for what you change on it. Since beta 63 the button you choose pressed twice steps to the previous preset, another
+to the next (SETTINGS' DOUBLE TAP PREV and DOUBLE TAP NEXT, OFF at first), and the pedal links the Chocolate by Bluetooth
+only with SETTINGS' CHOC BLUETOOTH on (OFF at first). [MANUAL.md](MANUAL.md), "6. Controllers".
 
 ## What the pedal does
 
@@ -110,24 +112,41 @@ for them.
 ## Each scene's switches (ettorebox beta 56)
 
 Since beta 56 the Bluetooth image learns no controls: the sections below, from "Learned on the pedal" to "PLAY VIEW", tell
-how test builds 40 to beta 55 worked. In their place each scene of a preset says what each switch does (MANUAL.md, 6.3):
+how test builds 40 to beta 55 worked. In their place each scene of a preset says what each switch does (MANUAL.md, 6.3);
+since beta 62 a switch the scene gives no job of its own does the base's (SETTINGS' BASE SWITCHES, the same in every preset):
 
 - **The Chocolate's A to D** send CC 1 to 4 by default; SETTINGS' CHOC A to CHOC D, or the editor's MIDI section, Controller,
   change the numbers (OFF: none). A press does its job in the scene playing, at once (beta 60; before, when it was let go):
-  nothing, a block on and off, a block's two models in turn, a scene, TAP, the next or the previous preset, HOLD.
+  nothing, a block on and off, a block's two models in turn, a scene, TAP, the next or the previous preset, HOLD; since
+  beta 62 also the boost and a block's setting between two values (a press its ON value, the next its OFF one).
 - **Their long presses** (beta 60): the Chocolate tells a long press from a short one itself and sends its own numbers for
   it, CC 51 to 54 by default (SETTINGS' LONG A to LONG D); they recall scenes 1 to 4 in every preset. Until beta 59 the pedal
   timed a hold of A to D itself (0.6 s, the Chocolate in its mode 4, Press-Release).
+- **A double tap** (beta 63): you choose the button: SETTINGS' DOUBLE TAP PREV (the previous preset) and DOUBLE TAP NEXT
+  (the next), each OFF or A to D, OFF at first; one button cannot do both. That button pressed twice within half a second
+  steps the preset, in every mode, from the CHOC A to CHOC D numbers: by Bluetooth or by cable alike. The first press does
+  its job at once, as always; the second takes it back (a block, a setting, a model, a scene, the boost) before the preset
+  steps. The other buttons, and a chosen one whose job in the scene playing is TAP, NEXT or PREVIOUS PRESET, or HOLD, keep
+  each press their own (a tap of the tempo stays a tap). The Chocolate keeps A and B pressed together (its E) and C and D
+  (its F) for its own banks and sends nothing for them (seen on the pedal: `LAST:` does not change), so those cannot step
+  the presets. The editor's MIDI section has the same choice (Controller, Double tap).
+- **The Chocolate by Bluetooth** (beta 63): the pedal looks for it only with SETTINGS' CHOC BLUETOOTH on (OFF at first; the
+  editor's MIDI section, Controller, Chocolate by Bluetooth). Its link brought noise into the sound. Off, the phone's music
+  and the editor and MIDI apps over Bluetooth stay, and the Chocolate still works by cable (MANUAL.md, 6.2). A Chocolate
+  Plus on H links the pedal by itself, as a phone does: off, the pedal asks it its name and ends its link.
 - **The expression pedal** has no number until SETTINGS' EXP CC is set (beta 60; CC 117 before), with EXP HEEL and EXP TOE for its travel. In each
   scene it is the pedal's own (as CC 117 always was: a WHAMMY that is on, else a WAH or AUTO WAH that is on, else the
-  volume), nothing, or a block's setting from heel to toe, with the volume while that block is off (two jobs).
-- **The pedal's FOOT L and FOOT R** do their scene's job in PLAY's SWITCHES view.
-- **CC 69: the boost**, on at 64 and up, off below, from any controller. SETTINGS' BOOST SWITCH can make one of the six
-  switches the boost's in every scene.
+  volume), nothing, or a block's setting from heel to toe, with the volume while that block is off (two jobs); since beta 62
+  the base's where the scene sets none.
+- **The pedal's FOOT L and FOOT R** do their job in STOMP (PLAY's SWITCHES view): the scene's own, else the base's, the
+  boost and the tap at first. Since beta 62 one with no job does nothing: the presets are stepped in PRESETS.
+- **CC 69: the boost**, on at 64 and up, off below, from any controller. A switch on the BOOST job turns it on and off
+  (beta 62: FOOT L in the base; up to beta 61, SETTINGS' BOOST SWITCH, one of the six in every scene).
 - **The other numbers** are the pedal's own, as in the map above, for any controller, the Chocolate's other buttons too.
 
 The jobs are set in the web editor (the scenes' grid, Switches; the phone's LIVE page) or on the pedal (PLAY's SWITCHES
-view, PUSH). They are part of the preset: a change until SAVE. The monitor in the editor's MIDI section names what a
+view, PUSH on a tile). They are part of the preset: a change until SAVE. The base is set in SETTINGS' BASE SWITCHES or the
+editor's MIDI section, Base switches, and kept with the settings, not with a preset. The monitor in the editor's MIDI section names what a
 message does.
 
 ## Learned on the pedal (the Bluetooth test image, test build 40; until beta 55)

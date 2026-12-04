@@ -48,8 +48,10 @@ and what to check on each.
 
 1. Music from the phone over Bluetooth (A2DP), mixed with the guitar. The pairing is kept, and the last phone is called back
    at power-on.
-2. A Bluetooth MIDI footswitch: the regular M-VAVE Chocolate links to the pedal directly, with the pedal as its central.
-   The Chocolate by USB cable works too (the pedal as its USB MIDI host, through an OTG adapter with a charging input).
+2. A Bluetooth MIDI footswitch: the regular M-VAVE Chocolate links to the pedal directly, with the pedal as its central,
+   when SETTINGS' CHOC BLUETOOTH is on (off at first since beta 63: its link brought noise into the sound). The Chocolate
+   by USB cable works too (the pedal as its USB MIDI host, through an OTG adapter with a charging input). A button of your
+   choice pressed twice steps to the previous preset, another to the next (SETTINGS' DOUBLE TAP PREV and NEXT).
 3. The web editor over Bluetooth (MIDIWeb on an iPhone), beside the footswitch and the music.
 4. Controls learned on the pedal itself, each a preset's own: hold FX on a setting or a block's ON row, then a switch or a
    pedal, with the heel and the toe set on a guided page.

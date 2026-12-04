@@ -27,8 +27,10 @@ const FX = !!process.env.EDSIM_FX;           // the Bluetooth audio image's (tes
 const NOFIT = !!process.env.EDSIM_NOFIT;     // ettorebox beta 57's (-DPX_AMP_FIT=0): no fitted amp, INFO "FX12"; beta 58 "FX13"; 59 "FX14";
                                              // 60 "FX15"
 const FXV = NOFIT ? "v39 FX15" : "v39 FX11";
-const FXP = 12;                              // the Bluetooth image's editor protocol (ettorebox beta 60: GLOBALS' long presses, INFO's
-                                             // catalogue fingerprint; the pedal reads only A-D, their long presses and the pedal)
+const FXP = 14;                              // the Bluetooth image's editor protocol (ettorebox beta 63: GLOBALS' last byte, the Chocolate
+                                             // by Bluetooth and a button twice; 13, beta 62: GLOBALS' base switches, a job's
+                                             // fourth bit; 12, beta 60: GLOBALS' long presses, INFO's catalogue fingerprint; the pedal
+                                             // reads only A-D, their long presses and the pedal)
 const SIM = process.env.EDSIM || join(ROOT, "build", BLE ? "edsim_bt" : "edsim");
 const TMP = mkdtempSync(join(tmpdir(), "opedit-"));
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
@@ -519,8 +521,8 @@ if (FX) {
   ed = new Editor(s.access);
   const inf = await ed.connect();
   const eq = cat.blocks.findIndex((b) => b.label === "EQ"), dly = cat.blocks.findIndex((b) => b.label === "DLY");
-  ok(inf.proto === FXP && ed.hasLong && !ed.hasPresetLearn && ed.hasScenes && ed.hasScenes10 && ed.hasInputPerPreset && ed.sceneNameMax === 8,
-     "protocol 12 (ettorebox beta 60; 11, beta 59; 10, beta 56): the long presses, scenes with their sounds and switches, names of 8 letters, MAP's settings bytes, the preset's input; nothing learned (6 to 9: a preset's own controls)");
+  ok(inf.proto === FXP && ed.hasLong && ed.hasBase && !ed.hasPresetLearn && ed.hasScenes && ed.hasScenes10 && ed.hasInputPerPreset && ed.sceneNameMax === 8,
+     "protocol 13 (beta 62; 12, beta 60; 11, beta 59; 10, beta 56): the base, the long presses, scenes with their sounds and switches, names of 8 letters, MAP's settings bytes, the preset's input; nothing learned (6 to 9: a preset's own controls)");
   // MAP: GUITAR TONE and PICKUP, PLAY VIEW, SCENE+SWITCH, SCENE FOOTSW
   let m = await ed.pedalMap();
   ok(m.rc === 0 && m.more && m.more.tone === 0 && m.more.pickup === 0 && m.more.view === 0 && !m.more.sceneWins && !m.more.feetPresets,
@@ -577,15 +579,18 @@ if (FX) {
     let st0 = await ed.state();
     ok(st0.boost && st0.boost.on === false && st0.boost.db === 6, "STATE (protocol 10): the boost off, this preset's +6 dB");
     let g = await ed.globals();
+    const jobs = (t) => `${t.sw.map((x) => x.job).join()}|${t.exp.job}`;
     ok(g.rc === 0 && g.choc.join() === "1,2,3,4" && g.expCc === null && g.expHeel === 0 && g.expToe === 127 && g.boostSw === 0 && !g.boostStays &&
-       g.start.every((x) => x === null) && g.boostDb.every((d) => d === 6) && !g.boostOn && Array.isArray(g.long) && g.long.join() === "51,52,53,54",
-       "GLOBALS: the Chocolate on CC 1-4, their long presses on CC 51-54 (protocol 12), the pedal OFF (no number), from 0 to 127, no boost switch, the boost +6 dB everywhere and off");
+       g.start.every((x) => x === null) && g.boostDb.every((d) => d === 6) && !g.boostOn && Array.isArray(g.long) && g.long.join() === "51,52,53,54" &&
+       g.base && jobs(g.base) === "8,4,0,0,0,0|0",
+       "GLOBALS: the Chocolate on CC 1-4, their long presses on CC 51-54 (protocol 12), the pedal OFF (no number), from 0 to 127, no boost switch, the boost +6 dB everywhere and off; the base (protocol 13): FOOT L BOOST, FOOT R TAP, A-D nothing, the pedal its own");
     const bd = [...g.boostDb]; bd[slot] = 9;
-    g = await ed.setGlobals({ ...g, choc: [20, null, 3, 4], boostSw: 3, boostStays: true, boostDb: bd, boostRaw: null, boostOn: true, start: [slot, null, null, null],
+    const baseA = (j) => ({ sw: g.base.sw.map((x, i) => (i === 2 ? { job: j, block: 0, a: 0, b: 0 } : { ...x })), exp: { ...g.base.exp } });
+    g = await ed.setGlobals({ ...g, choc: [20, null, 3, 4], boostSw: 3, base: baseA(8), boostStays: true, boostDb: bd, boostRaw: null, boostOn: true, start: [slot, null, null, null],
       long: [60, null, 53, 54], expCc: 117 });
     st0 = await ed.state();
-    ok(g.rc === 0 && g.choc[0] === 20 && g.choc[1] === null && g.boostSw === 3 && g.boostStays && g.boostDb[slot] === 9 && g.boostOn && g.start[0] === slot &&
-       st0.boost.on && st0.boost.db === 9, "GLOBALS: A on CC 20, B off, the boost on A, it stays, this preset +9 dB, on; a starting point; STATE says so");
+    ok(g.rc === 0 && g.choc[0] === 20 && g.choc[1] === null && g.boostSw === 0 && jobs(g.base) === "8,4,8,0,0,0|0" && g.boostStays && g.boostDb[slot] === 9 && g.boostOn && g.start[0] === slot &&
+       st0.boost.on && st0.boost.db === 9, "GLOBALS: A on CC 20, B off, the base's A on BOOST (protocol 13: no boost switch, 0), it stays, this preset +9 dB, on; a starting point; STATE says so");
     ok(g.long.join() === "60,,53,54" && g.long[1] === null && g.expCc === 117, "GLOBALS (protocol 12): LONG A on CC 60, LONG B OFF (127 on the wire); the pedal on CC 117");
     const bad = await ed.setGlobals({ ...g, expHeel: 50, expToe: 50 });
     ok(bad.rc === 1 && bad.expToe === 127, "GLOBALS: the heel and the toe the same: refused, the ones set kept");
@@ -598,11 +603,47 @@ if (FX) {
       ok(old.rc === 0 && old.long.join() === "60,,53,54" && bad126.rc === 1 && bad126.long.join() === "60,,53,54",
          "GLOBALS (protocol 12): an editor before 12 sends no long presses, they stay; LONG A on CC 126 refused, the ones set kept");
     }
+    {   // protocol 13 (ettorebox beta 62): the base switches after the long presses, a job's fourth bit in byte 22; an editor of 12
+        // sends none, they stay; a job of 15 or a heel past 100 refused, the base kept
+      const p13 = ed.info, set = { sw: g.base.sw.map((x) => ({ ...x })), exp: { ...g.base.exp } };
+      set.sw[5] = { job: 12, block: dly, a: 70, b: 20 };
+      set.exp = { job: 2, block: dly, k: 1, dual: true, heel: 10, toe: 90 };
+      const b13 = await ed.setGlobals({ ...g, base: set }), d = b13.base.sw[5];
+      ok(b13.rc === 0 && d.job === 12 && d.block === dly && d.a === 70 && d.b === 20 && b13.base.sw[2].job === 8 &&
+         b13.base.exp.job === 2 && b13.base.exp.k === 1 && b13.base.exp.dual && b13.base.exp.heel === 10 && b13.base.exp.toe === 90,
+         "GLOBALS (protocol 13): the base's D on DLY's third setting, 70 pressed, 20 again; the pedal on DLY's second, two jobs: written, read back");
+      ed.info = { ...p13, proto: 12 };
+      const old12 = await ed.setGlobals({ ...b13, base: { ...set, sw: set.sw.map(() => ({ job: 0, block: 0, a: 0, b: 0 })) } });
+      ed.info = p13;
+      const bad15 = await ed.setGlobals({ ...b13, base: { ...set, sw: set.sw.map((x, i) => (i === 0 ? { job: 15, block: 0, a: 0, b: 0 } : x)) } });
+      const bad101 = await ed.setGlobals({ ...b13, base: { ...set, exp: { ...set.exp, heel: 101 } } });
+      ok(old12.rc === 0 && old12.base.sw[5].job === 12 && bad15.rc === 1 && bad15.base.sw[0].job === 8 && bad101.rc === 1 && bad101.base.exp.heel === 10,
+         "GLOBALS (protocol 13): an editor of 12 sends no base, it stays; a job of 15, a heel of 101: refused, the base kept");
+      g = await ed.setGlobals({ ...b13, base: baseA(8) });
+      ok(g.rc === 0 && jobs(g.base) === "8,4,8,0,0,0|0", "GLOBALS (protocol 13): the base as before (A BOOST)");
+    }
+    {   // protocol 14 (ettorebox beta 63): GLOBALS' last byte, the Chocolate by Bluetooth (off at first) and the double taps'
+        // buttons (none at first); an editor of 13 sends no byte, all three stay
+      const p14 = ed.info;
+      ok(g.chocBt === false && g.twicePrev === 0 && g.twiceNext === 0, "GLOBALS (protocol 14): the Chocolate not linked by Bluetooth, no double tap, at first");
+      const c1 = await ed.setGlobals({ ...g, chocBt: true, twicePrev: 2, twiceNext: 4 });
+      ed.info = { ...p14, proto: 13 };
+      const c13 = await ed.setGlobals({ ...c1, chocBt: false, twicePrev: 0, twiceNext: 0 });
+      ed.info = p14;
+      ok(c1.rc === 0 && c1.chocBt === true && c1.twicePrev === 2 && c1.twiceNext === 4 && c13.rc === 0 && c13.chocBt === true &&
+         c13.twicePrev === 2 && c13.twiceNext === 4,
+         "GLOBALS (protocol 14): linked by Bluetooth, B the previous, D the next: written, read back; an editor of 13 sends no byte, all stay");
+      const same = await ed.setGlobals({ ...c13, twicePrev: 3, twiceNext: 3 });
+      ok(same.rc === 0 && same.twicePrev === 3 && same.twiceNext === 0, "GLOBALS (protocol 14): C for both: the next's none");
+      g = await ed.setGlobals({ ...same, chocBt: false, twicePrev: 0, twiceNext: 0 });
+      ok(g.rc === 0 && g.chocBt === false && g.twicePrev === 0 && g.twiceNext === 0 && g.boostStays === c13.boostStays,
+         "GLOBALS (protocol 14): back as at first, BOOST STAYS untouched");
+    }
     g = await ed.setGlobals({ ...g, choc: [1, 2, 3, 4], boostOn: false });
     g = await ed.boost(true);
     ok(g.rc === 0 && g.boostOn && g.choc.join() === "1,2,3,4" && (await ed.state()).boost.on, "GLOBALS, one byte: the boost on alone (the LIVE page's BOOST)");
-    {   // protocol 12 (ettorebox beta 60): CC 69 is no number of the pedal's any more; the Chocolate's A, the boost's switch here
-        // (BOOST SWITCH on CHOC A, CC 1), switches it at its press, its release nothing
+    {   // protocol 12 (ettorebox beta 60): CC 69 is no number of the pedal's any more; the Chocolate's A, on BOOST here (the
+        // base's A, protocol 13; BOOST SWITCH on CHOC A before), switches it at its press, its release nothing
       let pushed = null;
       ok(await ed.watch(true) > 0, "WATCH: on");
       ed.onState = (x) => { pushed = x; };
@@ -672,6 +713,13 @@ if (FX) {
     s10 = await ed.sceneRecall(here);
     s10 = await ed.sceneForget(third);
     ok(!(s10.set >> third & 1) && s10.switches[third] === null && s10.sounds[third] === null, "SCENE: forgotten, its sound and its switches go too");
+    if (ed.hasBase) {   // protocol 13: scene 4's own switches, the flags' bit 7 in a byte of its own (the 7-bit flags byte loses it)
+      s10 = await ed.sceneSwitches(3, sw);
+      const four = s10.switches[3], f4 = s10.flags;
+      s10 = await ed.sceneForget(3);
+      ok(four && four.sw[0].job === 1 && four.sw[0].block === dly && four.exp.k === 2 && (f4 & 0x80) && s10.switches[3] === null,
+         "SCENE 8 (protocol 13): scene 4's own switches come back (the flags' bit 7 in a byte of its own); forgotten, they go");
+    }
     for (const n of [other, here]) await ed.sceneForget(n);   // (as the scenes' tests below begin: none stored)
     await ed.setPath({ split: null });
     // wholeOf / putWhole (moving a preset, docs/edpresets.js): a preset with scenes of its own, path B and switches, read whole,
@@ -806,8 +854,9 @@ if (FX) {
   ok(m.more.volAt === 1, "power cycle: VOL PEDAL still BEFORE DLY (test build 51)");
   {
     const g8 = await ed.globals();
-    ok(g8.rc === 0 && g8.long && g8.long.join() === "60,,53,54" && g8.expCc === 117 && g8.choc.join() === "1,2,3,4",
-       "power cycle: LONG A on CC 60, LONG B OFF, EXP CC 117 still there (protocol 12, the store's OPG7)");
+    ok(g8.rc === 0 && g8.long && g8.long.join() === "60,,53,54" && g8.expCc === 117 && g8.choc.join() === "1,2,3,4" &&
+       g8.base && g8.base.sw.map((x) => x.job).join() === "8,4,8,0,0,0",
+       "power cycle: LONG A on CC 60, LONG B OFF, EXP CC 117, the base's A on BOOST still there (protocols 12, 13: the store's OPG8)");
   }
   ok((await ed.state()).slot === other, "power cycle: the pedal starts on the slot saved last");
   sc = await ed.scenes();
@@ -875,20 +924,63 @@ if (FX) {
   const e2 = (await now()).p[dly][2];
   ok(e0 === 50 && g.rc === 0 && g.expCc === 117 && e1 === 100 && e2 === 0,
      "#cc: EXP CC OFF, CC 117 nothing; set to 117, the scene's pedal: DLY's third setting 100 at the toe, 0 at the heel");
-  g = await ed.setGlobals({ ...g, boostSw: 3 });
+  {   // protocol 13 (ettorebox beta 62): C on the DELAY's third setting between 70 and 20, a scene's own; D NOTHING over the base's
+      // BOOST; then A on BASE: the base's BOOST
+    const t = { sw: [{ job: 0 }, { job: 0 }, { job: 1, block: dly, a: 0, b: 0 }, { job: 7, block: rev, a: 0, b: 0 }, { job: 12, block: dly, a: 70, b: 20 }, { job: 9 }],
+      exp: { job: 2, block: dly, k: 2, dual: false, heel: 0, toe: 100 } };
+    sc = await ed.sceneSwitches(sc0, t);
+    const gb = await ed.globals(), base = { sw: gb.base.sw.map((x, i) => (i === 2 || i === 5 ? { job: 8, block: 0, a: 0, b: 0 } : { ...x })), exp: { ...gb.base.exp } };
+    g = await ed.setGlobals({ ...gb, base });
+    await cc(3, 127, 150); await cc(3, 0, 400);         // (beta 63: the next press half a second later, no pair pressed twice)
+    const p1 = (await now()).p[dly][2];
+    await cc(3, 127, 150); await cc(3, 0, 60);
+    const p2 = (await now()).p[dly][2];
+    await cc(4, 127, 150); await cc(4, 0, 60);
+    const d4 = await now();
+    ok(sc.rc === 0 && sc.switches[sc0].sw[4].job === 12 && sc.switches[sc0].sw[5].job === 9 && g.rc === 0 && p1 === 70 && p2 === 20 && !d4.boost,
+       "#cc (protocol 13): C on DLY's third setting: 70 at a press, 20 at the next; D NOTHING over the base's BOOST: the boost not switched");
+    t.sw[2] = { job: 0 };
+    sc = await ed.sceneSwitches(sc0, t);
+  }
   await cc(1, 127, 150);
   const o1 = await now();
   await cc(1, 0, 150);
   const o2 = await now();
-  ok(g.rc === 0 && o1.boost && o1.on[dly] === b2.on[dly] && o2.boost, "#cc: A the boost's switch: the boost on at its press, A's job not done; its release nothing");
+  ok(g.rc === 0 && o1.boost && o1.on[dly] === b2.on[dly] && o2.boost, "#cc: A on BASE, the base's BOOST: the boost on at its press, the DELAY not switched; its release nothing");
   let m = await ed.pedalMap();
   m = await ed.setPedalMap(true, m.entries, m.inputDb, m.tails, m.btPower, m.outMode, m.usb, m.more, m.eq);
+  await sleep(500);                                    // (beta 63: half a second after A's press, so this one is no second press)
   await cc(1, 0, 150);
   ok(m.rc === 0 && m.each && !(await now()).boost, "#cc: SWITCH LATCH: A's 0 is a press too (the boost off)");
   for (let i = 0; i < 40 && !(got.length && got.at(-1).count === (sent & 127)); i++) await sleep(20);
   ok(got.length > 0 && got.every((x) => x.type === "cc") && got.at(-1).count === (sent & 127) && got.at(-1).n1 === 1 && got.at(-1).n2 === 0,
      `MIDI_IN: all ${sent} Control Changes counted, read or not, the last pushed with the count (${got.length} pushes)`);
   ed.onMidiIn = null;
+  {   // ettorebox beta 63: a double tap (DOUBLE TAP PREV and NEXT, GLOBALS' last byte, protocol 14; none at first): the button
+      // chosen pressed twice within 500 ms, the first press's job taken back, the previous or the next preset (the Chocolate
+      // keeps A+B and C+D for its banks and sends nothing for them); a button not chosen, each press its own job. Here A is on
+      // the base's BOOST, D on NOTHING (both take a double tap), and SWITCH on LATCH: presses only. (The boost after a step is
+      // the new preset's: its take-back is uisim's)
+    const p0 = (await now()).slot;
+    s.cc(4, 127); s.cc(4, 127); sent += 2; await sleep(600);
+    const none = (await now()).slot;
+    let gp = await ed.setGlobals({ ...(await ed.globals()), twicePrev: 1, twiceNext: 4 });
+    s.cc(1, 127); s.cc(1, 127); sent += 2; await sleep(300);
+    const pa = (await now()).slot;
+    s.cc(4, 127); s.cc(4, 127); sent += 2; await sleep(600);
+    const pd = (await now()).slot;
+    ok(none === p0 && gp.rc === 0 && gp.twicePrev === 1 && gp.twiceNext === 4 && pa !== p0 && pd === p0,
+       `#cc: none at first, D twice no step; A for the previous, D for the next: A twice the previous preset (${p0} -> ${pa}), D twice the next (${pd})`);
+    gp = await ed.setGlobals({ ...(await ed.globals()), twicePrev: 0, twiceNext: 2 });   // (read again: GLOBALS carries the boost too)
+    const s1 = await now();
+    s.cc(4, 127); s.cc(4, 127); s.cc(1, 127); sent += 3; await sleep(600);
+    const so = await now();
+    s.cc(1, 127); sent += 1; await sleep(600);           // (A's BOOST back as it was)
+    const sb = await now();
+    gp = await ed.setGlobals({ ...(await ed.globals()), twiceNext: 0 });
+    ok(so.slot === s1.slot && so.boost !== s1.boost && sb.boost === s1.boost && gp.rc === 0 && gp.twicePrev === 0 && gp.twiceNext === 0,
+       "#cc: B alone for the next: D twice and A once, no preset step (each its own job: A's BOOST switched); then none again");
+  }
   await bleCheck(s);
   await s.end();
 }

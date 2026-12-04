@@ -285,6 +285,44 @@ int main(void)
         for (uint32_t k = 0; k < 4; k++) { uint8_t ad[6] = {9, 9, 9, 9, 9, (uint8_t)k}; le_cen_skip(&s, ad); }
         ok(s.skip_n == 6 && !le_cen_skipped(&s, A1) && !le_cen_skipped(&s, A2), "scan: four kept: the oldest skipped addresses come back");
     }
+    {   /* ettorebox beta 63: who linked the pedal (its GAP name, asked of every central) */
+        uint8_t q[LE_WHO_REQ_N], r[32];
+        char name[20];
+        uint32_t rn;
+        static const uint8_t want[LE_WHO_REQ_N] = {0x08, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x2A};
+        le_who_req(q);
+        ok(!memcmp(q, want, sizeof want), "who: Read By Type 0x2A00 over the whole table");
+        ndb = 0;
+        svc16(0x0001, 0x1800); chr16(0x0002, 0x02, 0x2A00);
+        memcpy(db[ndb - 1].v, "FootCtrl", 8); db[ndb - 1].vn = 8;
+        rn = serve(q, sizeof q, r);
+        ok(le_who_ans(r, rn, name, sizeof name) && !strcmp(name, "FootCtrl") && le_who_is_foot(name), "who: a footswitch's server answers FootCtrl: the footswitch");
+        memcpy(db[ndb - 1].v, "iPhone", 6); db[ndb - 1].vn = 6;
+        rn = serve(q, sizeof q, r);
+        ok(le_who_ans(r, rn, name, sizeof name) && !strcmp(name, "iPhone") && !le_who_is_foot(name), "who: a phone answers its own name: not a footswitch");
+        ndb = 0;
+        svc16(0x0001, 0x1801);
+        rn = serve(q, sizeof q, r);
+        ok(le_who_ans(r, rn, name, sizeof name) && !name[0] && !le_who_is_foot(name), "who: no name in its table (an error to the request): not a footswitch");
+        {   /* the name cut to the MTU of 23: 19 bytes */
+            static const uint8_t cut[23] = {0x09, 21, 0x03, 0x00, 'F', 'o', 'o', 't', ' ', 'C', 'o', 'n', 't', 'r', 'o', 'l', 'l', 'e', 'r', ' ', 'P', 'l', 'u'};
+            ok(le_who_ans(cut, sizeof cut, name, sizeof name) && !strcmp(name, "Foot Controller Plu") && le_who_is_foot(name),
+               "who: \"Foot Controller Plus\" cut to the MTU: the footswitch");
+            ok(le_who_ans(cut, sizeof cut, name, 9) && !strcmp(name, "Foot Con"), "who: the name kept to the room given (the log's)");
+        }
+        {
+            static const uint8_t low[13] = {0x09, 11, 0x03, 0x00, 'c', 'h', 'o', 'c', 'o', 'l', 'a', 't', 'e'};
+            static const uint8_t odd[8] = {0x09, 6, 0x03, 0x00, 'A', 0x01, 0xC3, 'B'};
+            static const uint8_t mac[15] = {0x09, 13, 0x03, 0x00, 'M', 'a', 'c', 'B', 'o', 'o', 'k', ' ', 'P', 'r', 'o'};
+            static const uint8_t other[1] = {0x13};
+            static const uint8_t short_[3] = {0x09, 6, 0x03};
+            ok(le_who_ans(low, sizeof low, name, sizeof name) && le_who_is_foot(name), "who: \"chocolate\" in lower case: the footswitch");
+            ok(le_who_ans(odd, sizeof odd, name, sizeof name) && !strcmp(name, "A??B"), "who: bytes that are not text kept as ? (the log stays readable)");
+            ok(le_who_ans(mac, sizeof mac, name, sizeof name) && !le_who_is_foot(name), "who: a computer: not a footswitch");
+            ok(!le_who_ans(other, sizeof other, name, sizeof name), "who: another response (a write's): not the answer, still awaited");
+            ok(!le_who_ans(short_, sizeof short_, name, sizeof name), "who: a response too short to be one: not the answer");
+        }
+    }
     printf("\n%s\n", failed ? "BLE central tests FAILED" : "all BLE central tests passed");
     return failed ? 1 : 0;
 }
